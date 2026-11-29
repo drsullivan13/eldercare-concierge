@@ -1,0 +1,33 @@
+{
+  "checkedAt": "2026-11-29",
+  "scope": "Three reviewed North Jersey home-care branch offices whose own office or franchise page describes the first visit or in-home assessment. Same-brand offices and branch pages without a published first-visit description are omitted.",
+  "offices": {
+    "north-jersey-hp-hp0045700": {
+      "name": "Right at Home Morris County, Chatham",
+      "firstVisit": {
+        "title": "How the office sets its rate",
+        "text": "During the home assessment, you discuss the help your parent needs and how often a caregiver would visit. The office uses those details to quote an hourly rate.",
+        "sourceURL": "https://www.rightathome.net/morris-union/resources/faqs",
+        "checkedAt": "2026-11-29"
+      }
+    },
+    "north-jersey-hp-hp0104400": {
+      "name": "Senior Helpers, Madison",
+      "firstVisit": {
+        "title": "Request a callback",
+        "text": "Choose “Seeking Care” on the Madison office’s form. Enter the ZIP where your parent needs care and a phone number or email for the reply.",
+        "sourceURL": "https://www.seniorhelpers.com/nj/madison/contact/",
+        "checkedAt": "2026-11-29"
+      }
+    },
+    "north-jersey-hp-hp0397500": {
+      "name": "Home Instead, Parsippany",
+      "firstVisit": {
+        "title": "A free first visit at home",
+        "text": "The care team meets with your family at home to discuss daily routines and support needs. The office matches a caregiver to those needs and your schedule.",
+        "sourceURL": "https://www.homeinstead.com/home-care/usa/nj/morris-county/322/",
+        "checkedAt": "2026-11-29"
+      }
+    }
+  }
+}

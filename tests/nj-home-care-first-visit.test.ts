@@ -1,0 +1,82 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import registry from "../src/data/inputs/nj-home-care-first-visit.json";
+import { getLocationResearch } from "../src/lib/location-research";
+import { GET } from "../src/app/api/research/route";
+import {
+  publicLocationResearch,
+  type PublicLocationResearch,
+} from "../src/lib/public-location-research";
+
+const asOf = "2026-11-29";
+
+const reviewed = {
+  "north-jersey-hp-hp0045700": {
+    sourceURL: "https://www.rightathome.net/morris-union/resources/faqs",
+  },
+  "north-jersey-hp-hp0104400": {
+    sourceURL: "https://www.seniorhelpers.com/nj/madison/contact/",
+  },
+  "north-jersey-hp-hp0397500": {
+    sourceURL:
+      "https://www.homeinstead.com/home-care/usa/nj/morris-county/322/",
+  },
+} as const;
+
+const officeIds = Object.keys(reviewed);
+
+function research(id: string): PublicLocationResearch {
+  return publicLocationResearch(getLocationResearch(id, asOf));
+}
+
+test("publicLocationResearch attaches firstVisit to each exact provider ID", () => {
+  for (const [id, expected] of Object.entries(reviewed)) {
+    const detail = research(id);
+    assert.deepEqual(
+      detail.firstVisit,
+      {
+        ...registry.offices[id as keyof typeof registry.offices].firstVisit,
+        sourceURL: expected.sourceURL,
+      },
+      id,
+    );
+    assert.equal(detail.providerId, id);
+  }
+});
+
+test("same-brand offices and other catalog providers expose no firstVisit", () => {
+  for (const id of [
+    "north-jersey-hp-hp0118200", // Home Instead Senior Care, Millburn
+    "north-jersey-hp-hp0172800", // Home Instead Senior Care, Shrewsbury
+    "north-jersey-hp-hp0171100", // Senior Helpers, Paramus
+    "north-jersey-hp-hp0242300", // Senior Helpers North Jersey, Totowa
+    "north-jersey-hp-hp0058900", // Right at Home of Essex County, West Orange
+    "north-jersey-hp-hp0377900", // Caring Right at Home, Linden
+    "north-jersey-hp-hp0015347", // BAYADA Home Health Care, Morristown
+  ]) {
+    const detail = research(id);
+    assert.equal(detail.firstVisit, undefined, id);
+    assert.equal(Object.hasOwn(detail, "firstVisit"), false, id);
+  }
+});
+
+test("the research API publishes firstVisit for the reviewed offices only", async () => {
+  for (const [id, expected] of Object.entries(reviewed)) {
+    const response = GET(new Request(`http://localhost/api/research?id=${id}`));
+    assert.equal(response.status, 200, id);
+    const body = await response.json();
+    assert.deepEqual(
+      body.firstVisit,
+      {
+        ...registry.offices[id as keyof typeof registry.offices].firstVisit,
+        sourceURL: expected.sourceURL,
+      },
+      id,
+    );
+  }
+  const response = GET(
+    new Request("http://localhost/api/research?id=north-jersey-hp-hp0118200"),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(Object.hasOwn(await response.json(), "firstVisit"), false);
+});

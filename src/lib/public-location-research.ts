@@ -1,8 +1,25 @@
+import firstVisitRegistry from "../data/inputs/nj-home-care-first-visit.json";
 import type {
   InternalLocationResearchResponse,
   LocationResearchResponse,
 } from "./location-research-types";
 import { publicExperience } from "./public-experience";
+
+export type PublicFirstVisit = {
+  title: string;
+  text: string;
+  sourceURL: string;
+  checkedAt: string;
+};
+
+export type PublicLocationResearch = LocationResearchResponse & {
+  firstVisit?: PublicFirstVisit;
+};
+
+// This reviewed input binds each entry to one branch registration, not a brand.
+const firstVisitOffices: Readonly<
+  Record<string, { firstVisit: PublicFirstVisit }>
+> = firstVisitRegistry.offices;
 
 function publicResearchSentence(sentence: string): string {
   const clauses = sentence.split(/;\s*/);
@@ -68,8 +85,11 @@ export function publicResearchNotes(notes: readonly string[]): string[] {
 
 export function publicLocationResearch(
   data: InternalLocationResearchResponse,
-): LocationResearchResponse {
+): PublicLocationResearch {
   const facebook = data.facebookResearch;
+  const firstVisit = Object.hasOwn(firstVisitOffices, data.providerId)
+    ? firstVisitOffices[data.providerId].firstVisit
+    : undefined;
   return {
     providerId: data.providerId,
     checkedAt: data.checkedAt,
@@ -127,6 +147,7 @@ export function publicLocationResearch(
     ...(data.officeIdentifiers && {
       officeIdentifiers: data.officeIdentifiers,
     }),
+    ...(firstVisit && { firstVisit }),
     ...(data.officeDirectories?.length && {
       officeDirectories: data.officeDirectories.map((directory) => ({
         providerId: directory.providerId,
