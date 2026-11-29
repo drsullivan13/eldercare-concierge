@@ -8,6 +8,7 @@ import {
   type ConsultationWindow,
 } from "../public-form-providers";
 import { getProvidersByIds, searchProviders } from "../search";
+import { publicConsultationOfficeName } from "./public-consultation-office-name";
 
 const directoryOrigin = "https://eldercare-concierge-one.vercel.app";
 const officeId = /^north-jersey-hp-hp[0-9]{7}$/;
@@ -98,7 +99,7 @@ function coveredOffice(row: Provider, zip: string) {
       : "";
   return {
     provider_id: row.id,
-    name: row.name.trim(),
+    name: publicConsultationOfficeName(row),
     coverage_source: coverageSource,
     consultation_review_url: reviewUrl(row.id, zip),
     ...(phoneSource &&

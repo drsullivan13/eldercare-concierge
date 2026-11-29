@@ -5,6 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { GET as searchGET } from "../src/app/api/search/route";
 import { registerPublicConsultation } from "../src/lib/mcp/public-consultation";
+import { publicConsultationOfficeName } from "../src/lib/mcp/public-consultation-office-name";
 
 const madison = "north-jersey-hp-hp0104400";
 const wellCare = "north-jersey-hp-hp0054400";
@@ -80,7 +81,7 @@ test("find_care uses the website ZIP search order and sourced Madison office", a
     data.offices.find((office) => office.provider_id === madison),
     {
       provider_id: madison,
-      name: "HM SARROW, INC. D/B/A SENIOR HELPERS",
+      name: "Senior Helpers Madison",
       coverage_source: source,
       phone: "+19733601500",
       phone_source: source,
@@ -128,7 +129,7 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
   assert.deepEqual(details, {
     status: "ready_for_family_review",
     provider_id: madison,
-    name: "HM SARROW, INC. D/B/A SENIOR HELPERS",
+    name: "Senior Helpers Madison",
     coverage: "published",
     zip,
     coverage_source: source,
@@ -160,6 +161,63 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
   assert.deepEqual(response.content, [
     { type: "text", text: JSON.stringify(data) },
   ]);
+});
+
+test("both public tools use reviewed branch names and retain an unmapped registry name", async (t) => {
+  const client = await connect(t);
+  for (const [id, serviceZip, name] of [
+    ["north-jersey-hp-hp0397500", "07005", "Home Instead Morris County"],
+    [madison, zip, "Senior Helpers Madison"],
+    ["north-jersey-hp-hp0045700", zip, "Right at Home Morris & Union Counties"],
+    ["north-jersey-hp-hp0058900", "07003", "Right at Home Essex County"],
+    ["north-jersey-hp-hp0065000", "07003", "Visiting Angels Union"],
+    ["north-jersey-hp-hp0443400", "07016", "Ayooni Health"],
+  ]) {
+    await t.test(name, async () => {
+      const found = await client.callTool({
+        name: "find_care",
+        arguments: { zip: serviceZip },
+      });
+      assertStructuredContent(found.structuredContent);
+      const { offices } = found.structuredContent;
+      assert.ok(Array.isArray(offices));
+      const office = offices.find((office) => office.provider_id === id);
+
+      const prepared = await client.callTool({
+        name: "prepare_consultation",
+        arguments: { provider_id: id, zip: serviceZip },
+      });
+      assertStructuredContent(prepared.structuredContent);
+      assert.equal(prepared.structuredContent.provider_id, id);
+      assert.equal(prepared.structuredContent.coverage, "published");
+      assert.deepEqual(
+        [office?.name, prepared.structuredContent.name],
+        [name, name],
+      );
+    });
+  }
+});
+
+test("a branch name requires the exact raw URL on a provider source", () => {
+  const registryName = "HM SARROW, INC. D/B/A SENIOR HELPERS";
+  const office = { id: madison, name: `  ${registryName}  ` };
+  const fact = {
+    title: "Madison branch",
+    publisher: "Senior Helpers",
+    checkedAt: "2026-11-29",
+    supports: "Branch website",
+  };
+  const wrongUrl = { ...fact, kind: "provider" as const, url: ` ${source}` };
+  const wrongKind = { ...fact, kind: "directory" as const, url: source };
+
+  assert.equal(
+    publicConsultationOfficeName({ ...office, sources: [wrongUrl] }),
+    registryName,
+  );
+  assert.equal(
+    publicConsultationOfficeName({ ...office, sources: [wrongUrl, wrongKind] }),
+    registryName,
+  );
 });
 
 test("preparation does not substitute an office for unverified coverage or a missing ZIP", async (t) => {
