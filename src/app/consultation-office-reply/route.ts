@@ -105,11 +105,22 @@ export function GET() {
   history.replaceState(null, "", location.pathname);
 </script>
 <style nonce="${nonce}">
-  body{font:1.1rem/1.5 system-ui,sans-serif;margin:2rem auto;padding:0 1rem;max-width:36rem}
-  label,textarea{display:block}textarea{font:inherit;width:100%;box-sizing:border-box;margin:.5rem 0 1rem}
-  button{font:inherit;padding:.4rem .8rem}
+  :root{color-scheme:light;font:100%/1.55 system-ui,sans-serif;color:#203d3e;background:#f5f1e8}
+  *{box-sizing:border-box}
+  body{margin:0;padding:clamp(1.2rem,6vw,5rem)}
+  main{max-width:37rem;margin:0 auto;padding:clamp(1.4rem,5vw,3rem);background:#fffcf5;border:1px solid #d9d7c8;border-radius:1.25rem}
+  .brand{display:block;color:#195c58;font:600 1.25rem Georgia,serif;margin-bottom:2rem}
+  h1{font:normal clamp(2rem,6vw,3rem)/1.08 Georgia,serif;letter-spacing:-.035em;margin:0 0 1rem}
+  p{margin:.7rem 0 1.5rem}
+  label{display:block;font-weight:600}
+  textarea{display:block;font:inherit;color:inherit;background:white;width:100%;resize:vertical;min-height:8rem;margin:.5rem 0 1.25rem;padding:.8rem;border:1px solid #81938b;border-radius:.55rem}
+  button{font:600 1rem/1.3 system-ui,sans-serif;color:white;background:#195c58;border:0;border-radius:2rem;min-height:3rem;padding:.7rem 1.35rem;cursor:pointer}
+  :focus-visible{outline:3px solid #417d89;outline-offset:3px}
+  button:disabled{opacity:.7;cursor:wait}
+  #status:empty{display:none}
 </style>
 <main>
+  <span class="brand">Harbor</span>
   <h1>Reply to Harbor</h1>
   <p>Send one private update about the consultation request. Do not include medical or identifying details. This does not book a consultation or send an email.</p>
   <p id="status" role="status">Open the full reply link from the email.</p>
