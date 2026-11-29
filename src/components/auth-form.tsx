@@ -32,12 +32,18 @@ const copy = {
   },
 };
 
-type AuthFormProps = { initialError?: string } & (
+type AuthFormProps = { initialError?: string; consultationOffice?: string } & (
   | { mode: "reset"; userId: string; next?: never }
   | { mode: "signup" | "login" | "forgot"; next?: string; userId?: never }
 );
 
-export function AuthForm({ mode, initialError, next, userId }: AuthFormProps) {
+export function AuthForm({
+  mode,
+  initialError,
+  next,
+  userId,
+  consultationOffice,
+}: AuthFormProps) {
   const router = useRouter();
   const signup = mode === "signup";
   const forgot = mode === "forgot";
@@ -126,36 +132,78 @@ export function AuthForm({ mode, initialError, next, userId }: AuthFormProps) {
     }
   }
   return (
-    <div className="auth-page">
-      <aside className="auth-story">
-        <Brand dark />
-        <div>
-          <span className="eyebrow">A LITTLE MORE CLARITY</span>
-          <h1>
-            Good care starts <br />
-            with better <br />
-            <em>questions.</em>
-          </h1>
-          <p>
-            A place to understand your options, keep the details straight, and
-            move forward together.
-          </p>
-          <div className="auth-lines" aria-hidden="true">
-            <span />
-            <span />
-            <span />
+    <div
+      className={
+        consultationOffice ? "auth-page consultation-auth" : "auth-page"
+      }
+    >
+      {!consultationOffice && (
+        <aside className="auth-story">
+          <Brand dark />
+          <div>
+            <span className="eyebrow">A LITTLE MORE CLARITY</span>
+            <h1>
+              Good care starts <br />
+              with better <br />
+              <em>questions.</em>
+            </h1>
+            <p>
+              A place to understand your options, keep the details straight, and
+              move forward together.
+            </p>
+            <div className="auth-lines" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
           </div>
-        </div>
-        <span className="auth-location">CARE RESEARCH · EARLY ACCESS</span>
-      </aside>
+          <span className="auth-location">CARE RESEARCH · EARLY ACCESS</span>
+        </aside>
+      )}
       <main className="auth-main">
-        <Link href="/" className="text-link muted">
-          <ArrowLeft size={16} /> Back to Harbor
-        </Link>
+        {consultationOffice ? (
+          <Brand />
+        ) : (
+          <Link href="/" className="text-link muted">
+            <ArrowLeft size={16} /> Back to Harbor
+          </Link>
+        )}
         <div className="auth-card">
-          <span className="eyebrow">YOUR CARE WORKSPACE</span>
-          <h2>{copy[mode].title}</h2>
-          <p>{copy[mode].description}</p>
+          {consultationOffice ? (
+            <header className="consultation-auth-header">
+              <span className="eyebrow">Your consultation</span>
+              <h1>{consultationOffice}</h1>
+              {!sent && (
+                <>
+                  <p>
+                    {signup
+                      ? "Create an account to review your request with Harbor."
+                      : "Sign in to review your request with Harbor."}
+                  </p>
+                  <nav aria-label="Account options">
+                    <Link
+                      href={`/login?next=${encodeURIComponent(destination)}`}
+                      aria-current={signup ? undefined : "page"}
+                    >
+                      Sign in
+                    </Link>
+                    <Link
+                      href={`/signup?next=${encodeURIComponent(destination)}`}
+                      aria-current={signup ? "page" : undefined}
+                    >
+                      Create an account
+                    </Link>
+                  </nav>
+                </>
+              )}
+            </header>
+          ) : (
+            <>
+              <span className="eyebrow">YOUR CARE WORKSPACE</span>
+              <h2>{copy[mode].title}</h2>
+              <p>{copy[mode].description}</p>
+            </>
+          )}
           {sent ? (
             <div className="confirmation" role="status">
               <CheckCircle2 size={32} />
@@ -263,8 +311,9 @@ export function AuthForm({ mode, initialError, next, userId }: AuthFormProps) {
                 )}
                 {!configured && (
                   <div className="inline-notice">
-                    Account sign-in is being connected. You can explore the
-                    working demo now; its plan stays in this browser.
+                    {consultationOffice
+                      ? "Account access is temporarily unavailable."
+                      : "Account sign-in is being connected. You can explore the working demo now; its plan stays in this browser."}
                   </div>
                 )}
                 <button
@@ -280,37 +329,45 @@ export function AuthForm({ mode, initialError, next, userId }: AuthFormProps) {
                   <Link href="/forgot-password">Forgot your password?</Link>
                 </p>
               )}
-              {reset ? (
-                <p className="auth-switch">
-                  <Link href="/forgot-password">Request a new reset link</Link>
-                </p>
-              ) : forgot ? (
-                <p className="auth-switch">
-                  <Link href="/login">Back to sign in</Link>
-                </p>
-              ) : (
-                <p className="auth-switch">
-                  {signup ? "Already have an account?" : "New to Harbor?"}{" "}
+              {!consultationOffice &&
+                (reset ? (
+                  <p className="auth-switch">
+                    <Link href="/forgot-password">
+                      Request a new reset link
+                    </Link>
+                  </p>
+                ) : forgot ? (
+                  <p className="auth-switch">
+                    <Link href="/login">Back to sign in</Link>
+                  </p>
+                ) : (
+                  <p className="auth-switch">
+                    {signup ? "Already have an account?" : "New to Harbor?"}{" "}
+                    <Link
+                      href={`${signup ? "/login" : "/signup"}?next=${encodeURIComponent(destination)}`}
+                    >
+                      {signup ? "Log in" : "Create an account"}
+                    </Link>
+                  </p>
+                ))}
+              {!consultationOffice && (
+                <>
+                  <div className="auth-divider">
+                    <span>or take a look first</span>
+                  </div>
                   <Link
-                    href={`${signup ? "/login" : "/signup"}?next=${encodeURIComponent(destination)}`}
+                    href="/dashboard?demo=1"
+                    className="button button-outline full-width"
                   >
-                    {signup ? "Log in" : "Create an account"}
+                    Explore the demo <ArrowRight size={17} />
                   </Link>
-                </p>
+                  <p className="privacy-note">
+                    The demo uses real public provider records. Keep medical,
+                    financial and other sensitive details out of this early
+                    version.
+                  </p>
+                </>
               )}
-              <div className="auth-divider">
-                <span>or take a look first</span>
-              </div>
-              <Link
-                href="/dashboard?demo=1"
-                className="button button-outline full-width"
-              >
-                Explore the demo <ArrowRight size={17} />
-              </Link>
-              <p className="privacy-note">
-                The demo uses real public provider records. Keep medical,
-                financial and other sensitive details out of this early version.
-              </p>
             </>
           )}
         </div>

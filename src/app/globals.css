@@ -3926,3 +3926,48 @@ em {
     margin: 2px 0 0 16px;
   }
 }
+
+.auth-page.consultation-auth {
+  display: block;
+  background: #faf8f3;
+}
+.consultation-auth .auth-main {
+  max-width: 520px;
+  min-height: auto;
+  margin-inline: auto;
+  padding: clamp(24px, 6vw, 56px) 24px;
+}
+.consultation-auth .brand {
+  align-self: flex-start;
+}
+.consultation-auth .auth-card {
+  margin: clamp(32px, 5vw, 56px) 0 0;
+  max-width: none;
+}
+.consultation-auth-header h1 {
+  font-size: clamp(30px, 5vw, 44px);
+  line-height: 1.08;
+  margin: 12px 0;
+}
+.consultation-auth-header p {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.consultation-auth-header nav {
+  display: flex;
+  margin: 24px 0;
+  padding: 4px;
+  border: 1px solid #d2dbd4;
+  border-radius: 10px;
+}
+.consultation-auth-header nav a {
+  flex: 1;
+  text-align: center;
+  padding: 12px 4px;
+  border-radius: 7px;
+  font-weight: 600;
+}
+.consultation-auth-header nav a[aria-current="page"] {
+  background: #213e38;
+  color: white;
+}

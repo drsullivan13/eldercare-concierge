@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { consultationReview } from "../src/lib/consultation-review";
+import {
+  consultationOfficeForReturn,
+  consultationReview,
+} from "../src/lib/consultation-review";
 import { reviewedConsultationContact } from "../src/lib/reviewed-office-contact";
 import { safeRelativeRedirect } from "../src/lib/workspace";
 
@@ -51,4 +54,23 @@ test("registered pilot offices preserve their booking entry through sign-in with
     consultationReview("north-jersey-hp-hp9999999", undefined),
     null,
   );
+});
+
+test("consultation account screens use only an exact verified office return", () => {
+  const pilot = "/dashboard?office=north-jersey-hp-hp0054400";
+  const chatham = "/dashboard?office=north-jersey-hp-hp0045700";
+  assert.equal(
+    consultationOfficeForReturn(pilot),
+    "WellCare Nurses and Staffing Inc.",
+  );
+  assert.ok(consultationOfficeForReturn(chatham + "&zip=07928"));
+  for (const path of [
+    "/dashboard",
+    chatham,
+    chatham + "&zip=07001",
+    pilot + "&office=other",
+    pilot + "#other",
+  ]) {
+    assert.equal(consultationOfficeForReturn(path), undefined);
+  }
 });

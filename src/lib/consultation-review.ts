@@ -1,3 +1,4 @@
+import { providerDisplayName } from "../components/provider-display-name";
 import { publicFormProvider } from "./public-form-providers";
 import { getRegistrationFacts } from "./registration-facts";
 import { matchesHomeCareServiceArea } from "./providers";
@@ -28,4 +29,18 @@ export function consultationReview(office: unknown, zip: unknown) {
     provider,
     path: `/dashboard?${new URLSearchParams({ office, zip })}`,
   };
+}
+
+export function consultationOfficeForReturn(destination: string) {
+  if (!destination.startsWith("/dashboard?office=")) return undefined;
+  const query = new URLSearchParams(destination.slice("/dashboard?".length));
+  const review = consultationReview(
+    query.get("office"),
+    query.get("zip") ?? undefined,
+  );
+  if (review?.path !== destination) return undefined;
+  return (
+    publicFormProvider(review.provider.id)?.agencyName ??
+    providerDisplayName(review.provider.name)
+  );
 }
