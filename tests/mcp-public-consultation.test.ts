@@ -5,6 +5,11 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { GET as searchGET } from "../src/app/api/search/route";
 import { registerPublicConsultation } from "../src/lib/mcp/public-consultation";
+import { getProvidersByIds } from "../src/lib/search";
+import { consultationConfig } from "../src/lib/consultation-config";
+import { phoneConsultationConfigured } from "../src/lib/phone-consultation";
+import { consultationRoutes } from "../src/lib/mcp/public-consultation-routes";
+import { publicFormProvider } from "../src/lib/public-form-providers";
 import { publicConsultationOfficeName } from "../src/lib/mcp/public-consultation-office-name";
 
 const madison = "north-jersey-hp-hp0104400";
@@ -118,6 +123,10 @@ test("find_care uses the website ZIP search order and sourced Madison office", a
 });
 
 test("prepare_consultation keeps Madison and previews the exact conditional standard request", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-11-29T12:00:00Z"),
+  });
   const client = await connect(t);
   const response = await client.callTool({
     name: "prepare_consultation",
@@ -125,7 +134,28 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
   });
   const data = response.structuredContent;
   assertStructuredContent(data);
-  const { message, ...details } = data;
+  const { message, routes, ...details } = data;
+  assert.ok(Array.isArray(routes));
+  assert.deepEqual(
+    routes.map(({ channel, state }) => [channel, state]),
+    [
+      ["email", "handoff_required"],
+      ["direct", "published"],
+    ],
+  );
+  assert.equal(routes[0].next_tool, "harbor_prepare_office_contact");
+  assert.equal(routes[0].after_approval_tool, "send_consultation");
+  assert.equal(routes[1].phone, "+19733601500");
+  assert.equal(routes[1].phone_source, source);
+  assert.deepEqual(routes[1].intake, [
+    {
+      kind: "form",
+      destination: "https://www.seniorhelpers.com/nj/madison/contact/",
+      source_url: "https://www.seniorhelpers.com/nj/madison/contact/",
+      checked_at: "2026-11-29",
+      expires_at: "2026-12-29",
+    },
+  ]);
   assert.deepEqual(details, {
     status: "ready_for_family_review",
     provider_id: madison,
@@ -227,22 +257,38 @@ test("preparation does not substitute an office for unverified coverage or a mis
     [unknown, zip],
     [madison, "07940"],
     [wellCare, zip],
+    [elderlySavior, zip],
   ]) {
     const result = await client.callTool({
       name: "prepare_consultation",
       arguments: { provider_id: id, zip: serviceZip },
     });
     assert.equal(result.isError, true);
-    assert.deepEqual(result.content, [
-      {
-        type: "text",
-        text: JSON.stringify({
-          status: "coverage_unverified",
-          provider_id: id,
-          zip: serviceZip,
-        }),
-      },
-    ]);
+    assert.ok(Array.isArray(result.content));
+    const item = result.content[0];
+    assert.ok(item.type === "text");
+    const body = JSON.parse(item.text);
+    assert.equal(body.status, "coverage_unverified");
+    assert.equal(body.provider_id, id);
+    assert.equal(body.zip, serviceZip);
+    assert.ok(!("submission_request" in body));
+    assert.ok(
+      (body.routes ?? []).every(
+        (route: { after_approval_tool?: string; state: string }) =>
+          !route.after_approval_tool && route.state === "coverage_required",
+      ),
+    );
+    if (id === wellCare || id === elderlySavior) {
+      assert.equal(
+        body.published_service_area.level,
+        id === wellCare ? "state" : "county",
+      );
+      assert.equal(
+        body.published_service_area.requires_address_confirmation,
+        true,
+      );
+      assert.equal(body.routes[0].next_tool, "harbor_get_public_form_booking");
+    }
   }
   const missing = await client.callTool({
     name: "prepare_consultation",
@@ -271,6 +317,21 @@ test("only pilots prefill the review link; windows follow the canonical bounds",
     assertStructuredContent(pilot);
     assert.equal(pilot.name, name);
     assert.equal(pilot.coverage, "unverified");
+    assertStructuredContent(pilot.published_service_area);
+    assert.equal(
+      pilot.published_service_area.level,
+      id === wellCare ? "state" : "county",
+    );
+    assert.equal(
+      pilot.published_service_area.requires_address_confirmation,
+      true,
+    );
+    assert.ok(Array.isArray(pilot.routes));
+    assert.equal(pilot.routes.length, 1);
+    assert.equal(pilot.routes[0].channel, "public_form");
+    assert.equal(pilot.routes[0].state, "coverage_required");
+    assert.equal(pilot.routes[0].next_tool, "harbor_get_public_form_booking");
+    assert.ok(!("after_approval_tool" in pilot.routes[0]));
     assert.equal(pilot.window_status, "prefilled");
     const url = new URL(String(pilot.consultation_review_url));
     assert.deepEqual(Object.fromEntries(url.searchParams), {
@@ -322,4 +383,128 @@ test("only pilots prefill the review link; windows follow the canonical bounds",
     window_start: "2027-02-30T10:00:00.000Z",
   });
   assert.equal(badInstant.isError, true);
+});
+
+test("configured Harbor booking routes show the next check and the separately approved action", async (t) => {
+  const client = await connect(t);
+  const env = {
+    HARBOR_HIGHLEVEL_AGENCIES: "{}",
+    HARBOR_CALENDLY_AGENCIES: JSON.stringify({
+      [madison]: {
+        tokenEnv: "HARBOR_CALENDLY_TOKEN_TEST",
+        eventTypeUri: "https://api.calendly.com/event_types/fixture",
+      },
+    }),
+    HARBOR_CALENDLY_TOKEN_TEST: "fixture-carrier-secret",
+    HARBOR_PHONE_AGENCIES: JSON.stringify({ [madison]: "+19733601500" }),
+    TWILIO_ACCOUNT_SID: "fixture-sid",
+    TWILIO_AUTH_TOKEN: "fixture-token",
+    HARBOR_BOOKING_FROM: "+12015550199",
+    HARBOR_BOOKING_ORIGIN: "https://office.example.invalid",
+    RESEND_API_KEY: "fixture-key",
+    HARBOR_INVITE_FROM: "sender@example.invalid",
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  async function routes() {
+    const response = await client.callTool({
+      name: "prepare_consultation",
+      arguments: { provider_id: madison, zip },
+    });
+    const data = response.structuredContent;
+    assertStructuredContent(data);
+    assert.ok(Array.isArray(data.routes));
+    assert.ok(!JSON.stringify(response).includes("fixture-carrier-secret"));
+    return data.routes;
+  }
+  const scheduler = (await routes())[0];
+  assert.equal(scheduler.channel, "scheduler");
+  assert.equal(scheduler.next_tool, "harbor_consultation_availability");
+  assert.equal(scheduler.after_approval_tool, "harbor_book_consultation");
+  assert.match(scheduler.instructions, /explicit approval/);
+  process.env.HARBOR_CALENDLY_AGENCIES = JSON.stringify({
+    [madison]: {
+      tokenEnv: "HARBOR_CALENDLY_TOKEN_TEST",
+      eventTypeUri: "https://unexpected.invalid/event_types/example",
+    },
+  });
+  assert.equal(consultationConfig(madison), undefined);
+  assert.equal((await routes())[0].channel, "phone");
+  process.env.HARBOR_BOOKING_ORIGIN = "http://untrusted.invalid";
+  assert.equal(phoneConsultationConfigured(madison), false);
+  assert.equal((await routes())[0].channel, "email");
+  process.env.HARBOR_BOOKING_ORIGIN = env.HARBOR_BOOKING_ORIGIN;
+  delete process.env.HARBOR_CALENDLY_TOKEN_TEST;
+  const phone = (await routes())[0];
+  assert.equal(phone.channel, "phone");
+  assert.equal(phone.next_tool, "harbor_get_consultations");
+  assert.match(phone.instructions, /pending callback/);
+  process.env.HARBOR_HIGHLEVEL_AGENCIES = "malformed";
+  assert.deepEqual(
+    (await routes()).map((route) => route.channel),
+    ["email", "direct"],
+  );
+
+  // Both current pilots still lack published ZIPs. Verify that a subsequently
+  // covered pilot uses the same office term version and queue entry points.
+  const pilot = publicFormProvider(wellCare);
+  assert.ok(pilot);
+  const [form] = consultationRoutes(wellCare, {}, pilot);
+  assert.equal(form.channel, "public_form");
+  assert.equal(form.state, "terms_required");
+  assert.equal(form.next_tool, "harbor_get_public_form_booking");
+  assert.equal(
+    form.after_approval_tool,
+    "harbor_book_public_form_consultation",
+  );
+  assert.match(form.instructions, /full current consent and note/);
+  assert.match(form.instructions, /queue acceptance/i);
+});
+
+test("office intake routes carry their own evidence dates and never imply covered service", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-11-29T12:00:00Z"),
+  });
+  const client = await connect(t);
+  for (const [id, kind, destination] of [
+    ["north-jersey-hp-hp0022500", "email", "bergenhomecare@gmail.com"],
+    [
+      "north-jersey-hp-hp0015347",
+      "form",
+      "https://www.bayada.com/office/nj/morristown/personal-and-companion-care/morris-county-10005",
+    ],
+  ]) {
+    const reply = await client.callTool({
+      name: "prepare_consultation",
+      arguments: { provider_id: id, zip },
+    });
+    assert.equal(reply.isError, true);
+    assert.ok(Array.isArray(reply.content));
+    const content = reply.content[0];
+    assert.ok(content.type === "text");
+    const error = JSON.parse(content.text);
+    assert.equal(error.status, "coverage_unverified");
+    const direct = error.routes.find(
+      (route: { channel: string }) => route.channel === "direct",
+    );
+    assert.equal(direct.state, "coverage_required");
+    assert.equal(direct.after_approval_tool, undefined);
+    assert.equal(direct.intake[0].kind, kind);
+    assert.equal(direct.intake[0].destination, destination);
+    assert.match(direct.intake[0].source_url, /^https:\/\//);
+    assert.equal(direct.intake[0].checked_at, "2026-11-13");
+    assert.equal(direct.intake[0].expires_at, "2026-12-13");
+    const [provider] = getProvidersByIds([id]);
+    assert.deepEqual(
+      consultationRoutes(id, undefined, undefined, provider, "2026-12-13"),
+      [],
+    );
+  }
 });

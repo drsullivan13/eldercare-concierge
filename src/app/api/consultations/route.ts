@@ -5,7 +5,10 @@ import {
   consultationConfig,
   publicBookingUrl,
 } from "@/lib/consultation-config";
-import { parseInstruction } from "@/lib/consultation-request";
+import {
+  parseAvailability,
+  parseInstruction,
+} from "@/lib/consultation-request";
 import { isSameOriginRequest } from "@/lib/request-origin";
 import { reviewedConsultationContact } from "@/lib/reviewed-office-contact";
 import { getProviderEntry } from "@/lib/markets";
@@ -33,6 +36,10 @@ async function serve(request: Request, write: boolean) {
   try {
     if (write && !isSameOriginRequest(request))
       return send({ error: "Cross-site request refused." }, 403);
+    const params = new URL(request.url).searchParams;
+    const preview = write && params.size === 1 && params.get("preview") === "1";
+    if (write && request.url.includes("?") && !preview)
+      return send({ error: "Unknown consultation operation." }, 400);
     const client = await createClient(headers);
     const {
       data: { user },
@@ -40,7 +47,6 @@ async function serve(request: Request, write: boolean) {
     } = await client.auth.getUser();
     if (authError || !user)
       return send({ error: "Sign in to book consultations." }, 401);
-    const params = new URL(request.url).searchParams;
     if (!write) {
       const providerId = params.get("providerId");
       let query = client
@@ -72,8 +78,9 @@ async function serve(request: Request, write: boolean) {
     if (!user.email || !user.email_confirmed_at)
       return send(
         {
-          error:
-            "Verify your account email to receive a consultation invitation.",
+          error: preview
+            ? "Verify your account email to check consultation openings."
+            : "Verify your account email to receive a consultation invitation.",
         },
         403,
       );
@@ -83,17 +90,19 @@ async function serve(request: Request, write: boolean) {
     } catch {
       return send({ error: "Invalid booking request." }, 400);
     }
-    const input = parseInstruction(body, Date.now());
+    const nowMs = Date.now();
+    const instruction = preview ? undefined : parseInstruction(body, nowMs);
+    const input = preview ? parseAvailability(body, nowMs) : instruction;
     if (!input)
       return send(
         {
-          error:
-            "Choose a future window of up to seven days and enter valid contact details.",
+          error: preview
+            ? "Choose a future window of up to seven days."
+            : "Choose a future window of up to seven days and enter valid contact details.",
         },
         400,
       );
-    const { providerId, requestId, startTime, endTime, timezone, name, phone } =
-      input;
+    const { providerId, startTime, endTime } = input;
     // Verify the explicit account request before any scheduler read or write.
     if (input.outreachRequestId) {
       if (user.is_anonymous)
@@ -132,13 +141,14 @@ async function serve(request: Request, write: boolean) {
             Date.parse(s) > Date.now(),
         )
         .sort((a, b) => Date.parse(a) - Date.parse(b));
-    if (params.get("preview") === "1")
+    if (!instruction)
       return byPhone
         ? send({
             message:
               "The agency shares openings by phone. Harbor can call to arrange a time within your window.",
           })
         : send({ slots: await slots() });
+    const { requestId, timezone, name, phone } = instruction;
     if ((byPhone || config?.phoneRequired) && !phone)
       return send({ error: "Enter the number the agency should call." }, 400);
     if (byPhone && !consultationPhone(phone))

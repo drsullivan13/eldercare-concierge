@@ -447,13 +447,19 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_consultation_availability",
     "harbor:bookings:read",
-    "Preview openings from a connected consultation scheduler or learn that an office schedules by phone. Does not hold a slot, request a call, submit a booking, or check care-start capacity.",
-    z.strictObject(instruction),
+    "Check a selected office and time window for consultation openings. Only the provider ID, start and end times are required. Ask for contact details when the family wants to book. Phone-only offices report that openings require a call. Does not hold a slot, request a call, submit a booking, or check care-start capacity.",
+    z
+      .strictObject(instruction)
+      .partial({ requestId: true, name: true, phone: true, timezone: true }),
     externalRead,
-    (body) =>
-      send(consultationRoute.POST, "/api/consultations", "POST", body, {
-        preview: "1",
-      }),
+    ({ providerId, startTime, endTime, timezone, outreachRequestId }) =>
+      send(
+        consultationRoute.POST,
+        "/api/consultations",
+        "POST",
+        { providerId, startTime, endTime, timezone, outreachRequestId },
+        { preview: "1" },
+      ),
   );
 
   register(

@@ -27,9 +27,10 @@ function officeNumber(providerId: string) {
     : undefined;
 }
 function endpoint() {
-  const url = new URL(process.env.HARBOR_BOOKING_ORIGIN || "");
-  if (url.protocol !== "https:" || url.username || url.password)
-    throw Error("Invalid booking origin");
+  const raw = process.env.HARBOR_BOOKING_ORIGIN;
+  if (!raw || !URL.canParse(raw)) return;
+  const url = new URL(raw);
+  if (url.protocol !== "https:" || url.username || url.password) return;
   return url.origin + "/api/consultation-call";
 }
 export function phoneConsultationConfigured(providerId: string) {
@@ -38,13 +39,15 @@ export function phoneConsultationConfigured(providerId: string) {
     process.env.TWILIO_ACCOUNT_SID &&
     process.env.TWILIO_AUTH_TOKEN &&
     consultationPhone(process.env.HARBOR_BOOKING_FROM) &&
-    process.env.HARBOR_BOOKING_ORIGIN &&
+    endpoint() &&
     process.env.RESEND_API_KEY &&
     process.env.HARBOR_INVITE_FROM,
   );
 }
 export function callURL(requestId: string, step: string, at?: string) {
-  const url = new URL(endpoint());
+  const callback = endpoint();
+  if (!callback) throw Error("Invalid booking origin");
+  const url = new URL(callback);
   url.searchParams.set("id", requestId);
   url.searchParams.set("step", step);
   if (at) url.searchParams.set("at", at);
@@ -100,9 +103,11 @@ export async function startPhoneConsultation(input: {
   return { callSid: result.sid as string };
 }
 export function verifyCall(request: Request, body: URLSearchParams) {
+  const callback = endpoint();
   const token = process.env.TWILIO_AUTH_TOKEN,
     presented = request.headers.get("x-twilio-signature");
   if (
+    !callback ||
     !token ||
     !presented ||
     body.get("AccountSid") !== process.env.TWILIO_ACCOUNT_SID
@@ -113,7 +118,7 @@ export function verifyCall(request: Request, body: URLSearchParams) {
     .sort()
     .flatMap((k) => [...new Set(body.getAll(k))].sort().map((v) => k + v));
   const mac = createHmac("sha1", token)
-    .update(endpoint() + query + pairs.join(""))
+    .update(callback + query + pairs.join(""))
     .digest("base64");
   return (
     mac.length === presented.length &&

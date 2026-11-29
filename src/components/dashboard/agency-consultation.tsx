@@ -197,25 +197,27 @@ export function AgencyConsultation({
   const occupied =
     pending ||
     (row?.status === "confirmed" && Date.parse(row.starts_at!) > openedAt);
-  const ready =
+  const windowReady =
     !!state?.configured &&
     !occupied &&
     !busy &&
-    !!name.trim() &&
-    (!state.phoneRequired || !!phone.trim()) &&
     Date.parse(start) > openedAt &&
     Date.parse(end) > Date.parse(start) &&
     Date.parse(end) - Date.parse(start) <= 7 * 86400000;
+  const ready =
+    windowReady && !!name.trim() && (!state.phoneRequired || !!phone.trim());
   async function act(preview: boolean) {
     if (
       submitting.current ||
-      !ready ||
-      (!preview && outreachRequestId && !consent)
+      !windowReady ||
+      (!preview && (!ready || (outreachRequestId && !consent)))
     )
-      return "Enter your name and preferred time window first.";
+      return preview
+        ? "Choose your preferred time window first."
+        : "Enter your contact details and approve the booking request first.";
     submitting.current = true;
     setBusy(true);
-    if (!requestId.current) requestId.current = crypto.randomUUID();
+    if (!preview && !requestId.current) requestId.current = crypto.randomUUID();
     try {
       const data = await load(
         "/api/consultations" + (preview ? "?preview=1" : ""),
@@ -225,12 +227,14 @@ export function AgencyConsultation({
           body: JSON.stringify({
             providerId,
             ...(outreachRequestId ? { outreachRequestId } : {}),
-            name: name.trim(),
-            phone: phone.trim() || undefined,
+            ...(!preview && {
+              name: name.trim(),
+              phone: phone.trim() || undefined,
+              requestId: requestId.current,
+            }),
             startTime: new Date(start).toISOString(),
             endTime: new Date(end).toISOString(),
             timezone,
-            requestId: requestId.current,
           }),
         },
       );
@@ -463,7 +467,7 @@ export function AgencyConsultation({
               <button
                 type="button"
                 className="button button-outline"
-                disabled={!ready}
+                disabled={!windowReady}
                 onClick={() => void act(true)}
               >
                 Check openings
@@ -484,7 +488,7 @@ export function AgencyConsultation({
       )}
       {state?.configured && row?.status !== "confirmed" && (
         <ConsultationVoice
-          ready={!!ready && (!outreachRequestId || consent)}
+          ready={windowReady}
           availability={() => act(true)}
           book={() => act(false)}
         />

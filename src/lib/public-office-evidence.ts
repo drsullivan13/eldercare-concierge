@@ -1,5 +1,6 @@
 import inquiryRoutes from "../data/inputs/nj-home-care-inquiry-routes.json";
 import type { LocationResearch } from "./location-research-types";
+import { reviewedConsultationContact } from "./reviewed-office-contact";
 import type { Provider } from "./providers";
 
 /** Public-page recheck intervals, not guarantees of current agency capacity. */
@@ -135,6 +136,20 @@ export function publicOfficeEvidence(
         checkedAt: route.checkedAt,
       });
     }
+  }
+  // The first-visit review can independently verify the exact local callback form.
+  const contact = reviewedConsultationContact(provider.id);
+  const visit = contact?.firstVisit;
+  if (
+    visit &&
+    visit.sourceURL === contact?.callbackForm &&
+    safeUrl(visit.sourceURL)
+  ) {
+    claims.intake.push({
+      value: visit.sourceURL,
+      url: visit.sourceURL,
+      checkedAt: visit.checkedAt,
+    });
   }
   if (provider.serviceAreaZips?.length) {
     // ZIP values are the existing conservative geographic release; office ZIP is never coverage.

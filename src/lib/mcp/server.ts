@@ -563,8 +563,14 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
       ],
     },
     {
-      instructions:
-        "Use find_care and keep the office the family chose. Show prepare_consultation's standard submission_request inline when available. Explain that Harbor shares the account email for replies and does not send a preferred window. The preview does not mean sending is available. For that exact verified office and ZIP, obtain a private handoff with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching handoff from the signed-in Harbor app. Offer consultation review and contact URLs only as optional alternatives. With a matching handoff, wait for separate, explicit family confirmation before send_consultation with confirmed=true. Never show the handoff token in replies or links. If a handoff is unavailable, offer the editable draft or reviewed contact options instead. In a fresh chat, use harbor_get_office_updates to look for a response. With a matching private handoff, check consultation_status when delivery is unknown; do not resend. A sent request is not a booking. For a first-week case, share only the approval_url from request_grant, wait for family approval, then use the private grant_token as the Bearer credential. The family can revoke access. Start only the exact revision the family separately approved; queued outreach is not a booking.",
+      instructions: [
+        "Use find_care for sourced ZIP matches. Keep the office the family chose. Use prepare_consultation to identify its contact routes and explain the next step in plain language.",
+        "For a connected scheduler, preview openings with harbor_consultation_availability. A phone route can arrange a callback but cannot preview slots. For a supported booking form, read the current office terms with harbor_get_public_form_booking.",
+        "Before contacting or booking, show the office, what will be shared, the proposed timing, and any office consent terms. Wait for the family to approve the specific action.",
+        "For email, show the standard submission_request inline. It shares the account email and omits the preferred window. Before asking for send approval, verify the route with harbor_prepare_office_contact or use a matching private handoff from Harbor. Offer review and direct-contact links as optional alternatives. Obtain explicit family confirmation before send_consultation. Keep handoff tokens private.",
+        "After submission, check receipts before retrying any uncertain action. Use consultation_status for the matching handoff or harbor_get_office_updates for office replies in a fresh authorized chat. Report an appointment only when confirmed by the office.",
+        "For a first-week case, share only the approval_url from request_grant. After the family approves access, use the private grant_token as the Bearer credential. Start only the separately approved revision.",
+      ].join(" "),
     },
   );
   const transport = new WebStandardStreamableHTTPServerTransport({

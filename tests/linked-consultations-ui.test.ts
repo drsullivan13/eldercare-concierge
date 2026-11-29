@@ -30,6 +30,8 @@ test(
       let reads = 0;
       let occupied = false;
       let confirmed = false;
+      let channel = "calendly";
+      const previews: Record<string, unknown>[] = [];
       const submitted: Record<string, unknown>[] = [];
       await page.route("https://harbor.test/api/**", async (route) => {
         const url = new URL(route.request().url());
@@ -60,7 +62,7 @@ test(
           await route.fulfill({
             json: {
               configured: true,
-              source: "phone",
+              source: channel,
               phoneRequired: true,
               bookings: occupied
                 ? [
@@ -78,7 +80,10 @@ test(
                 : [],
             },
           });
-        else {
+        else if (url.searchParams.get("preview") === "1") {
+          previews.push(route.request().postDataJSON());
+          await route.fulfill({ json: { slots: [] } });
+        } else {
           submitted.push(route.request().postDataJSON());
           await route.fulfill({
             json: {
@@ -114,10 +119,35 @@ test(
           name: "Request an actual consultation with this office",
         })
         .click();
-      await page.getByLabel("Your name").fill("Family member");
-      await page.getByLabel("Callback number").fill("2015551234");
       const start = new Date(Date.now() + 86400000).toISOString().slice(0, 16),
         end = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 16);
+      await page.getByLabel("Available from").fill(start);
+      await page.getByLabel("Available until").fill(end);
+      await expect(
+        page.getByRole("button", { name: "Book the first available time" }),
+      ).toBeDisabled();
+      await page.getByRole("button", { name: "Check openings" }).click();
+      await expect(page.getByText(/no openings in this window/)).toBeVisible();
+      assert.equal(previews.length, 1);
+      assert.deepEqual(Object.keys(previews[0]).sort(), [
+        "endTime",
+        "outreachRequestId",
+        "providerId",
+        "startTime",
+        "timezone",
+      ]);
+      assert.equal(submitted.length, 0);
+      channel = "phone";
+      await page
+        .getByRole("button", { name: "Close consultation request" })
+        .click();
+      await page
+        .getByRole("button", {
+          name: "Request an actual consultation with this office",
+        })
+        .click();
+      await page.getByLabel("Your name").fill("Family member");
+      await page.getByLabel("Callback number").fill("2015551234");
       await page.getByLabel("Available from").fill(start);
       await page.getByLabel("Available until").fill(end);
       const submit = page.getByRole("button", {

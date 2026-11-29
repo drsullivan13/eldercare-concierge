@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { parseInstruction } from "../src/lib/consultation-request";
+import {
+  parseAvailability,
+  parseInstruction,
+} from "../src/lib/consultation-request";
 
 test("only verified time windows and international or US callback numbers enter the booking flow", () => {
   const now = Date.UTC(2027, 0, 1);
@@ -25,6 +28,39 @@ test("only verified time windows and international or US callback numbers enter 
   ]) {
     assert.equal(parseInstruction({ ...input, ...change }, now), undefined);
   }
+});
+
+test("an availability lookup needs only the office and absolute future times", () => {
+  const now = Date.UTC(2027, 0, 1);
+  const window = {
+    providerId: "agency",
+    startTime: "2027-01-02T14:00:00.000Z",
+    endTime: "2027-01-02T17:00:00.000Z",
+  };
+  assert.deepEqual(parseAvailability(window, now), window);
+  assert.deepEqual(
+    parseAvailability(
+      {
+        ...window,
+        name: "private",
+        phone: "(312) 555-0136",
+        requestId: crypto.randomUUID(),
+        timezone: "America/New_York",
+      },
+      now,
+    ),
+    window,
+  );
+  assert.equal(parseInstruction(window, now), undefined);
+  for (const patch of [
+    { providerId: "" },
+    { startTime: "2026-12-31T14:00:00Z" },
+    { startTime: "2027-01-02T14:00:00" },
+    { endTime: "2027-01-12T14:00:00Z" },
+    { outreachRequestId: "invalid" },
+    { timezone: "invalid" },
+  ])
+    assert.equal(parseAvailability({ ...window, ...patch }, now), undefined);
 });
 
 test("claims serialize a family's agency booking, keep uncertain writes claimed, and protect receipts across accounts", async () => {

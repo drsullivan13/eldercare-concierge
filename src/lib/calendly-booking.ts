@@ -24,6 +24,9 @@ export class CalendlyBookingError extends Error {
 const api = "https://api.calendly.com";
 const eventTypePattern =
   /^https:\/\/api\.calendly\.com\/event_types\/[a-zA-Z0-9-]+$/;
+export function validCalendlyEventType(uri: unknown): uri is string {
+  return typeof uri === "string" && eventTypePattern.test(uri);
+}
 const eventPattern =
   /^https:\/\/api\.calendly\.com\/scheduled_events\/[a-zA-Z0-9-]+$/;
 
@@ -43,7 +46,7 @@ async function request(
   url: URL | string,
   body?: object,
 ) {
-  if (!config.token || !eventTypePattern.test(config.eventTypeUri)) {
+  if (!config.token || !validCalendlyEventType(config.eventTypeUri)) {
     throw new CalendlyBookingError(
       "invalid",
       "The agency scheduler is not configured.",

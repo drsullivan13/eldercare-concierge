@@ -10,6 +10,9 @@ import {
 import { getProvidersByIds, searchProviders } from "../search";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
 
+import { pilotServiceArea } from "./pilot-service-areas";
+import { consultationRoutes } from "./public-consultation-routes";
+
 const directoryOrigin = "https://eldercare-concierge-one.vercel.app";
 const officeId = /^north-jersey-hp-hp[0-9]{7}$/;
 const serviceZip = z.string().regex(/^0[78][0-9]{3}$/);
@@ -159,7 +162,7 @@ export function registerPublicConsultation(server: McpServer) {
     "prepare_consultation",
     {
       description:
-        "Prepare the chosen office’s initial consultation details and standard submission_request to show inline. Include the family's ZIP for coverage verification. The preview does not mean sending is enabled. Obtain a private handoff for the exact verified office and ZIP with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching signed-in Harbor app handoff. Wait for separate, explicit family confirmation before calling send_consultation. The editable draft and optional Harbor review link are separate. WellCare and Elderly Savior links support preferred windows of 30 minutes to seven days within the next 31 days, as whole UTC minutes ending in :00.000Z. The standard submission does not include a preferred window. This tool cannot contact offices or book care.",
+        "Prepare the chosen office’s initial consultation details and standard submission_request to show inline. Include the family's ZIP for coverage verification. Use the returned routes for this office. The preview does not mean sending is enabled. Obtain a private handoff for the exact verified office and ZIP with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching signed-in Harbor app handoff. Wait for separate, explicit family confirmation before calling send_consultation. The editable draft and optional Harbor review link are separate. WellCare and Elderly Savior links support preferred windows of 30 minutes to seven days within the next 31 days, as whole UTC minutes ending in :00.000Z. The standard submission does not include a preferred window. This tool cannot contact offices or book care.",
       inputSchema: z
         .object({
           provider_id: z.string().regex(officeId),
@@ -190,10 +193,12 @@ export function registerPublicConsultation(server: McpServer) {
           },
           true,
         );
+      const area = pilotServiceArea(provider_id);
+      let provider: Provider | undefined;
       let office: ReturnType<typeof coveredOffice>;
       if (zip) {
         try {
-          const [provider] = getProvidersByIds([provider_id]);
+          [provider] = getProvidersByIds([provider_id]);
           office = provider && coveredOffice(provider, zip);
         } catch {
           return result(
@@ -201,19 +206,35 @@ export function registerPublicConsultation(server: McpServer) {
             true,
           );
         }
-        if (!office)
+        if (!office) {
+          const routes = consultationRoutes(
+            provider_id,
+            undefined,
+            pilot,
+            provider,
+          );
           return result(
-            { status: "coverage_unverified", provider_id, zip },
+            {
+              status: "coverage_unverified",
+              provider_id,
+              zip,
+              ...(area && { published_service_area: area }),
+              ...(routes.length && { routes }),
+            },
             true,
           );
+        }
       }
       const preferred = window
         ? ` Our family's preferred window is ${eastern.format(new Date(window.start))} to ${eastern.format(new Date(window.end))} (Eastern Time, America/New_York). Could you let us know whether that works or suggest another time?`
         : " Please let us know the next steps and how to schedule.";
       const intake = pilot ? `${pilot.shortName} intake team` : "intake team";
 
+      const routes = consultationRoutes(provider_id, office, pilot, provider);
       return result({
         status: "ready_for_family_review",
+        routes,
+        ...(area && { published_service_area: area }),
         provider_id,
         name: pilot?.agencyName ?? office?.name,
         coverage: office ? "published" : "unverified",
@@ -242,9 +263,12 @@ export function registerPublicConsultation(server: McpServer) {
           },
         }),
         approval_required: true,
-        message: zip
-          ? "Show the selected office, service ZIP and standard submission request inline. Explain that it shares the family’s account email for replies and does not send a preferred window. The preview does not confirm that sending is available. For this exact office and ZIP, obtain a private handoff with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching signed-in Harbor app handoff. With a matching handoff, wait for separate, explicit family confirmation before using send_consultation. Never show the private handoff in replies or links. If no handoff is available, offer the editable contact request or reviewed contact options instead. The Harbor review link is optional. Nothing has been sent or booked."
-          : "Show the editable contact request inline. The Harbor review link is optional. This draft cannot be submitted here. Require explicit family approval before using the draft. Nothing has been sent or booked.",
+        message:
+          office && routes[0]?.channel !== "email"
+            ? "Use the first suggested Harbor route and its next tool. Show the family what Harbor would do and share, then ask for explicit approval before contacting an office or booking. An email preview excludes the preferred window. Nothing has been sent or booked."
+            : zip
+              ? "Show the selected office, service ZIP and standard submission request inline. Explain that it shares the family’s account email for replies and does not send a preferred window. The preview does not confirm that sending is available. For this exact office and ZIP, obtain a private handoff with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching signed-in Harbor app handoff. With a matching handoff, wait for separate, explicit family confirmation before using send_consultation. Never show the private handoff in replies or links. If no handoff is available, offer the editable contact request or reviewed contact options instead. The Harbor review link is optional. Nothing has been sent or booked."
+              : "Show the editable contact request inline. The Harbor review link is optional. This draft cannot be submitted here. Require explicit family approval before using the draft. Nothing has been sent or booked.",
       });
     },
   );

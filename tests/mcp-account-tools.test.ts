@@ -10,6 +10,7 @@ import {
   withWebsiteAccountClient,
 } from "../src/lib/mcp/account-context";
 import { registerWebsiteAccountTools } from "../src/lib/mcp/account-tools";
+import { POST as consultationPOST } from "../src/app/api/consultations/route";
 import { oauthConfig } from "../src/lib/mcp/oauth-config";
 import { projectClient } from "../src/lib/mcp/oauth-store";
 
@@ -520,6 +521,71 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
     { slots: [windowStart] },
   );
   assert.equal(schedulerReads, 2);
+  const checksBeforeMalformed = ownerChecks;
+  for (const search of [
+    "",
+    "&&",
+    "preview=true",
+    "preview=1&preview=1",
+    "preview=",
+    "other=1",
+    "preview=1&other=1",
+  ]) {
+    const malformed = await withWebsiteAccountClient(fake, () =>
+      consultationPOST(
+        new Request("https://harbor.invalid/api/consultations?" + search, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(consultation),
+        }),
+      ),
+    );
+    assert.equal(malformed.status, 400);
+    assert.deepEqual(await malformed.json(), {
+      error: "Unknown consultation operation.",
+    });
+  }
+  assert.equal(ownerChecks, checksBeforeMalformed);
+  assert.equal(schedulerReads, 2);
+  const previewWindow = {
+    providerId,
+    startTime: windowStart,
+    endTime: windowEnd,
+  };
+  scopes.delete("harbor:bookings:write");
+  assert.deepEqual(
+    (await call("consultation_availability", previewWindow)).structuredContent,
+    { slots: [windowStart] },
+  );
+  assert.equal(schedulerReads, 4);
+  assert.equal(
+    (await call("book_consultation", { ...previewWindow, confirmed: true }))
+      .isError,
+    true,
+  );
+  scopes.add("harbor:bookings:write");
+  assert.equal(
+    (await call("book_consultation", { ...previewWindow, confirmed: true }))
+      .isError,
+    true,
+  );
+  assert.equal(
+    (
+      await call("consultation_availability", {
+        ...previewWindow,
+        endTime: windowStart,
+      })
+    ).structuredContent?.status,
+    400,
+  );
+  verified = false;
+  assert.equal(
+    (await call("consultation_availability", previewWindow)).structuredContent
+      ?.status,
+    403,
+  );
+  verified = true;
+  assert.equal(schedulerReads, 4);
   const booking = {
     requestId,
     providerId,

@@ -1,53 +1,49 @@
-type Instruction = {
-  requestId: string;
+type Availability = {
   providerId: string;
   outreachRequestId?: string;
-  name: string;
-  phone?: string;
   startTime: string;
   endTime: string;
+};
+type Instruction = Availability & {
+  requestId: string;
+  name: string;
+  phone?: string;
   timezone: string;
 };
-export function parseInstruction(
+
+export function parseAvailability(
   value: unknown,
   now: number,
-): Instruction | undefined {
+): Availability | undefined {
   if (!value || typeof value !== "object") return;
-  const v = value as Record<string, unknown>;
-  const { requestId, providerId, name, startTime, endTime, timezone } = v;
-  const rawPhone =
-    typeof v.phone === "string"
-      ? v.phone.trim().replace(/[-. ()]/g, "")
-      : v.phone;
-  const phone =
-    typeof rawPhone === "string" && /^1?\d{10}$/.test(rawPhone)
-      ? "+1" + rawPhone.slice(-10)
-      : rawPhone;
+  const { providerId, outreachRequestId, startTime, endTime, timezone } =
+    value as Record<string, unknown>;
   if (
-    typeof requestId !== "string" ||
-    !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(
-      requestId,
-    ) ||
-    (v.outreachRequestId !== undefined &&
-      (typeof v.outreachRequestId !== "string" ||
-        !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(
-          v.outreachRequestId,
-        ))) ||
     typeof providerId !== "string" ||
     !providerId ||
     providerId.length > 200 ||
-    typeof name !== "string" ||
-    !name.trim() ||
-    name.length > 120 ||
-    (phone !== undefined &&
-      (typeof phone !== "string" || !/^\+[1-9]\d{7,14}$/.test(phone))) ||
+    (outreachRequestId !== undefined &&
+      (typeof outreachRequestId !== "string" ||
+        !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(
+          outreachRequestId,
+        ))) ||
     typeof startTime !== "string" ||
-    typeof endTime !== "string" ||
-    typeof timezone !== "string" ||
-    !timezone ||
-    timezone.length > 80
+    typeof endTime !== "string"
   )
     return;
+  if (timezone !== undefined) {
+    if (typeof timezone !== "string" || !timezone || timezone.length > 80)
+      return;
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: timezone });
+    } catch {
+      return;
+    }
+  } else if (
+    ![startTime, endTime].every((time) => /(?:Z|[+-]\d{2}:?\d{2})$/i.test(time))
+  ) {
+    return;
+  }
   const start = Date.parse(startTime),
     end = Date.parse(endTime);
   if (
@@ -58,23 +54,50 @@ export function parseInstruction(
     end - start > 7 * 86400000
   )
     return;
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: timezone });
-  } catch {
-    return;
-  }
   return {
-    requestId,
-    ...(typeof v.outreachRequestId === "string"
-      ? { outreachRequestId: v.outreachRequestId.toLowerCase() }
-      : {}),
     providerId,
-    name: name.trim(),
-    phone,
+    ...(outreachRequestId !== undefined && {
+      outreachRequestId: outreachRequestId.toLowerCase(),
+    }),
     startTime: new Date(start).toISOString(),
     endTime: new Date(end).toISOString(),
-    timezone,
   };
+}
+
+export function parseInstruction(
+  value: unknown,
+  now: number,
+): Instruction | undefined {
+  const window = parseAvailability(value, now);
+  if (!window) return;
+  const {
+    requestId,
+    name,
+    phone: contactPhone,
+    timezone,
+  } = value as Record<string, unknown>;
+  const rawPhone =
+    typeof contactPhone === "string"
+      ? contactPhone.trim().replace(/[-. ()]/g, "")
+      : contactPhone;
+  const phone =
+    typeof rawPhone === "string" && /^1?\d{10}$/.test(rawPhone)
+      ? "+1" + rawPhone.slice(-10)
+      : rawPhone;
+  if (
+    typeof requestId !== "string" ||
+    !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(
+      requestId,
+    ) ||
+    typeof name !== "string" ||
+    !name.trim() ||
+    name.length > 120 ||
+    typeof timezone !== "string" ||
+    (phone !== undefined &&
+      (typeof phone !== "string" || !/^\+[1-9]\d{7,14}$/.test(phone)))
+  )
+    return;
+  return { ...window, requestId, name: name.trim(), phone, timezone };
 }
 
 export type Consultation = {

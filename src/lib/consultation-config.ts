@@ -2,6 +2,7 @@ import {
   bookCalendlySlot,
   listCalendlySlots,
   reconcileCalendlyBooking,
+  validCalendlyEventType,
   type CalendlyConfig,
 } from "./calendly-booking";
 import {
@@ -68,7 +69,7 @@ export function consultationConfig(providerId: string) {
   }
   const agency = officeConfig(providerId, process.env.HARBOR_CALENDLY_AGENCIES);
   const token = officeSecret(agency?.tokenEnv, "HARBOR_CALENDLY_TOKEN_");
-  if (!token || typeof agency.eventTypeUri !== "string") return;
+  if (!token || !validCalendlyEventType(agency.eventTypeUri)) return;
   const config: CalendlyConfig = {
     token,
     eventTypeUri: agency.eventTypeUri,
