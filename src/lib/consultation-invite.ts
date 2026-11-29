@@ -1,14 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { publicFormProvider } from "./public-form-providers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 type BookingKey = { bookingId: string; userId: string };
-type CalendarBooking = {
+type CalendarEvent = {
   id: string;
   agency_name: string;
-  invitee_email: string;
   starts_at: string;
   ends_at: string | null;
   created_at: string;
+};
+type CalendarBooking = CalendarEvent & {
+  invitee_email: string;
   timezone: string;
 };
 type DeliveryStatus = "accepted" | "pending" | "unconfigured" | "review";
@@ -40,11 +43,11 @@ function fold(line: string) {
   return out;
 }
 export function consultationCalendar(
-  booking: CalendarBooking,
+  booking: CalendarEvent & { invitee_email?: string },
   sender?: string,
 ) {
   const address = booking.invitee_email;
-  if (sender && (!mailbox.test(sender) || !mailbox.test(address)))
+  if (sender && (!mailbox.test(sender) || !address || !mailbox.test(address)))
     throw new Error("Invalid calendar address.");
   const lines = [
     "BEGIN:VCALENDAR",
@@ -75,27 +78,82 @@ export function consultationCalendar(
   lines.push("END:VEVENT", "END:VCALENDAR");
   return lines.map(fold).join("\r\n") + "\r\n";
 }
+function upcomingManagedBooking<Fields extends string>(
+  client: SupabaseClient,
+  key: BookingKey,
+  fields: Fields,
+  purpose: "download" | "email",
+) {
+  const receipts = [
+    "and(source.eq.phone,call_sid.not.is.null)",
+    "and(source.eq.highlevel,event_uri.not.is.null,invitee_uri.not.is.null)",
+  ];
+  if (purpose === "download")
+    receipts.push(
+      "and(source.eq.calendly,event_uri.not.is.null,invitee_uri.not.is.null)",
+    );
+  return client
+    .from("consultation_bookings")
+    .select(fields)
+    .eq("id", key.bookingId)
+    .eq("user_id", key.userId)
+    .eq("status", "confirmed")
+    .or(receipts.join(","))
+    .gt("starts_at", new Date().toISOString())
+    .maybeSingle();
+}
+
 export async function confirmedCalendarBooking(
   client: SupabaseClient,
   key: BookingKey,
 ): Promise<
   (CalendarBooking & { invite_delivery: "harbor" | "agency" }) | null
 > {
-  const { data, error } = await client
-    .from("consultation_bookings")
-    .select(
-      "id,agency_name,invitee_email,starts_at,ends_at,created_at,timezone,invite_delivery",
-    )
-    .eq("id", key.bookingId)
-    .eq("user_id", key.userId)
-    .eq("status", "confirmed")
-    .or(
-      "and(source.eq.phone,call_sid.not.is.null),and(source.eq.highlevel,event_uri.not.is.null,invitee_uri.not.is.null)",
-    )
-    .gt("starts_at", new Date().toISOString())
-    .maybeSingle();
+  const { data, error } = await upcomingManagedBooking(
+    client,
+    key,
+    "id,agency_name,invitee_email,starts_at,ends_at,created_at,timezone,invite_delivery",
+    "email",
+  );
   if (error) throw error;
   return data;
+}
+
+export async function downloadConsultationCalendar(
+  client: SupabaseClient,
+  key: BookingKey | { userId: string; publicFormJobId: string },
+) {
+  if ("bookingId" in key) {
+    const { data, error } = await upcomingManagedBooking(
+      client,
+      key,
+      "id,agency_name,starts_at,ends_at,created_at",
+      "download",
+    );
+    if (error) throw error;
+    return data ? consultationCalendar(data) : null;
+  }
+  const { data, error } = await client
+    .from("public_form_bookings")
+    .select("id,provider_id,start_time,created_at")
+    .eq("id", key.publicFormJobId)
+    .eq("owner_id", key.userId)
+    .eq("status", "confirmed")
+    .not("receipt", "is", null)
+    .gt("start_time", new Date().toISOString())
+    .maybeSingle();
+  if (error) throw error;
+  if (!data || data.id !== key.publicFormJobId.toLowerCase()) return null;
+  const office = publicFormProvider(data.provider_id);
+  const start = Date.parse(data.start_time);
+  if (!office || !Number.isFinite(start) || start <= Date.now()) return null;
+  return consultationCalendar({
+    id: "public-form-" + data.id,
+    agency_name: office.agencyName,
+    starts_at: data.start_time,
+    ends_at: new Date(start + office.durationMinutes * 60_000).toISOString(),
+    created_at: data.created_at,
+  });
 }
 export async function deliverConsultationInvite(
   client: SupabaseClient,

@@ -518,8 +518,16 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_get_consultation_calendar",
     "harbor:bookings:read",
-    "Get an iCalendar attachment for your eligible upcoming confirmed consultation without sending email.",
-    z.strictObject({ bookingId: uuid }),
+    "Download an iCalendar attachment for an upcoming confirmed consultation without sending email. Use exactly one managed booking_id as bookingId or confirmed public-form job_id as publicFormJobId.",
+    z
+      .strictObject({
+        bookingId: uuid.optional(),
+        publicFormJobId: uuid.optional(),
+      })
+      .refine(
+        (ids) => Boolean(ids.bookingId) !== Boolean(ids.publicFormJobId),
+        "Provide exactly one booking ID.",
+      ),
     read,
     (query) => get(inviteRoute.GET, "/api/consultation-invites", query),
   );

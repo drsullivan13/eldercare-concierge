@@ -10,6 +10,7 @@ import {
   withWebsiteAccountClient,
 } from "../src/lib/mcp/account-context";
 import { registerWebsiteAccountTools } from "../src/lib/mcp/account-tools";
+import * as invites from "../src/app/api/consultation-invites/route";
 import { POST as consultationPOST } from "../src/app/api/consultations/route";
 import { oauthConfig } from "../src/lib/mcp/oauth-config";
 import { projectClient } from "../src/lib/mcp/oauth-store";
@@ -619,6 +620,223 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
     "create_outreach_request",
     "request_public_form_booking",
   ]);
+});
+
+test("calendar downloads use the verified source receipt and never send a form invitation", async (t) => {
+  for (const [key, value] of Object.entries({
+    NEXT_PUBLIC_SUPABASE_URL: origin,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "fixture",
+  })) {
+    const old = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (old === undefined) delete process.env[key];
+      else process.env[key] = old;
+    });
+  }
+  const form = {
+    id: requestId,
+    owner_id: owner,
+    provider_id: providerId,
+    status: "confirmed",
+    start_time: "2090-11-16T10:30:00-05:00",
+    created_at: "2090-11-15T12:00:00Z",
+    receipt: "private-provider-receipt",
+    invitee_email: "private-family@example.invalid",
+  };
+  const managed = {
+    id: requestId,
+    user_id: owner,
+    status: "confirmed",
+    source: "calendly",
+    starts_at: "2090-11-16T14:00:00Z",
+    ends_at: "2090-11-16T14:45:00Z",
+    agency_name: "Managed office",
+    created_at: form.created_at,
+    timezone: "America/New_York",
+    invite_delivery: "agency",
+    event_uri: "private-event",
+    invitee_uri: "private-invitee",
+  };
+  let verified = true;
+  let formRow: Record<string, unknown> = { ...form };
+  let managedReceipt = true;
+  const reads: string[] = [];
+  t.mock.method(globalThis, "fetch", async () =>
+    assert.fail("Unexpected outbound request"),
+  );
+  const fake = createSupabaseClient(origin, "fixture", {
+    accessToken: async () => "fixture-access",
+    global: {
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        const q = url.searchParams;
+        reads.push(request.method + " " + url.pathname);
+        assert.equal(request.method, "GET");
+        assert.equal(url.origin, origin);
+        const isForm = url.pathname === "/rest/v1/public_form_bookings";
+        if (!isForm)
+          assert.equal(url.pathname, "/rest/v1/consultation_bookings");
+        assert.equal(q.get(isForm ? "owner_id" : "user_id"), "eq." + owner);
+        assert.equal(q.get("status"), "eq.confirmed");
+        const column = isForm ? "start_time" : "starts_at";
+        const threshold = q.get(column);
+        assert.ok(threshold?.startsWith("gt."));
+        const row: Record<string, unknown> = isForm ? formRow : managed;
+        assert.ok(q.get("id")?.startsWith("eq."));
+        const columns = q.get("select")!.split(",");
+        assert.doesNotMatch(
+          columns.join(","),
+          /\*|receipt|invitee_email|invitee_name|invitee_phone|invitee_uri|event_uri/,
+        );
+        let receiptPresent: boolean;
+        if (isForm) {
+          assert.equal(q.get("receipt"), "not.is.null");
+          receiptPresent = row.receipt != null;
+        } else {
+          assert.match(q.get("or") ?? "", /source.eq.calendly/);
+          assert.match(q.get("or") ?? "", /event_uri.not.is.null/);
+          assert.match(q.get("or") ?? "", /invitee_uri.not.is.null/);
+          receiptPresent = managedReceipt;
+        }
+        const matches =
+          receiptPresent &&
+          row.status === "confirmed" &&
+          q.get("id") === "eq." + row.id &&
+          row[isForm ? "owner_id" : "user_id"] === owner &&
+          Date.parse(String(row[column])) > Date.parse(threshold!.slice(3));
+        return Response.json(
+          matches ? [Object.fromEntries(columns.map((k) => [k, row[k]]))] : [],
+        );
+      },
+    },
+  });
+  Object.defineProperty(fake, "auth", {
+    value: {
+      getUser: async () => ({
+        data: {
+          user: {
+            id: owner,
+            email_confirmed_at: verified ? form.created_at : null,
+          },
+        },
+        error: null,
+      }),
+    },
+  });
+  const { client, server } = await connect(async (_auth, scope) => {
+    assert.equal(scope, "harbor:bookings:read");
+    return { client: fake, ownerId: owner };
+  });
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  const download = async (args: Record<string, string>) => {
+    const result = await client.callTool({
+      name: "harbor_get_consultation_calendar",
+      arguments: args,
+    });
+    return {
+      isError: result.isError,
+      structuredContent: structuredFields(result.structuredContent),
+    };
+  };
+  const formKey = { publicFormJobId: requestId },
+    managedKey = { bookingId: requestId };
+  const formCalendar = (await download(formKey)).structuredContent?.calendar;
+  assert.ok(typeof formCalendar === "string");
+  assert.match(formCalendar, /SUMMARY:Consultation with Elderly Savior/);
+  assert.match(
+    formCalendar,
+    /DTSTART:20901116T153000Z\r\nDTEND:20901116T160000Z/,
+  );
+  assert.ok(
+    formCalendar.includes(
+      `UID:public-form-${requestId}@harbor-consultations\r\n`,
+    ),
+  );
+  assert.match(formCalendar, /METHOD:PUBLISH/);
+  assert.doesNotMatch(formCalendar, /private-|ATTENDEE|ORGANIZER/);
+  assert.equal(
+    (await download(formKey)).structuredContent?.calendar,
+    formCalendar,
+  );
+  const managedCalendar = (await download(managedKey)).structuredContent
+    ?.calendar;
+  assert.ok(typeof managedCalendar === "string");
+  assert.match(managedCalendar, /SUMMARY:Consultation with Managed office/);
+  assert.ok(
+    managedCalendar.includes(`UID:${requestId}@harbor-consultations\r\n`),
+  );
+  assert.match(
+    managedCalendar,
+    /DTSTART:20901116T140000Z\r\nDTEND:20901116T144500Z/,
+  );
+  assert.doesNotMatch(
+    managedCalendar,
+    /private-|public-form-|ATTENDEE|ORGANIZER/,
+  );
+  managedReceipt = false;
+  assert.equal((await download(managedKey)).structuredContent?.status, 404);
+  for (const patch of [
+    { owner_id: other },
+    { status: "pending" },
+    { status: "unknown" },
+    { receipt: null },
+    { start_time: "2000-01-01T10:00:00Z" },
+    { provider_id: "unsupported-office" },
+  ]) {
+    formRow = { ...form, ...patch };
+    assert.equal(
+      (await download(formKey)).structuredContent?.status,
+      404,
+      JSON.stringify(patch),
+    );
+  }
+  formRow = { ...form };
+  assert.equal(
+    (await download({ publicFormJobId: other })).structuredContent?.status,
+    404,
+  );
+  verified = false;
+  assert.equal((await download(formKey)).structuredContent?.status, 403);
+  verified = true;
+  const before = reads.length;
+  const mixed = { ...formKey, ...managedKey };
+  for (const args of [{}, mixed])
+    assert.equal((await download(args)).isError, true);
+  const endpoint = "https://harbor.invalid/api/consultation-invites";
+  for (const query of [
+    "",
+    new URLSearchParams(mixed).toString(),
+    `publicFormJobId=${requestId}&publicFormJobId=${requestId}`,
+  ]) {
+    const response = await withWebsiteAccountClient(fake, () =>
+      invites.GET(new Request(endpoint + "?" + query)),
+    );
+    assert.equal(response.status, 400);
+  }
+  for (const body of [formKey, mixed]) {
+    const response = await withWebsiteAccountClient(fake, () =>
+      invites.POST(
+        new Request(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      ),
+    );
+    assert.equal(response.status, 400);
+    const result = await client.callTool({
+      name: "harbor_send_consultation_invite",
+      arguments: { ...body, confirmed: true },
+    });
+    assert.equal(result.isError, true);
+  }
+  assert.equal(reads.length, before);
+  assert.ok(reads.every((read) => read.startsWith("GET ")));
 });
 
 test("SDK account allowlist rejects unauthenticated calls and cannot run unconfirmed external actions", async (t) => {
