@@ -31,6 +31,7 @@ import {
 import { searchProviders } from "../src/lib/search";
 import { GET as reviewGET } from "../src/app/api/reviews/route";
 import type { Provider } from "../src/lib/providers";
+import { withReviewedOfficeContact } from "../src/lib/reviewed-office-contact";
 
 const root = resolve(import.meta.dirname, "..");
 const pid = "north-jersey-hp-hp9999999";
@@ -126,6 +127,12 @@ function temporaryApp(t: { after: (callback: () => void) => void }) {
     )
       symlinkSync(join(root, "src/data", name), target);
   }
+  for (const input of [
+    "nj-home-care-first-visit",
+    "nj-home-care-inquiry-routes",
+  ]) {
+    writeJson(join(path, "src/data/inputs", input + ".json"), { offices: {} });
+  }
   const catalogPath = join(path, "src/data/review-catalog.json");
   rmSync(catalogPath);
   writeJson(catalogPath, {});
@@ -218,7 +225,13 @@ test("published review evidence is present in the office catalog and leaves othe
   const published = markets.find((market) => market.id === raw.id)!;
   assert.deepEqual(
     published.providers.map(catalogFacts),
-    (raw.providers as Provider[]).map(catalogFacts),
+    (raw.providers as Provider[]).map((provider) =>
+      catalogFacts(
+        provider.category === "home-care"
+          ? withReviewedOfficeContact(provider)
+          : provider,
+      ),
+    ),
   );
   for (const provider of raw.providers.filter(
     (entry) => entry.category === "home-care",

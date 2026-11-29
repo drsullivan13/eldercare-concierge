@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { getMarket } from "../src/lib/markets";
+import regionalMarkets from "../src/data/regional-markets.json";
 import type { Provider } from "../src/lib/providers";
 import type { HomeCareOfficeIdentifiers } from "../src/lib/home-care-office-identifiers";
 
@@ -300,11 +300,14 @@ if (
   const wellpointRows = record(JSON.parse(wellpoint));
   if (!Object.keys(wellpointRows).length)
     throw new Error("Expected nonempty reviewed Wellpoint directory evidence.");
+  // NPPES evidence fingerprints the registration snapshot before intake phone overlays.
+  const roster = regionalMarkets.find((market) => market.id === "north-jersey");
+  if (!roster) throw new Error("Missing North Jersey registration snapshot.");
   const offices = projectHomeCareOfficeIdentifiers(
     JSON.parse(network),
     JSON.parse(nppes),
     uhcRows,
-    getMarket("north-jersey")!.providers,
+    roster.providers as Provider[],
     wellpointRows,
   );
   const output =

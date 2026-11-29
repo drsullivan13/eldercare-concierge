@@ -10,7 +10,8 @@ import release from "../src/data/home-care-office-identifiers.json";
 import { HomeCareOfficeIdentifiers } from "../src/components/home-care-office-identifiers";
 import { getHomeCareOfficeIdentifiers } from "../src/lib/home-care-office-identifiers";
 import { evidenceDate } from "../src/components/evidence-date";
-import { getMarket } from "../src/lib/markets";
+import regionalMarkets from "../src/data/regional-markets.json";
+import type { Provider } from "../src/lib/providers";
 import { projectHomeCareOfficeIdentifiers } from "../scripts/release-home-care-office-identifiers";
 import { GET } from "../src/app/api/research/route";
 
@@ -26,7 +27,9 @@ const uhc = JSON.parse(
 const wellpoint = JSON.parse(
   read("research/north-jersey/home-care-network/wellpoint-verified.json"),
 );
-const providers = getMarket("north-jersey")!.providers;
+const providers = regionalMarkets.find(
+  (market) => market.id === "north-jersey",
+)!.providers as Provider[];
 const projected = () =>
   projectHomeCareOfficeIdentifiers(network, nppes, uhc, providers);
 
