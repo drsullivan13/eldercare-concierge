@@ -3971,3 +3971,20 @@ em {
   background: #213e38;
   color: white;
 }
+
+.guest-consultation {
+  display: grid;
+  gap: 16px;
+}
+.guest-consultation .text-link {
+  justify-self: start;
+  padding-block: 6px;
+}
+
+.guest-consultation h2 {
+  font-size: 1.25rem;
+  margin: 8px 0;
+}
+.guest-consultation section p {
+  margin-bottom: 8px;
+}

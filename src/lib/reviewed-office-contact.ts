@@ -1,4 +1,5 @@
 import registry from "../data/inputs/nj-home-care-first-visit.json";
+import type { PublicFirstVisit } from "./public-location-research";
 import type { Provider } from "./providers";
 
 type Contact = {
@@ -13,8 +14,12 @@ type Contact = {
   services?: string[];
 };
 
-const offices: Readonly<Record<string, { name: string; contact?: Contact }>> =
-  registry.offices;
+const offices: Readonly<
+  Record<
+    string,
+    { name: string; contact?: Contact; firstVisit?: PublicFirstVisit }
+  >
+> = registry.offices;
 
 export function reviewedConsultationContact(providerId: string) {
   const office = Object.hasOwn(offices, providerId)
@@ -25,6 +30,8 @@ export function reviewedConsultationContact(providerId: string) {
     name: office.name,
     phone: office.contact.phone,
     callbackForm: office.contact.callbackForm,
+    sourceURL: office.contact.sourceURL,
+    firstVisit: office.firstVisit,
   };
 }
 

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   consultationOfficeForReturn,
+  guestConsultationContact,
   consultationReview,
 } from "../src/lib/consultation-review";
 import { reviewedConsultationContact } from "../src/lib/reviewed-office-contact";
@@ -133,4 +134,28 @@ test("a pilot review carries an editable window through the exact account return
     "/dashboard?office=north-jersey-hp-hp0045700&zip=07928",
   );
   assert.equal(branch?.window, undefined);
+});
+
+test("guest contact uses reviewed public numbers only on covered direct-scheduling routes", () => {
+  const id = "north-jersey-hp-hp0104400";
+  const contact = guestConsultationContact(consultationReview(id, "07928"));
+  assert.equal(contact?.phone, "(973) 360-1500");
+  assert.equal(contact?.dialURL, "tel:+19733601500");
+  assert.equal(contact?.firstVisit?.title, "Request a callback");
+  assert.equal(
+    contact?.callbackForm,
+    "https://www.seniorhelpers.com/nj/madison/contact/",
+  );
+  assert.equal(contact?.sourceURL, "https://www.seniorhelpers.com/nj/madison/");
+  assert.equal(guestConsultationContact(consultationReview(id, "07001")), null);
+  assert.equal(
+    guestConsultationContact(consultationReview(id, undefined)),
+    null,
+  );
+  assert.equal(
+    guestConsultationContact(
+      consultationReview("north-jersey-hp-hp0054400", undefined),
+    ),
+    null,
+  );
 });

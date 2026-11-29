@@ -3,6 +3,11 @@ import {
   preferredConsultationWindow,
   publicFormProvider,
 } from "./public-form-providers";
+import { consultationConfig, publicBookingUrl } from "./consultation-config";
+import {
+  consultationPhone,
+  phoneConsultationConfigured,
+} from "./phone-consultation";
 import { getRegistrationFacts } from "./registration-facts";
 import { reviewedConsultationContact } from "./reviewed-office-contact";
 import { matchesHomeCareServiceArea } from "./providers";
@@ -52,6 +57,24 @@ export function consultationReview(
     window,
     path: `/dashboard?${query}`,
   };
+}
+
+export function guestConsultationContact(
+  review: ReturnType<typeof consultationReview>,
+) {
+  if (!review) return null;
+  const id = review.provider.id;
+  const contact = reviewedConsultationContact(id);
+  if (
+    !contact ||
+    publicFormProvider(id) ||
+    publicBookingUrl(id) ||
+    consultationConfig(id) ||
+    phoneConsultationConfigured(id)
+  )
+    return null;
+  const number = consultationPhone(contact.phone);
+  return number ? { ...contact, dialURL: `tel:${number}` } : null;
 }
 
 export function consultationOfficeForReturn(destination: string) {
