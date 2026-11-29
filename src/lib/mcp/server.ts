@@ -569,6 +569,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
         "Before contacting or booking, show the office, what will be shared, the proposed timing, and any office consent terms. Wait for the family to approve the specific action.",
         "For email, show the standard submission_request inline. It shares the account email and omits the preferred window. Before asking for send approval, verify the route with harbor_prepare_office_contact or use a matching private handoff from Harbor. Offer review and direct-contact links as optional alternatives. Obtain explicit family confirmation before send_consultation. Keep handoff tokens private.",
         "After submission, check receipts before retrying any uncertain action. Use consultation_status for the matching handoff or harbor_get_office_updates for office replies in a fresh authorized chat. Report an appointment only when confirmed by the office.",
+        "Harbor can show a reply submitted through its private link for seven days from link issuance. If none is visible, say that. The office may have emailed the family directly. If the family has authorized an inbox check, use the assistant’s connected mail tool to look for this office’s consultation thread. Attribute its contents to the sender and ask before replying.",
         "For a first-week case, share only the approval_url from request_grant. After the family approves access, use the private grant_token as the Bearer credential. Start only the separately approved revision.",
       ].join(" "),
     },

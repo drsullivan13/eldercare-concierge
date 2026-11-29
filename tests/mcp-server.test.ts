@@ -630,7 +630,13 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   );
   assert.deepEqual(seen.splice(0), [liveGrantPath]);
   const latest = await call(officeUpdates, {}, bookingHeaders);
+  const replyVisibility = {
+    channel: "office_reply_link",
+    visible_days_from_link_issue: 7,
+    includes_direct_email: false,
+  };
   const expectedUpdates = {
+    reply_visibility: replyVisibility,
     requests: [
       {
         ...row,
@@ -655,10 +661,11 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   ]);
   filter = officeArgs.provider_id;
   const filteredArgs = { provider_id: filter };
-  updates = { requests: [], has_more: false };
+  const emptyHistory = { requests: [], has_more: false };
+  updates = emptyHistory;
   assert.deepEqual(
     (await call(officeUpdates, filteredArgs, bookingHeaders)).structuredContent,
-    updates,
+    { ...emptyHistory, reply_visibility: replyVisibility },
   );
   for (const malformed of [
     { requests: [{}], has_more: false },

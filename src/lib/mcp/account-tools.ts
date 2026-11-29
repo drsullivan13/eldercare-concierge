@@ -246,6 +246,11 @@ async function getOfficeUpdates(
     return result({ status: "unavailable" }, true);
   }
   return result({
+    reply_visibility: {
+      channel: "office_reply_link",
+      visible_days_from_link_issue: 7,
+      includes_direct_email: false,
+    },
     has_more: history.data.has_more,
     requests: history.data.requests.map((row) => {
       const office = getProviderEntry(row.provider_id)?.provider;
