@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import test, { before, type TestContext } from "node:test";
 import {
   CallToolResultSchema,
   InitializeResultSchema,
   ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { DELETE, GET, POST } from "../src/app/api/mcp/route";
+import { GET as getResourceMetadata } from "../src/app/.well-known/oauth-protected-resource/api/mcp/route";
+import { oauthConfig } from "../src/lib/mcp/oauth-config";
+import { sealGrant, sealTicket, type Grant } from "../src/lib/mcp/oauth-crypto";
+
+let DELETE: typeof import("../src/app/api/mcp/route").DELETE;
+let GET: typeof import("../src/app/api/mcp/route").GET;
+let POST: typeof import("../src/app/api/mcp/route").POST;
 
 const website = "https://eldercare-concierge-one.vercel.app";
 const endpoint = `${website}/api/mcp`;
@@ -23,6 +29,50 @@ const otherOrigin = "https://untrusted.example";
 const caseArgs = { case_id: caseId };
 const handoffArgs = { handoff_token: handoff };
 const grantArgs = { case_id: caseId, scopes: ["read"] };
+const accountOrigin = "https://harbor.example.invalid";
+const project = "https://project.example.invalid";
+const brokerKey = Buffer.alloc(32, 2).toString("base64url");
+const publishableKey = "sb_publishable_fixture";
+const readWorkspace = "harbor:workspace:read";
+const writeWorkspace = "harbor:workspace:write";
+const getWorkspace = "harbor_get_workspace";
+const saveWorkspace = "harbor_save_workspace";
+
+function setEnv(values: Record<string, string | undefined>) {
+  const previous = Object.keys(values).map(
+    (key) => [key, process.env[key]] as const,
+  );
+  function apply(entries: Iterable<readonly [string, string | undefined]>) {
+    for (const [key, value] of entries) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+  apply(Object.entries(values));
+  return () => apply(previous);
+}
+
+function configureOAuth() {
+  return setEnv({
+    HARBOR_MCP_ORIGIN: accountOrigin,
+    HARBOR_MCP_OAUTH_KEY: Buffer.alloc(32, 1).toString("base64"),
+    HARBOR_MCP_BROKER_KEY: brokerKey,
+    HARBOR_MCP_CHATGPT_REDIRECT_URI: undefined,
+    NEXT_PUBLIC_ENABLE_ACCOUNTS: "true",
+    NEXT_PUBLIC_SUPABASE_URL: project,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: publishableKey,
+  });
+}
+
+before(async () => {
+  // Availability is captured at module load. Restore the environment before tests run.
+  const restore = configureOAuth();
+  try {
+    ({ DELETE, GET, POST } = await import("../src/app/api/mcp/route"));
+  } finally {
+    restore();
+  }
+});
 
 test("development loopback Origin uses the actual Host rather than Next's internal URL", async () => {
   const loopback = "http://127.0.0.1:3187";
@@ -245,6 +295,243 @@ test("tools/list works offline and advertises legacy and native tools", async (t
     assert.ok(names.has(name), `${name} missing from tools/list`);
   }
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("without OAuth configuration account tools stay hidden and Harbor tickets fail closed", async (t) => {
+  t.after(setEnv({ NEXT_PUBLIC_ENABLE_ACCOUNTS: "false" }));
+  const fetch = offline(t);
+  const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
+  assert.ok(!tools.some(({ name }) => name === getWorkspace));
+  const response = await POST(
+    request(JSON.stringify(rpc("ping")), {
+      authorization: "Bearer hmt1.malformed",
+      host: "untrusted.example",
+    }),
+  );
+  assert.equal(response.status, 401);
+  assert.equal(
+    response.headers.get("www-authenticate"),
+    'Bearer error="invalid_token"',
+  );
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("configured POST challenges account calls and keeps OAuth and first-week credentials separate", async (t) => {
+  t.after(configureOAuth());
+  const config = oauthConfig();
+  assert.ok(config);
+  const exp = Math.floor(Date.now() / 1000) + 120;
+  const grant: Grant = {
+    id: requestId,
+    owner: caseId,
+    session: "33333333-3333-4333-8333-333333333333",
+    client: "harbor-claude",
+    redirect: "https://claude.ai/api/mcp/auth_callback",
+    resource: `${accountOrigin}/api/mcp`,
+    scopes: [readWorkspace],
+    exp,
+  };
+  const claims = {
+    sub: grant.owner,
+    session_id: grant.session,
+    iss: `${project}/auth/v1`,
+    exp: exp + 60,
+    aud: "authenticated",
+    role: "authenticated",
+  };
+  const accessToken = `fixture.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.fixture`;
+  const stored = {
+    ...grant,
+    envelope: sealGrant(config, { ...grant, accessToken }),
+  };
+  const token = sealTicket(config, grant);
+  const revoked = sealTicket(config, { ...grant, id: grant.session });
+  const wrongResource = sealTicket(config, {
+    ...grant,
+    resource: `${grant.resource}?other`,
+  });
+  const expired = sealTicket(config, { ...grant, exp: exp - 180 });
+  const liveGrantPath = "/rest/v1/rpc/harbor_mcp_broker";
+  const authPath = "/auth/v1/user";
+  const workspacePath = "/rest/v1/user_workspaces";
+  const seen: string[] = [];
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const outbound = new Request(input, init);
+      const url = new URL(outbound.url);
+      const authorization = outbound.headers.get("authorization");
+      seen.push(url.pathname);
+      if (url.href === upstream) {
+        assert.equal(authorization, `Bearer ${caseGrant}`);
+        const { id, params } = await outbound.json();
+        assert.deepEqual(params, { name: "get", arguments: caseArgs });
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [],
+            structuredContent: { case_id: caseId },
+          },
+        });
+      }
+      assert.equal(url.origin, project);
+      assert.equal(outbound.redirect, "error");
+      assert.equal(outbound.headers.get("apikey"), publishableKey);
+      if (url.pathname === liveGrantPath) {
+        assert.equal(authorization, null);
+        assert.equal(outbound.headers.get("x-harbor-oauth-broker"), brokerKey);
+        const {
+          operation,
+          input: { p_id },
+        } = await outbound.json();
+        assert.equal(operation, "live_grant");
+        return Response.json(p_id === grant.id ? stored : null);
+      }
+      assert.equal(authorization, `Bearer ${accessToken}`);
+      assert.equal(outbound.headers.get("cookie"), null);
+      assert.equal(outbound.headers.get("x-harbor-oauth-broker"), null);
+      if (url.pathname === authPath)
+        return Response.json({
+          id: grant.owner,
+          email_confirmed_at: "2030-01-01T00:00:00Z",
+        });
+      assert.equal(url.pathname, workspacePath);
+      assert.equal(url.searchParams.get("user_id"), `eq.${grant.owner}`);
+      return Response.json([]);
+    },
+  );
+  const metadata = `${accountOrigin}/.well-known/oauth-protected-resource/api/mcp`;
+  const baseChallenge = `Bearer resource_metadata="${metadata}"`;
+  const accountCall = rpc("tools/call", { name: getWorkspace, arguments: {} });
+  async function assertChallenge(
+    message: object,
+    authorization: string | undefined,
+    status: number,
+    challenge: string,
+  ) {
+    const response = await POST(
+      request(JSON.stringify(message), {
+        host: "untrusted.example",
+        "x-forwarded-host": "untrusted.example",
+        ...(authorization && { authorization }),
+      }),
+    );
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("www-authenticate"), challenge);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.ok(!JSON.stringify(await response.json()).includes(token));
+  }
+  const readChallenge = `${baseChallenge}, scope="${readWorkspace}"`;
+
+  const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
+  assert.ok(tools.some(({ name }) => name === getWorkspace));
+  assert.ok(tools.some(({ name }) => name === saveWorkspace));
+  const publicLookup = await call("find_care", { zip: "07928", limit: 18 });
+  assert.notEqual(publicLookup.isError, true);
+  assert.match(
+    JSON.stringify(publicLookup.structuredContent),
+    /north-jersey-hp-hp0104400/,
+  );
+  const resourceMetadata = getResourceMetadata();
+  assert.equal(resourceMetadata.status, 200);
+  const discovery = await resourceMetadata.json();
+  assert.equal(discovery.resource, grant.resource);
+  assert.deepEqual(discovery.authorization_servers, [
+    `${accountOrigin}/api/mcp-auth`,
+  ]);
+  assert.ok(discovery.scopes_supported.includes(readWorkspace));
+  await assertChallenge(accountCall, undefined, 401, readChallenge);
+  for (const wrong of [
+    `Bearer ${caseGrant}`,
+    "Bearer unrelated",
+    "Bearer hmt1.",
+    `Bearer ${wrongResource}`,
+    `Bearer ${expired}`,
+  ]) {
+    await assertChallenge(
+      accountCall,
+      wrong,
+      401,
+      `${readChallenge}, error="invalid_token"`,
+    );
+  }
+  for (const authorization of [
+    "Bearer hmt1.bad",
+    "Bearer hmt1",
+    `Bearer  ${token}`,
+  ]) {
+    await assertChallenge(
+      rpc("ping"),
+      authorization,
+      401,
+      `${baseChallenge}, error="invalid_token"`,
+    );
+  }
+  await assertChallenge(
+    rpc("tools/call", { name: "get", arguments: caseArgs }),
+    `Bearer ${caseGrant}, Bearer hmt1.bad`,
+    401,
+    `${baseChallenge}, error="invalid_token"`,
+  );
+  assert.equal(fetch.mock.callCount(), 0);
+
+  assert.deepEqual(
+    await jsonRpc("ping", {}, { authorization: `Bearer ${token}` }),
+    {},
+  );
+  assert.deepEqual(seen.splice(0), [liveGrantPath]);
+
+  await assertChallenge(
+    accountCall,
+    `Bearer ${revoked}`,
+    401,
+    `${readChallenge}, error="invalid_token"`,
+  );
+  assert.deepEqual(seen.splice(0), [liveGrantPath]);
+  await assertChallenge(
+    rpc("tools/call", { name: saveWorkspace, arguments: {} }),
+    `Bearer ${token}`,
+    403,
+    `${baseChallenge}, scope="${writeWorkspace}", error="insufficient_scope"`,
+  );
+  assert.deepEqual(seen.splice(0), [liveGrantPath]);
+
+  const workspace = await call(
+    getWorkspace,
+    {},
+    {
+      authorization: `Bearer ${token}`,
+      cookie: "fixture=must-not-forward",
+    },
+  );
+  assert.notEqual(workspace.isError, true, JSON.stringify(workspace));
+  assert.deepEqual(workspace.structuredContent, {
+    owner: grant.owner,
+    revision: null,
+    workspace: null,
+  });
+  assert.ok(!JSON.stringify(workspace).includes(token));
+  assert.deepEqual(seen.splice(0), [
+    liveGrantPath,
+    liveGrantPath,
+    authPath,
+    authPath,
+    workspacePath,
+  ]);
+
+  const legacy = await call("get", caseArgs, {
+    authorization: `Bearer ${token}`,
+  });
+  assert.equal(legacy.isError, true);
+  assert.deepEqual(legacy.content, [
+    { type: "text", text: "No active grant for this operation." },
+  ]);
+  assert.deepEqual(seen.splice(0), [liveGrantPath]);
+  const legacyWithGrant = await call("get", caseArgs, taintedHeaders);
+  assert.deepEqual(legacyWithGrant.structuredContent, caseArgs);
+  assert.deepEqual(seen, [new URL(upstream).pathname]);
 });
 
 const taintedHeaders = {

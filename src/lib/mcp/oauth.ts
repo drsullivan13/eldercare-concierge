@@ -1,0 +1,111 @@
+import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { brokerRpc } from "./oauth-broker-store";
+import { oauthConfig, type OAuthConfig } from "./oauth-config";
+import { now, openGrant, openTicket, sameScopes } from "./oauth-crypto";
+import {
+  parseStoredGrant,
+  projectClient,
+  sessionClaims,
+  verifiedUser,
+} from "./oauth-store";
+
+export const harborOAuthAvailable = oauthConfig() !== null;
+
+async function liveGrant(config: OAuthConfig, token: string) {
+  const ticket = openTicket(config, token);
+  if (!ticket) return null;
+  const stored = parseStoredGrant(
+    config,
+    await brokerRpc(config, "live_grant", {
+      p_id: ticket.id,
+    }),
+  );
+  if (!stored) return null;
+  const { grant } = stored;
+  if (
+    ticket.id !== grant.id ||
+    ticket.client !== grant.client ||
+    ticket.redirect !== grant.redirect ||
+    ticket.resource !== grant.resource ||
+    ticket.exp !== grant.exp ||
+    !sameScopes(ticket.scopes, grant.scopes)
+  )
+    return null;
+  return stored;
+}
+
+export async function resolveHarborAuth(
+  request: Request,
+): Promise<AuthInfo | undefined> {
+  try {
+    const config = oauthConfig();
+    const header = request.headers.get("authorization");
+    if (
+      !config ||
+      !header ||
+      header.length > 4103 ||
+      new URL(request.url).pathname !== "/api/mcp"
+    )
+      return;
+    const token = /^Bearer (hmt1\.[A-Za-z0-9_-]+)$/i.exec(header)?.[1];
+    if (!token) return;
+    const stored = await liveGrant(config, token);
+    if (!stored) return;
+    const { grant } = stored;
+    return {
+      token,
+      clientId: grant.client,
+      scopes: grant.scopes,
+      resource: new URL(grant.resource),
+      expiresAt: grant.exp,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export async function scopedWebsiteAccount(
+  authInfo: AuthInfo | undefined,
+  scope: string,
+): Promise<{ client: SupabaseClient; ownerId: string } | null> {
+  try {
+    const config = oauthConfig();
+    if (
+      !config ||
+      !authInfo ||
+      authInfo.resource?.href !== config.resource ||
+      !authInfo.scopes.includes(scope)
+    )
+      return null;
+    const stored = await liveGrant(config, authInfo.token);
+    if (!stored) return null;
+    const { grant, envelope } = stored;
+    if (
+      !grant.scopes.some((granted) => granted === scope) ||
+      !sameScopes(authInfo.scopes, grant.scopes) ||
+      authInfo.clientId !== grant.client ||
+      authInfo.expiresAt !== grant.exp
+    )
+      return null;
+
+    const snapshot = openGrant(config, envelope, grant);
+    if (!snapshot) return null;
+    const claims = sessionClaims(config, snapshot.accessToken);
+    if (
+      !claims ||
+      claims.sub !== grant.owner ||
+      claims.session_id !== grant.session ||
+      claims.exp < grant.exp ||
+      !(await verifiedUser(config, snapshot.accessToken, grant.owner)) ||
+      grant.exp <= now()
+    )
+      return null;
+    return {
+      client: projectClient(config, snapshot.accessToken),
+      ownerId: grant.owner,
+    };
+  } catch {
+    return null;
+  }
+}

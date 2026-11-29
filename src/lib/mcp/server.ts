@@ -7,6 +7,9 @@ import {
   type ToolAnnotations,
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { registerWebsiteAccountTools } from "./account-tools";
+import { harborOAuthAvailable, resolveHarborAuth } from "./oauth";
+import { oauthConfig, scopeList, type OAuthConfig } from "./oauth-config";
 import { registerPublicConsultation } from "./public-consultation";
 import { registerWebsiteTools } from "./website-tools";
 
@@ -19,6 +22,7 @@ const upstreamDeadlineMs = 10_000;
 const jsonType = "application/json";
 const sseType = "text/event-stream";
 const bearer = /^Bearer ([a-f0-9]{64})$/i;
+const harborCredential = /(?:^|[\s,])hmt1/i;
 const headers = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
@@ -46,6 +50,10 @@ const grantRequest = z
     scopes: z.array(grantScopes).min(1).max(5),
   })
   .strict();
+const toolCall = z.object({
+  method: z.literal("tools/call"),
+  params: z.object({ name: z.string() }),
+});
 
 const approval = z.object({
   approval_url: z.url({ protocol: /^https$/ }),
@@ -412,11 +420,63 @@ function acceptedTypes(request: Request) {
   });
 }
 
-function rpcError(status: number, code: number, message: string) {
+function rpcError(
+  status: number,
+  code: number,
+  message: string,
+  extraHeaders?: Record<string, string>,
+) {
   return Response.json(
     { jsonrpc: "2.0", id: null, error: { code, message } },
-    { status, headers },
+    { status, headers: { ...headers, ...extraHeaders } },
   );
+}
+
+function oauthChallenge(
+  config: OAuthConfig | null,
+  scope?: string,
+  error?: "invalid_token" | "insufficient_scope",
+) {
+  const parameters = [
+    ...(config
+      ? [
+          `resource_metadata="${config.origin}/.well-known/oauth-protected-resource/api/mcp"`,
+        ]
+      : []),
+    ...(scope ? [`scope="${scope}"`] : []),
+    ...(error ? [`error="${error}"`] : []),
+  ];
+  const insufficient = error === "insufficient_scope";
+  return rpcError(
+    insufficient ? 403 : 401,
+    -32000,
+    insufficient
+      ? "Harbor account permission required."
+      : "Harbor account authorization required.",
+    { "WWW-Authenticate": `Bearer ${parameters.join(", ")}` },
+  );
+}
+
+function registerAccountScopes(server: McpServer) {
+  const scopes = new Map<string, string>();
+  const registerTool = server.registerTool;
+  const register = registerTool.bind(server);
+  // Capture the registrar's static scope suffix without duplicating its tool list.
+  const capture: McpServer["registerTool"] = (name, config, callback) => {
+    const scope = / Requires ([a-z:-]+)\.$/.exec(config.description ?? "")?.[1];
+    const parsed = scopeList.safeParse([scope]);
+    if (!parsed.success)
+      throw new Error("Missing or invalid account tool scope.");
+    scopes.set(name, parsed.data[0]);
+    return register(name, config, callback);
+  };
+  server.registerTool = capture;
+  try {
+    registerWebsiteAccountTools(server);
+  } finally {
+    server.registerTool = registerTool;
+  }
+  return scopes;
 }
 
 async function withCleanup(response: Response, cleanup: () => Promise<void>) {
@@ -523,16 +583,46 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     return (closed ??= server.close().catch(() => {}));
   };
   try {
+    const config = harborOAuthAvailable ? oauthConfig() : null;
+    const authorization = request.headers.get("authorization") ?? "";
+    const call = toolCall.safeParse(input);
+    const accountScopes = config ? registerAccountScopes(server) : undefined;
+    const scope = call.success
+      ? accountScopes?.get(call.data.params.name)
+      : undefined;
+    const claimsHarbor = harborCredential.test(authorization);
+    const resolved =
+      config && claimsHarbor ? await resolveHarborAuth(request) : undefined;
+    const authInfo =
+      config && resolved?.resource?.href === config.resource
+        ? resolved
+        : undefined;
+    if ((claimsHarbor || scope) && !authInfo) {
+      await cleanup();
+      return oauthChallenge(
+        config,
+        scope,
+        claimsHarbor || /^Bearer(?:\s|$)/i.test(authorization)
+          ? "invalid_token"
+          : undefined,
+      );
+    }
+    if (scope && !authInfo?.scopes.includes(scope)) {
+      await cleanup();
+      return oauthChallenge(config, scope, "insufficient_scope");
+    }
+
     registerWebsiteTools(server);
     registerPublicConsultation(server);
     registerFirstWeekTools(
       server,
       AbortSignal.any([request.signal, lifetime.signal]),
-      bearer.exec(request.headers.get("authorization") ?? "")?.[1],
+      claimsHarbor ? undefined : bearer.exec(authorization)?.[1],
     );
     await server.connect(transport);
     // Both media types were validated above. Normalize their spelling for the SDK.
     const sdkHeaders = new Headers(request.headers);
+    sdkHeaders.delete("authorization");
     sdkHeaders.set(
       "accept",
       json < sse ? `${jsonType}, ${sseType}` : `${sseType}, ${jsonType}`,
@@ -544,7 +634,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
         headers: sdkHeaders,
         signal: request.signal,
       }),
-      { parsedBody: input },
+      { parsedBody: input, authInfo: scope ? authInfo : undefined },
     );
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});

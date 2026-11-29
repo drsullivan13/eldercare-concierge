@@ -13,6 +13,15 @@ const zip = "07928";
 const source = "https://www.seniorhelpers.com/nj/madison/";
 const origin = "https://eldercare-concierge-one.vercel.app";
 
+function assertStructuredContent(
+  value: unknown,
+): asserts value is Record<string, unknown> {
+  assert.ok(
+    typeof value === "object" && value !== null && !Array.isArray(value),
+    "Expected structuredContent to be an object",
+  );
+}
+
 async function connect(t: TestContext) {
   const fetch = t.mock.method(globalThis, "fetch", async () => {
     throw new Error("Public consultation tools must not fetch");
@@ -114,7 +123,7 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
     arguments: { provider_id: madison, zip },
   });
   const data = response.structuredContent;
-  assert.ok(data);
+  assertStructuredContent(data);
   const { message, ...details } = data;
   assert.deepEqual(details, {
     status: "ready_for_family_review",
@@ -200,7 +209,7 @@ test("only pilots prefill the review link; windows follow the canonical bounds",
   ]) {
     const pilot = (await prepare({ provider_id: id, ...window }))
       .structuredContent;
-    assert.ok(pilot);
+    assertStructuredContent(pilot);
     assert.equal(pilot.name, name);
     assert.equal(pilot.coverage, "unverified");
     assert.equal(pilot.window_status, "prefilled");
@@ -214,7 +223,7 @@ test("only pilots prefill the review link; windows follow the canonical bounds",
   }
   const regular = (await prepare({ provider_id: madison, zip, ...window }))
     .structuredContent;
-  assert.ok(regular);
+  assertStructuredContent(regular);
   assert.equal(regular.window_status, "office_schedules_directly");
   assert.equal(
     regular.consultation_review_url,
@@ -235,7 +244,8 @@ test("only pilots prefill the review link; windows follow the canonical bounds",
     window_start: time(24 * day),
     window_end: time(31 * day),
   });
-  assert.equal(max.structuredContent?.window_status, "prefilled");
+  assertStructuredContent(max.structuredContent);
+  assert.equal(max.structuredContent.window_status, "prefilled");
   for (const invalid of [
     { window_start: window.window_start },
     { window_start: time(60), window_end: time(89) },

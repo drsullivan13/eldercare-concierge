@@ -1,0 +1,530 @@
+import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type {
+  CallToolResult,
+  ToolAnnotations,
+} from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import * as workspaceRoute from "@/app/api/workspace/route";
+import * as consultationRoute from "@/app/api/consultations/route";
+import * as inviteRoute from "@/app/api/consultation-invites/route";
+import * as inquiryRoute from "@/app/api/inquiry-facts/route";
+import * as outreachRoute from "@/app/api/outreach-requests/route";
+import * as followupRoute from "@/app/api/outreach-followups/route";
+import * as publicFormRoute from "@/app/api/public-form-bookings/route";
+import { GET as outreachBookings } from "@/app/api/outreach-bookings/route";
+import {
+  isWorkspaceRevision,
+  type AccountSnapshot,
+} from "@/lib/account-workspace";
+import { familyScenarios } from "@/lib/home-care-rehearsal";
+import { isInquiryId } from "@/lib/inquiry-facts";
+import { FOLLOWUP_UUID } from "@/lib/outreach-followups";
+import { publicFormProvider } from "@/lib/public-form-providers";
+import { withWebsiteAccountClient } from "./account-context";
+import { scopedWebsiteAccount } from "./oauth";
+
+const uuid = z.string().regex(FOLLOWUP_UUID);
+const bookingId = z.uuidv4();
+const providerId = z.string().min(1).max(200);
+const workspaceId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/);
+const consultationWindow = z.iso.datetime({ offset: true });
+const codepoints = (max: number) =>
+  z
+    .string()
+    .refine(
+      (value) => [...value].length <= max,
+      `Use at most ${max} characters.`,
+    );
+const confirm = z
+  .literal(true)
+  .describe(
+    "Set true only after the family separately confirms these exact details and effects.",
+  );
+
+const interviewResult = {
+  status: z.literal("completed"),
+  occurredAt: z.iso.datetime({ precision: 3 }),
+};
+const interview = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.enum(["not-started", "declined", "no-response", "reschedule"]),
+  }),
+  z.strictObject({
+    status: z.literal("scheduled"),
+    scheduledAt: z.iso.datetime({ precision: 3 }),
+  }),
+  z.strictObject({
+    ...interviewResult,
+    outcome: z.enum(["suitable", "not-suitable"]),
+  }),
+]);
+const homeCareRecord = {
+  providerName: z.string().min(1).max(240),
+  notes: z.string().max(2000),
+  updatedAt: z.iso.datetime({ precision: 3 }),
+};
+const workspace = z.strictObject({
+  profile: z.strictObject({
+    name: z.string().max(120),
+    relationship: z.string().max(80),
+    zip: z.string().regex(/^(?:\d{5})?$/),
+    careTypes: z.array(z.string().min(1).max(80)).max(20),
+  }),
+  savedProviderIds: z.array(workspaceId).max(100),
+  notes: z.record(workspaceId, z.string().max(2000)),
+  tasks: z
+    .array(
+      z.strictObject({
+        id: workspaceId,
+        title: z.string().min(1).max(200),
+        category: z.string().min(1).max(80),
+        dueDate: z.union([z.iso.date(), z.literal("")]),
+        status: z.enum(["todo", "done"]),
+        providerId: workspaceId.optional(),
+      }),
+    )
+    .max(100),
+  homeCareOutreach: z
+    .record(
+      workspaceId,
+      z.discriminatedUnion("stage", [
+        z.strictObject({
+          ...homeCareRecord,
+          stage: z.literal("interview"),
+          interview,
+        }),
+        z.strictObject({
+          ...homeCareRecord,
+          stage: z.literal("introduction"),
+          interview: z.strictObject({
+            ...interviewResult,
+            outcome: z.literal("suitable"),
+          }),
+          introduction: z.strictObject({
+            status: z.enum(["proposed", "confirmed", "cancelled"]),
+            startsAt: z.iso.datetime({ precision: 3 }),
+          }),
+        }),
+      ]),
+    )
+    .optional(),
+  updatedAt: z.string().max(40),
+});
+const instruction = {
+  requestId: bookingId,
+  providerId,
+  outreachRequestId: uuid.optional(),
+  name: z.string().min(1).max(120),
+  phone: z.string().optional(),
+  startTime: consultationWindow,
+  endTime: consultationWindow,
+  timezone: z.string().min(1).max(80),
+};
+const brief = {
+  topics: z.array(codepoints(80)).max(6),
+  question: codepoints(1000),
+  careZip: z
+    .string()
+    .regex(/^\d{5}$/)
+    .optional(),
+  timing: codepoints(100).optional(),
+  situation: codepoints(500).optional(),
+  scenarioId: z.enum(familyScenarios.map(({ id }) => id)).optional(),
+};
+const inquiryId = z.string().refine(isInquiryId);
+const publicFormId = providerId.refine(
+  (id) => Boolean(publicFormProvider(id)),
+  "Choose a supported public form office.",
+);
+
+const read = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} satisfies ToolAnnotations;
+const write = { ...read, readOnlyHint: false };
+const replace = { ...write, destructiveHint: true, idempotentHint: false };
+const externalRead = { ...read, openWorldHint: true };
+const externalWrite = { ...write, openWorldHint: true };
+
+type Scope = Parameters<typeof scopedWebsiteAccount>[1];
+type Account = NonNullable<Awaited<ReturnType<typeof scopedWebsiteAccount>>>;
+type Handler = (request: Request) => Promise<Response>;
+type Query = Record<string, string | undefined>;
+
+// Only the static registrations choose handlers, methods and query names.
+function request(
+  path: string,
+  method: "GET" | "POST" | "PUT" | "PATCH",
+  query: Query = {},
+  body?: object,
+) {
+  const url = new URL(path, "https://harbor.invalid");
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) url.searchParams.set(key, value);
+  }
+  return new Request(url, {
+    method,
+    ...(body && {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  });
+}
+
+function result(
+  body: Record<string, unknown>,
+  isError = false,
+): CallToolResult {
+  return {
+    structuredContent: body,
+    content: [{ type: "text", text: JSON.stringify(body) }],
+    ...(isError && { isError: true }),
+  };
+}
+
+async function routeResult(
+  response: Response,
+  project?: (body: Record<string, unknown>) => Record<string, unknown>,
+) {
+  if (
+    response.ok &&
+    response.headers.get("Content-Type")?.startsWith("text/calendar")
+  )
+    return result({
+      filename: "harbor-consultation.ics",
+      calendar: await response.text(),
+    });
+  const body = await response.json();
+  return response.ok
+    ? result(project ? project(body) : body)
+    : result({ ...body, status: response.status }, true);
+}
+
+function publicWorkspace(body: Record<string, unknown>) {
+  if (!body.workspace || typeof body.workspace !== "object") return body;
+  const visible = { ...body.workspace };
+  // Legacy voice-lab records can carry private read keys. Keep them on the website.
+  if ("outreach" in visible) delete visible.outreach;
+  return { ...body, workspace: visible };
+}
+
+export function registerWebsiteAccountTools(
+  server: McpServer,
+  authorize = scopedWebsiteAccount,
+) {
+  function register<T extends Record<string, unknown>>(
+    name: string,
+    scope: Scope,
+    description: string,
+    inputSchema: z.ZodType<T>,
+    annotations: ToolAnnotations,
+    invoke: (input: NoInfer<T>, account: Account) => Promise<CallToolResult>,
+  ) {
+    server.registerTool(
+      name,
+      {
+        description: `${description} Requires ${scope}.`,
+        inputSchema,
+        annotations,
+      },
+      async (input: T, extra: { authInfo?: AuthInfo }) => {
+        try {
+          const account = await authorize(extra.authInfo, scope);
+          if (!account)
+            return result(
+              {
+                error: "Sign in and authorize this account permission.",
+                status: 403,
+              },
+              true,
+            );
+          return await withWebsiteAccountClient(account.client, () =>
+            invoke(input, account),
+          );
+        } catch {
+          return result(
+            {
+              error:
+                "Website account action unavailable. Check its current state before retrying.",
+              status: 503,
+            },
+            true,
+          );
+        }
+      },
+    );
+  }
+
+  const get = (handler: Handler, path: string, query?: Query) =>
+    handler(request(path, "GET", query)).then((response) =>
+      routeResult(response),
+    );
+  const send = (
+    handler: Handler,
+    path: string,
+    method: "POST" | "PATCH",
+    body: object,
+    query?: Query,
+  ) =>
+    handler(request(path, method, query, body)).then((response) =>
+      routeResult(response),
+    );
+
+  register(
+    "harbor_get_workspace",
+    "harbor:workspace:read",
+    "Load your shortlist and planning workspace with the exact revision needed to save. Legacy voice-lab handoff records remain website-only.",
+    z.strictObject({}),
+    read,
+    async () => routeResult(await workspaceRoute.GET(), publicWorkspace),
+  );
+
+  register(
+    "harbor_save_workspace",
+    "harbor:workspace:write",
+    "Replace your shortlist and planning workspace, including notes, tasks and family-recorded interviews. Preserve fields you do not intend to change. Use the exact owner and revision from get_workspace (null revision only if no workspace exists). A stale revision cannot overwrite newer work.",
+    z.strictObject({
+      workspace,
+      expectedOwner: uuid,
+      expectedRevision: z.string().refine(isWorkspaceRevision).nullable(),
+    }),
+    replace,
+    async (input, account) => {
+      // Preserve hidden legacy data from the same revision; PUT remains the final CAS check.
+      let next: NonNullable<AccountSnapshot["workspace"]> = input.workspace;
+      if (
+        input.expectedOwner === account.ownerId &&
+        input.expectedRevision !== null
+      ) {
+        const response = await workspaceRoute.GET();
+        if (!response.ok) return routeResult(response);
+        const snapshot: AccountSnapshot = await response.json();
+        if (
+          snapshot.owner === input.expectedOwner &&
+          snapshot.revision === input.expectedRevision &&
+          snapshot.workspace?.outreach
+        )
+          next = { ...next, outreach: snapshot.workspace.outreach };
+      }
+      return routeResult(
+        await workspaceRoute.PUT(
+          request("/api/workspace", "PUT", {}, { ...input, workspace: next }),
+        ),
+        publicWorkspace,
+      );
+    },
+  );
+
+  register(
+    "harbor_get_consultations",
+    "harbor:bookings:read",
+    "Read your consultation history. Filter by office for the latest booking and its configured scheduler or reviewed direct contact.",
+    z.strictObject({ providerId: providerId.optional() }),
+    read,
+    (query) => get(consultationRoute.GET, "/api/consultations", query),
+  );
+
+  register(
+    "harbor_consultation_availability",
+    "harbor:bookings:read",
+    "Preview openings from a connected consultation scheduler or learn that an office schedules by phone. Does not hold a slot, request a call, submit a booking, or check care-start capacity.",
+    z.strictObject(instruction),
+    externalRead,
+    (body) =>
+      send(consultationRoute.POST, "/api/consultations", "POST", body, {
+        preview: "1",
+      }),
+  );
+
+  register(
+    "harbor_book_consultation",
+    "harbor:bookings:write",
+    "Request one consultation within the selected window using the office scheduler or an automated phone call. Show the office, window, contact details and that the verified account email may be shared. Wait for separate explicit family confirmation before submitting. Use a stable requestId; check history before retrying uncertain delivery. Does not book care.",
+    z.strictObject({ ...instruction, confirmed: confirm }),
+    externalWrite,
+    ({ confirmed, ...body }) =>
+      confirmed &&
+      send(consultationRoute.POST, "/api/consultations", "POST", body),
+  );
+
+  register(
+    "harbor_get_consultation_calendar",
+    "harbor:bookings:read",
+    "Get an iCalendar attachment for your eligible upcoming confirmed consultation without sending email.",
+    z.strictObject({ bookingId: uuid }),
+    read,
+    (query) => get(inviteRoute.GET, "/api/consultation-invites", query),
+  );
+
+  register(
+    "harbor_send_consultation_invite",
+    "harbor:bookings:write",
+    "Email the calendar invitation for your eligible confirmed consultation to its verified account address. Wait for explicit family confirmation before sending.",
+    z.strictObject({ bookingId: uuid, confirmed: confirm }),
+    externalWrite,
+    ({ bookingId, confirmed }) =>
+      confirmed &&
+      send(inviteRoute.POST, "/api/consultation-invites", "POST", {
+        bookingId,
+      }),
+  );
+
+  register(
+    "harbor_get_public_form_booking",
+    "harbor:bookings:read",
+    "Read your latest consultation request and the current consent wording for a supported office. No submission or office contact.",
+    z.strictObject({ providerId: publicFormId }),
+    read,
+    async (query) => {
+      const office = publicFormProvider(query.providerId);
+      return routeResult(
+        await publicFormRoute.GET(
+          request("/api/public-form-bookings", "GET", query),
+        ),
+        (body) => ({ ...body, office }),
+      );
+    },
+  );
+
+  register(
+    "harbor_book_public_form_consultation",
+    "harbor:bookings:write",
+    "Queue one public-form consultation request. First read the office terms with harbor_get_public_form_booking and present the full current consent and note with the exact office, time window and contact details. Submit only after separate explicit family approval of those terms. The website checks the consent version and verified email. A queued request is not a confirmed appointment.",
+    z.strictObject({
+      providerId: publicFormId,
+      requestId: bookingId,
+      windowStart: consultationWindow,
+      windowEnd: consultationWindow,
+      name: z.string().min(1).max(100),
+      phone: z.string().min(1).max(24),
+      consentVersion: z.string().min(1),
+      expectedEmail: z.string().min(1),
+      confirmed: confirm,
+    }),
+    externalWrite,
+    ({ confirmed, ...body }) =>
+      confirmed &&
+      send(publicFormRoute.POST, "/api/public-form-bookings", "POST", {
+        ...body,
+        action: "bookWindow",
+      }),
+  );
+
+  register(
+    "harbor_list_outreach_requests",
+    "harbor:outreach:read",
+    "List your outreach briefs, or read one brief and its event history. A receipt is not office confirmation.",
+    z.strictObject({ requestId: uuid.optional() }),
+    read,
+    (query) => get(outreachRoute.GET, "/api/outreach-requests", query),
+  );
+
+  register(
+    "harbor_create_outreach_request",
+    "harbor:outreach:write",
+    "Save an outreach brief for a reviewed home-care office. Use a stable request ID for retries. This only records the brief; it does not contact the office or start a rehearsal.",
+    z.strictObject({
+      requestId: uuid,
+      providerId: providerId.max(100),
+      brief: z.union([
+        z.strictObject(brief),
+        z.strictObject({
+          ...brief,
+          briefVersion: z.literal(2),
+          knownAnswers: z.array(codepoints(160)).max(3).optional(),
+          outstandingQuestions: z.array(codepoints(160)).max(3).optional(),
+        }),
+      ]),
+    }),
+    write,
+    (body) => send(outreachRoute.POST, "/api/outreach-requests", "POST", body),
+  );
+
+  register(
+    "harbor_get_outreach_bookings",
+    "harbor:bookings:read",
+    "Read the booking history linked to one of your outreach requests.",
+    z.strictObject({ requestId: uuid }),
+    read,
+    (query) => get(outreachBookings, "/api/outreach-bookings", query),
+  );
+
+  register(
+    "harbor_list_outreach_followups",
+    "harbor:followups:read",
+    "List your next actions and family-reported office callbacks. Optionally filter by outreach request.",
+    z.strictObject({ requestId: uuid.optional() }),
+    read,
+    (query) => get(followupRoute.GET, "/api/outreach-followups", query),
+  );
+
+  register(
+    "harbor_record_outreach_followup",
+    "harbor:followups:write",
+    "Record a family-reported follow-up without contacting an office. Use a stable follow-up ID for retries and an explicit offset when setting a due time.",
+    z.strictObject({
+      followupId: uuid,
+      requestId: uuid,
+      kind: z.enum(["promised_callback", "next_action"]),
+      assignee: z.enum(["office", "family", "coordinator"]),
+      note: codepoints(500),
+      dueAt: z.iso.datetime({ offset: true }).optional(),
+      source: z.literal("user_reported"),
+      channel: z.enum(["phone", "email", "other"]),
+    }),
+    write,
+    (body) => send(followupRoute.POST, "/api/outreach-followups", "POST", body),
+  );
+
+  register(
+    "harbor_complete_outreach_followup",
+    "harbor:followups:write",
+    "Mark your follow-up complete without contacting an office.",
+    z.strictObject({ followupId: uuid }),
+    write,
+    (body) =>
+      send(followupRoute.PATCH, "/api/outreach-followups", "PATCH", body),
+  );
+
+  register(
+    "harbor_list_inquiry_facts",
+    "harbor:inquiry-facts:read",
+    "Read private family-reported office responses for one inquiry. These are not public evidence or independent confirmation.",
+    z.strictObject({ requestId: inquiryId }),
+    read,
+    (query) => get(inquiryRoute.GET, "/api/inquiry-facts", query),
+  );
+
+  register(
+    "harbor_record_inquiry_fact",
+    "harbor:inquiry-facts:write",
+    "Save a private family-reported office response. Use a stable fact ID for retries. Does not contact an office or publish evidence.",
+    z.strictObject({
+      fact: z.strictObject({
+        id: inquiryId,
+        requestId: inquiryId,
+        providerId: workspaceId,
+        careZip: z.string().regex(/^\d{5}$/),
+        kind: z.enum([
+          "coverage_zip",
+          "hourly_rate",
+          "minimum_hours",
+          "earliest_start",
+        ]),
+        value: z.string().max(14).nullable(),
+        checkedOn: z.iso.date(),
+        validUntil: z.iso.date().nullable(),
+        source: z.literal("family_reported_office_response"),
+      }),
+    }),
+    write,
+    (body, account) =>
+      send(inquiryRoute.POST, "/api/inquiry-facts", "POST", {
+        ...body,
+        expectedOwner: account.ownerId,
+      }),
+  );
+}

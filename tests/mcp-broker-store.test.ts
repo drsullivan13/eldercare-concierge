@@ -1,0 +1,287 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { brokerRpc } from "../src/lib/mcp/oauth-broker-store";
+
+const brokerHeader = "x-harbor-oauth-broker";
+const newKey = () => randomBytes(32).toString("base64url");
+const hash = (value: string) => createHash("sha256").update(value);
+
+test("the broker scopes storage access without changing consent or PKCE roles", async () => {
+  const db = await PGlite.create();
+  try {
+    await db.exec(`
+      create role anon;
+      create role authenticated;
+      create role service_role bypassrls;
+      create schema auth;
+      create table auth.users(id uuid primary key, email_confirmed_at timestamptz);
+      create table auth.sessions(id uuid primary key, user_id uuid, not_after timestamptz);
+      create function auth.jwt() returns jsonb language sql as $$
+        select nullif(current_setting('request.jwt.claims', true), '')::jsonb
+      $$;
+      create function auth.uid() returns uuid language sql as $$
+        select (auth.jwt()->>'sub')::uuid
+      $$;
+      alter default privileges grant all on tables to anon, authenticated, service_role;
+      alter default privileges grant execute on functions to anon, authenticated, service_role;
+    `);
+    for (const migration of [
+      "20261129000100_harbor_mcp_oauth.sql",
+      "20261129000200_harbor_mcp_storage.sql",
+    ]) {
+      await db.exec(
+        readFileSync(
+          new URL(`../supabase/migrations/${migration}`, import.meta.url),
+          "utf8",
+        ),
+      );
+    }
+
+    const firstKey = newKey();
+    const rotate = (key: string) =>
+      db.query(
+        `insert into harbor_mcp_oauth.broker_key (singleton, digest) values (true, decode($1, 'hex'))
+        on conflict (singleton) do update set digest = excluded.digest`,
+        [hash(key).digest("hex")],
+      );
+    const headers = (value: unknown) =>
+      db.query("select set_config('request.headers', $1, false)", [
+        typeof value === "string" ? value : JSON.stringify(value),
+      ]);
+    const call = async (operation: string | null, input: unknown) => {
+      const { rows } = await db.query<{ result: unknown }>(
+        "select public.harbor_mcp_broker($1, $2::jsonb) as result",
+        [operation, JSON.stringify(input)],
+      );
+      return rows[0].result;
+    };
+    const owner = randomUUID();
+    const session = randomUUID();
+    const grant = randomUUID();
+    const expires = Math.floor(Date.now() / 1000) + 300;
+    const transaction = {
+      p_id: randomBytes(32).toString("hex"),
+      p_browser_digest: hash(newKey()).digest("hex"),
+      p_client: "harbor-claude",
+      p_redirect: "https://claude.ai/api/mcp/auth_callback",
+      p_resource: "https://harbor.example/api/mcp",
+      p_scopes: ["harbor:workspace:read"],
+      p_state: "fixture-state",
+      p_challenge: hash(newKey()).digest("base64url"),
+    };
+    const pending = {
+      p_id: transaction.p_id,
+      p_browser_digest: transaction.p_browser_digest,
+      p_owner: owner,
+      p_session: session,
+    };
+    const live = { p_id: grant };
+    const denied = { code: "42501" };
+
+    await db.query("insert into auth.users values ($1, now())", [owner]);
+    await db.query(
+      "insert into auth.sessions values ($1, $2, to_timestamp($3))",
+      [session, owner, expires + 900],
+    );
+    await db.exec("set role anon");
+    await assert.rejects(call("start", transaction), denied);
+    await headers({ [brokerHeader]: firstKey });
+    await assert.rejects(call("start", transaction), denied);
+    await db.exec("reset role");
+    await rotate(firstKey);
+    await db.exec("set role anon");
+    for (const value of [
+      "",
+      "null",
+      {},
+      { [brokerHeader]: null },
+      { [brokerHeader]: "" },
+      { [brokerHeader]: newKey() },
+      { [brokerHeader]: [firstKey] },
+    ]) {
+      await headers(value);
+      await assert.rejects(call("start", transaction), denied);
+    }
+    await headers({ [brokerHeader]: firstKey });
+    for (const operation of ["decide", "redeem", "harbor_mcp_pending", null]) {
+      await assert.rejects(call(operation, {}), { code: "22023" });
+    }
+    await assert.rejects(call("start", null), { code: "22023" });
+
+    for (const sql of [
+      "select * from harbor_mcp_oauth.broker_key",
+      "select public.harbor_mcp_start(null,null,null,null,null,null,null,null)",
+      "select public.harbor_mcp_pending(null,null,null,null)",
+      "select public.harbor_mcp_live_grant(null)",
+      "select public.harbor_mcp_decide(null,null,null,null,null,null,null)",
+    ]) {
+      await assert.rejects(db.exec(sql), denied);
+    }
+    assert.equal(await call("start", transaction), null);
+    assert.equal(
+      await call("pending", {
+        ...pending,
+        p_browser_digest: hash(newKey()).digest("hex"),
+      }),
+      null,
+    );
+    assert.deepEqual(await call("pending", pending), {
+      client: transaction.p_client,
+      redirect: transaction.p_redirect,
+      resource: transaction.p_resource,
+      scopes: transaction.p_scopes,
+      state: transaction.p_state,
+      owner,
+      session,
+      sessionLimit: expires + 900,
+    });
+    assert.equal(await call("live_grant", live), null);
+
+    await db.exec("reset role; set role authenticated");
+    await assert.rejects(call("live_grant", live), denied);
+    const invalidRedeem =
+      "select public.harbor_mcp_redeem(null,null,null,null,null) as result";
+    await assert.rejects(db.exec(invalidRedeem), denied);
+    await db.query("select set_config('request.jwt.claims', $1, false)", [
+      JSON.stringify({
+        sub: owner,
+        session_id: session,
+        role: "authenticated",
+        exp: expires + 300,
+      }),
+    ]);
+    const { rows: decision } = await db.query(
+      "select public.harbor_mcp_decide($1,$2,$3,$4,$5,$6,$7) as approved",
+      [
+        transaction.p_id,
+        transaction.p_browser_digest,
+        transaction.p_scopes,
+        grant,
+        expires,
+        hash(newKey()).digest("hex"),
+        "hmg1.fixture",
+      ],
+    );
+    assert.deepEqual(decision, [{ approved: true }]);
+
+    await db.exec("reset role; set role anon");
+    assert.equal(await call("live_grant", live), null);
+    await headers("");
+    assert.deepEqual((await db.query(invalidRedeem)).rows, [{ result: null }]);
+
+    await db.exec("reset role");
+    await db.query(
+      "update harbor_mcp_oauth.grants set redeemed = true where id = $1",
+      [grant],
+    );
+    const nextKey = newKey();
+    await rotate(nextKey);
+    await db.exec("set role anon");
+    await headers({ [brokerHeader]: firstKey });
+    await assert.rejects(call("live_grant", live), denied);
+    await headers({ [brokerHeader]: nextKey });
+    assert.deepEqual(await call("live_grant", live), {
+      id: grant,
+      owner,
+      session,
+      client: transaction.p_client,
+      redirect: transaction.p_redirect,
+      resource: transaction.p_resource,
+      scopes: transaction.p_scopes,
+      exp: expires,
+      envelope: "hmg1.fixture",
+    });
+  } finally {
+    await db.close();
+  }
+});
+
+test("the broker sends only the configured credentials to its fixed RPC", async (t) => {
+  const config = {
+    supabase: "https://storage.example",
+    publishableKey: "sb_publishable_fixture",
+    brokerKey: newKey(),
+  };
+  const input = { p_id: randomUUID() };
+  const request = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ id: input.p_id }),
+  );
+  assert.deepEqual(await brokerRpc(config, "live_grant", input), {
+    id: input.p_id,
+  });
+  assert.equal(request.mock.callCount(), 1);
+  const [destination, init] = request.mock.calls[0].arguments;
+  assert.equal(
+    String(destination),
+    "https://storage.example/rest/v1/rpc/harbor_mcp_broker",
+  );
+  assert.equal(init?.method, "POST");
+  assert.equal(init?.redirect, "error");
+  assert.equal(init?.cache, "no-store");
+  const headers = new Headers(init?.headers);
+  assert.equal(headers.get("apikey"), config.publishableKey);
+  assert.equal(headers.has("authorization"), false);
+  assert.ok(headers.get(brokerHeader) === config.brokerKey);
+  assert.deepEqual(JSON.parse(String(init?.body)), {
+    operation: "live_grant",
+    input,
+  });
+
+  const anon = Buffer.from(JSON.stringify({ role: "anon" })).toString(
+    "base64url",
+  );
+  const legacyKey = `fixture.${anon}.fixture`;
+  await brokerRpc(
+    { ...config, publishableKey: legacyKey },
+    "live_grant",
+    input,
+  );
+  const legacyHeaders = new Headers(
+    request.mock.calls[1].arguments[1]?.headers,
+  );
+  assert.equal(legacyHeaders.get("apikey"), legacyKey);
+  assert.equal(legacyHeaders.get("authorization"), `Bearer ${legacyKey}`);
+});
+
+test("invalid config never sends a request and failures expose no upstream details", async (t) => {
+  const config = {
+    supabase: "https://storage.example",
+    publishableKey: "sb_publishable_fixture",
+    brokerKey: newKey(),
+  };
+  const input = { p_id: randomUUID() };
+  const serviceRole = Buffer.from(
+    JSON.stringify({ role: "service_role" }),
+  ).toString("base64url");
+  let response = new Response("private upstream details", { status: 403 });
+  const request = t.mock.method(globalThis, "fetch", async () => response);
+  const safeFailure = (error: unknown) =>
+    error instanceof Error &&
+    error.message === "Harbor OAuth storage unavailable" &&
+    error.cause === undefined;
+  for (const invalid of [
+    { brokerKey: "" },
+    { brokerKey: `${config.brokerKey}\n` },
+    { supabase: "http://storage.example" },
+    { supabase: "https://user@storage.example" },
+    { supabase: "https://storage.example/other" },
+    { publishableKey: "" },
+    { publishableKey: "sb_secret_fixture" },
+    { publishableKey: `fixture.${serviceRole}.fixture` },
+  ]) {
+    await assert.rejects(
+      brokerRpc({ ...config, ...invalid }, "live_grant", input),
+      safeFailure,
+    );
+  }
+  assert.equal(request.mock.callCount(), 0);
+  const readError = t.mock.method(response, "json", async () => null);
+  await assert.rejects(brokerRpc(config, "live_grant", input), safeFailure);
+  assert.equal(readError.mock.callCount(), 0);
+  response = new Response("private invalid JSON");
+  await assert.rejects(brokerRpc(config, "live_grant", input), safeFailure);
+  assert.equal(request.mock.callCount(), 2);
+});

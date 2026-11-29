@@ -1,0 +1,24 @@
+# Harbor MCP OAuth
+
+Harbor issues its own short-lived MCP bearer tickets. Supabase continues to issue the website session. Users sign in through `/login` only if necessary, then choose individual permissions on Harbor. There is no refresh grant or dynamic registration. When a ticket expires, reconnect.
+
+## Enablement
+
+1. Set `NEXT_PUBLIC_ENABLE_ACCOUNTS=true`, `NEXT_PUBLIC_SUPABASE_URL` to the HTTPS origin of the website's Supabase project, and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to that project's `sb_publishable_` key or legacy `anon` JWT. Never put a project admin credential in a public variable. MCP OAuth does not need a Supabase secret or service-role key.
+2. Set `HARBOR_MCP_ORIGIN=https://eldercare-concierge-one.vercel.app` in production, with no trailing slash. Set `HARBOR_MCP_OAUTH_KEY` to a dedicated, cryptographically random 32-byte key encoded as canonical standard Base64 or unpadded Base64url. Rotating it invalidates outstanding envelopes and tickets. Set `HARBOR_MCP_BROKER_KEY` to a separate random 32-byte key encoded as canonical unpadded Base64url. Generate each value separately (for example, with Node's `randomBytes(32).toString("base64url")`). Keep both values server-only.
+3. Apply `supabase/migrations/20261129000100_harbor_mcp_oauth.sql`, then `supabase/migrations/20261129000200_harbor_mcp_storage.sql`, to the same Supabase project. Leave `harbor_mcp_oauth` out of PostgREST's exposed schemas. As a database administrator over a private connection, provision the singleton digest with the parameterized statement below. Bind `$1` to the lowercase SHA-256 hex digest of the **UTF-8 encoded broker key string**, not of the decoded key bytes. Compute it server-side, for example with Node's `createHash("sha256").update(key, "utf8").digest("hex")`. Do not log or commit either key or the provisioning digest. On broker key rotation, update the digest and the server environment together; broker calls fail while they differ.
+4. Register `harbor-claude` with `https://claude.ai/api/mcp/auth_callback`. To enable `harbor-chatgpt`, set `HARBOR_MCP_CHATGPT_REDIRECT_URI` to the exact HTTPS callback supplied by that connector's configuration. Both clients use token endpoint authentication method `none`, PKCE S256, and the exact resource `<origin>/api/mcp` in both OAuth requests. Using a connector requires support for static client configuration.
+
+```sql
+insert into harbor_mcp_oauth.broker_key (singleton, digest)
+values (true, decode($1, 'hex'))
+on conflict (singleton) do update set digest = excluded.digest;
+```
+
+Only the `start`, `pending`, and `live_grant` operations use the broker, over the pinned Supabase origin with the publishable credential and the server-only broker header. Consent decisions use the verified user's credential, and account operations run under that user's RLS. The token endpoint redeems authorization codes as `anon` without the broker header. User verification and account operations never carry that header either.
+
+Discovery routes are `/.well-known/oauth-authorization-server/api/mcp-auth` and `/.well-known/oauth-protected-resource/api/mcp`. The authorization and token endpoints are `/api/mcp-auth/authorize` and `/api/mcp-auth/token`. `/mcp-consent` is the existing login's same-origin return target, carrying only a cookie-bound transaction reference. The existing login sanitizer intentionally rejects API paths as return targets.
+
+Authorization codes expire after 60 seconds and are stored only as SHA-256 digests. An encrypted grant lives at most ten minutes and never outlives the snapshotted access token or the underlying session's deadline at issue. Deleting the backing Supabase session or grant invalidates the ticket at its next use. The raw access token is not part of the ticket, callback, or MCP `AuthInfo`. Harbor uses it only on the pinned Supabase project for Auth verification and user-scoped database operations under RLS. No refresh credential enters the grant.
+
+The MCP transport uses `resolveHarborAuth` to validate Harbor tickets and `scopedWebsiteAccount` to authorize individual account tool calls. Public discovery and the separate consultation/first-week credentials remain independent.
