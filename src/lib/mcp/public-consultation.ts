@@ -10,7 +10,7 @@ import {
 import { getProvidersByIds, searchProviders } from "../search";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
 
-import { pilotServiceArea } from "./pilot-service-areas";
+import { pilotServiceArea, regionalServiceLeads } from "./pilot-service-areas";
 import { consultationRoutes } from "./public-consultation-routes";
 
 const directoryOrigin = "https://eldercare-concierge-one.vercel.app";
@@ -118,7 +118,7 @@ export function registerPublicConsultation(server: McpServer) {
     "find_care",
     {
       description:
-        "Find offices with published ZIP coverage. Use prepare_consultation for the chosen office. The optional review link shows Harbor contact options; opening it does not authorize outreach or book care. Use start only for a separately approved first-week shift plan.",
+        "Find offices with published ZIP coverage. Optional regional_leads publish a broader service area and require confirmation for the family’s address. Keep them separate from exact ZIP matches. Use prepare_consultation for the chosen office. The optional review link shows Harbor contact options; opening it does not authorize outreach or book care. Use start only for a separately approved first-week shift plan.",
       inputSchema: z
         .object({
           zip: serviceZip,
@@ -148,7 +148,16 @@ export function registerPublicConsultation(server: McpServer) {
         }
         const status =
           total > maxRows ? "partial" : offices.length ? "ok" : "empty";
-        return result({ zip, status, offices });
+        const regionalLeads =
+          status === "partial"
+            ? []
+            : regionalServiceLeads(zip, seen, limit - offices.length);
+        return result({
+          zip,
+          status,
+          offices,
+          ...(regionalLeads.length > 0 && { regional_leads: regionalLeads }),
+        });
       } catch {
         return result({
           zip,

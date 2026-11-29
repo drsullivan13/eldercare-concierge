@@ -75,6 +75,13 @@ test("find_care uses the website ZIP search order and sourced Madison office", a
     status: string;
     zip: string;
     offices: { provider_id: string }[];
+    regional_leads: {
+      provider_id: string;
+      published_service_area: {
+        source_url: string;
+        requires_address_confirmation: boolean;
+      };
+    }[];
   };
   assert.equal(data.status, "ok");
   assert.equal(data.zip, zip);
@@ -93,14 +100,41 @@ test("find_care uses the website ZIP search order and sourced Madison office", a
       consultation_review_url: `${origin}/dashboard?office=${madison}&zip=${zip}`,
     },
   );
+  assert.deepEqual(
+    data.regional_leads.map((lead) => lead.provider_id).sort(),
+    [elderlySavior, wellCare].sort(),
+  );
+  for (const lead of data.regional_leads) {
+    assert.ok(lead.published_service_area.requires_address_confirmation);
+    assert.match(lead.published_service_area.source_url, /^https:\/\//);
+    assert.ok(
+      !data.offices.some((office) => office.provider_id === lead.provider_id),
+    );
+    assert.ok(!("consultation_review_url" in lead));
+    assert.ok(!("coverage_source" in lead));
+  }
   const limited = await client.callTool({
     name: "find_care",
     arguments: { zip, limit: 1 },
   });
   assert.deepEqual(limited.structuredContent, {
-    ...data,
+    zip,
+    status: "ok",
     offices: data.offices.slice(0, 1),
   });
+  const sparse = await client.callTool({
+    name: "find_care",
+    arguments: { zip: "07009", limit: 1 },
+  });
+  const sparseData = sparse.structuredContent;
+  assertStructuredContent(sparseData);
+  assert.equal(sparseData.status, "empty");
+  assert.deepEqual(sparseData.offices, []);
+  assert.equal(
+    Array.isArray(sparseData.regional_leads) &&
+      sparseData.regional_leads.length,
+    1,
+  );
   for (const [serviceZip, status] of [
     ["07999", "empty"],
     ["08001", "unavailable"],
