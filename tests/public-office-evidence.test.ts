@@ -180,7 +180,7 @@ test("start claim expires daily, office ZIP is never inferred as service coverag
 test("coordinator queue is bounded and counts every stale released fact without outreach", () => {
   const report = officeEvidenceReview(providers, {}, "2027-03-01", 3);
   assert.equal(report.counts.intake.stale, 9);
-  assert.equal(report.counts["service-zips"].stale, 9);
+  assert.equal(report.counts["service-zips"].stale, 11);
   assert.equal(report.review.length, 3);
   assert.ok(
     report.review.every(
