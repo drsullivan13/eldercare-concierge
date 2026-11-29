@@ -1,0 +1,250 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import type { Provider } from "../providers";
+import {
+  preferredConsultationWindow,
+  publicFormProvider,
+  type ConsultationWindow,
+} from "../public-form-providers";
+import { getProvidersByIds, searchProviders } from "../search";
+
+const directoryOrigin = "https://eldercare-concierge-one.vercel.app";
+const officeId = /^north-jersey-hp-hp[0-9]{7}$/;
+const serviceZip = z.string().regex(/^0[78][0-9]{3}$/);
+const minutePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/;
+const utcMinute = z
+  .string()
+  .regex(minutePattern)
+  .refine((value) => {
+    const date = new Date(value);
+    return Number.isFinite(date.valueOf()) && date.toISOString() === value;
+  });
+const readOnly = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
+const eastern = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZoneName: "short",
+});
+
+function result(
+  data: Record<string, unknown>,
+  isError = false,
+): CallToolResult {
+  return {
+    content: [{ type: "text", text: JSON.stringify(data) }],
+    ...(isError ? { isError: true } : { structuredContent: data }),
+  };
+}
+
+function reviewUrl(id: string, zip?: string, window?: ConsultationWindow) {
+  const params = new URLSearchParams({ office: id });
+  if (zip) params.set("zip", zip);
+  if (window) {
+    params.set("start", window.start);
+    params.set("end", window.end);
+  }
+  return `${directoryOrigin}/dashboard?${params}`;
+}
+
+function sourceUrl(value: string) {
+  try {
+    const url = new URL(value);
+    if (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      !url.username &&
+      !url.password
+    )
+      return url.href;
+  } catch {
+    // Malformed source URLs are not public evidence.
+  }
+}
+
+function coveredOffice(row: Provider, zip: string) {
+  if (
+    row.category !== "home-care" ||
+    row.state !== "NJ" ||
+    row.officialRecord !== true ||
+    !officeId.test(row.id) ||
+    !row.name.trim() ||
+    !row.serviceAreaZips?.includes(zip)
+  )
+    return;
+  let registration = false;
+  let coverageSource: string | undefined;
+  let phoneSource: string | undefined;
+  for (const fact of row.sources) {
+    const url = sourceUrl(fact.url);
+    if (!url) continue;
+    if (fact.kind === "regulatory") registration = true;
+    if (fact.kind !== "provider") continue;
+    if (/serviceArea/i.test(fact.supports)) coverageSource ??= url;
+    if (/phone/i.test(fact.supports)) phoneSource ??= url;
+  }
+  if (!registration || !coverageSource) return;
+  const digits =
+    phoneSource && row.phone && /^\+?[\d ().-]+$/.test(row.phone)
+      ? row.phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "")
+      : "";
+  return {
+    provider_id: row.id,
+    name: row.name.trim(),
+    coverage_source: coverageSource,
+    consultation_review_url: reviewUrl(row.id, zip),
+    ...(phoneSource &&
+      /^[2-9]\d{2}[2-9]\d{6}$/.test(digits) && {
+        phone: `+1${digits}`,
+        phone_source: phoneSource,
+      }),
+  };
+}
+
+export function registerPublicConsultation(server: McpServer) {
+  server.registerTool(
+    "find_care",
+    {
+      description:
+        "Find offices with published ZIP coverage. Use prepare_consultation for the chosen office. The optional review link shows Harbor contact options; opening it does not authorize outreach or book care. Use start only for a separately approved first-week shift plan.",
+      inputSchema: z
+        .object({
+          zip: serviceZip,
+          limit: z.number().int().min(1).max(18).optional(),
+        })
+        .strict(),
+      annotations: readOnly,
+    },
+    ({ zip, limit = 8 }) => {
+      const offices: NonNullable<ReturnType<typeof coveredOffice>>[] = [];
+      const seen = new Set<string>();
+      const maxRows = 3 * 18;
+      try {
+        const { providers, total } = searchProviders({
+          zip,
+          category: "home-care",
+          evidence: "service-area",
+        });
+        for (const row of providers.slice(0, maxRows)) {
+          if (seen.has(row.id)) continue;
+          const office = coveredOffice(row, zip);
+          if (!office) continue;
+          seen.add(row.id);
+          offices.push(office);
+          if (offices.length === limit)
+            return result({ zip, status: "ok", offices });
+        }
+        const status =
+          total > maxRows ? "partial" : offices.length ? "ok" : "empty";
+        return result({ zip, status, offices });
+      } catch {
+        return result({
+          zip,
+          status: offices.length ? "partial" : "unavailable",
+          offices,
+        });
+      }
+    },
+  );
+  server.registerTool(
+    "prepare_consultation",
+    {
+      description:
+        "Prepare the chosen office’s initial consultation details to show inline. Include the family's ZIP for coverage verification. The standard submission_request is a preview, not a claim that sending is enabled. Use it only with a private signed-in Harbor app handoff for that office and ZIP, and wait for separate, explicit family confirmation before calling send_consultation. The editable draft and optional Harbor review link are separate. WellCare and Elderly Savior links support preferred windows of 30 minutes to seven days within the next 31 days, as whole UTC minutes ending in :00.000Z. The standard submission does not include a preferred window. This tool cannot contact offices or book care.",
+      inputSchema: z
+        .object({
+          provider_id: z.string().regex(officeId),
+          zip: serviceZip.optional(),
+          window_start: utcMinute.optional(),
+          window_end: utcMinute.optional(),
+        })
+        .strict(),
+      annotations: readOnly,
+    },
+    ({ provider_id, zip, window_start, window_end }) => {
+      const window = preferredConsultationWindow(window_start, window_end);
+      if ((window_start || window_end) && !window)
+        return result(
+          {
+            status: "invalid_window",
+            message:
+              "Provide both times, 30 minutes to seven days apart, in the next 31 days.",
+          },
+          true,
+        );
+      const pilot = publicFormProvider(provider_id);
+      if (!zip && !pilot)
+        return result(
+          {
+            status: "zip_required",
+            message: "Ask for the service ZIP to verify this office.",
+          },
+          true,
+        );
+      let office: ReturnType<typeof coveredOffice>;
+      if (zip) {
+        try {
+          const [provider] = getProvidersByIds([provider_id]);
+          office = provider && coveredOffice(provider, zip);
+        } catch {
+          return result(
+            { status: "directory_unavailable", provider_id, zip },
+            true,
+          );
+        }
+        if (!office)
+          return result(
+            { status: "coverage_unverified", provider_id, zip },
+            true,
+          );
+      }
+      const preferred = window
+        ? ` Our family's preferred window is ${eastern.format(new Date(window.start))} to ${eastern.format(new Date(window.end))} (Eastern Time, America/New_York). Could you let us know whether that works or suggest another time?`
+        : " Please let us know the next steps and how to schedule.";
+      const intake = pilot ? `${pilot.shortName} intake team` : "intake team";
+
+      return result({
+        status: "ready_for_family_review",
+        provider_id,
+        name: pilot?.agencyName ?? office?.name,
+        coverage: office ? "published" : "unverified",
+        ...(office && { zip, coverage_source: office.coverage_source }),
+        window_status: !window
+          ? "not_provided"
+          : pilot
+            ? "prefilled"
+            : "office_schedules_directly",
+        consultation_review_url: reviewUrl(
+          provider_id,
+          zip,
+          pilot ? window : undefined,
+        ),
+        contact_request: {
+          subject: "Initial consultation request",
+          body: `Hello ${intake},\n\nCould your office arrange an initial consultation for our family${zip ? ` about home care in ZIP ${zip}` : ""}?${preferred}\n\nThank you.`,
+        },
+        // The existing private send tool verifies the scoped handoff and delivery route.
+        ...(zip && {
+          submission_request: {
+            subject: "Harbor: initial home care consultation request",
+            body: `Hello intake team,\n\nCould your office arrange an initial consultation for this family about home care in ZIP ${zip}? Please let the family know the next steps and how to schedule.\n\nThank you,\nHarbor`,
+            shares_account_email: true,
+            includes_preferred_window: false,
+          },
+        }),
+        approval_required: true,
+        message: zip
+          ? "Show the selected office and service ZIP inline. If the signed-in Harbor app supplied a private handoff for this exact office and ZIP, show the standard submission request. Explain that it shares the family’s account email for replies and does not send a preferred window. The preview does not confirm that sending is available. Wait for separate, explicit family confirmation before using send_consultation, which checks whether this handoff can be sent. Never show the private handoff in replies or links. If there is no matching handoff, show the editable contact request instead and request explicit family approval before using it. The Harbor review link is optional. Nothing has been sent or booked."
+          : "Show the editable contact request inline. The Harbor review link is optional. This draft cannot be submitted here. Require explicit family approval before using the draft. Nothing has been sent or booked.",
+      });
+    },
+  );
+}

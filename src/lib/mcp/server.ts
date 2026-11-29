@@ -1,0 +1,559 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import {
+  CallToolResultSchema,
+  JSONRPCResultResponseSchema,
+  type CallToolResult,
+  type ToolAnnotations,
+} from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import { registerPublicConsultation } from "./public-consultation";
+import { registerWebsiteTools } from "./website-tools";
+
+const publicOrigin = "https://eldercare-concierge-one.vercel.app";
+const upstream =
+  "https://bewwwrokhfowjmzqrglo.supabase.co/functions/v1/first-week-agent/mcp";
+const maxRequestBodySize = 64 * 1024;
+const maxResultBodySize = 256 * 1024;
+const upstreamDeadlineMs = 10_000;
+const jsonType = "application/json";
+const sseType = "text/event-stream";
+const bearer = /^Bearer ([a-f0-9]{64})$/i;
+const headers = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+};
+
+const id = z.guid();
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const zip = z.string().regex(/^0[78][0-9]{3}$/);
+const handoff = z.string().regex(/^[a-f0-9]{64}$/);
+const words = (max: number) => z.string().min(1).max(max);
+const caseId = { case_id: id };
+const revision = { revision: z.number().int().positive().max(2147483647) };
+const budget = { weekly_budget_cents: z.number().int().min(0).max(2147483647) };
+const grantScopes = z.enum([
+  "draft",
+  "read",
+  "start",
+  "propose_change",
+  "withdraw",
+]);
+const grantRequest = z
+  .object({
+    case_id: id.optional(),
+    request_id: id.optional(),
+    scopes: z.array(grantScopes).min(1).max(5),
+  })
+  .strict();
+
+const approval = z.object({
+  approval_url: z.url({ protocol: /^https$/ }),
+  grant_token: z.string().regex(/^[a-f0-9]{64}$/i),
+  approval_expires_at: z.iso.datetime({ offset: true }).optional(),
+});
+
+const readOnly = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} satisfies ToolAnnotations;
+const write = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+} satisfies ToolAnnotations;
+
+class BodyTooLarge extends Error {}
+
+async function readJson(
+  message: Request | Response,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<unknown> {
+  if (Number(message.headers.get("content-length")) > maxBytes) {
+    void message.body?.cancel().catch(() => {});
+    throw new BodyTooLarge();
+  }
+  if (!message.body) throw new Error("Missing body");
+  const reader = message.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let size = 0;
+  let text = "";
+  const cancel = () => void reader.cancel().catch(() => {});
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) throw new BodyTooLarge();
+      text += decoder.decode(value, { stream: true });
+    }
+    signal.throwIfAborted();
+    return JSON.parse(text + decoder.decode());
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    cancel();
+    reader.releaseLock();
+  }
+}
+
+function toolResult(data: Record<string, unknown>): CallToolResult {
+  return {
+    structuredContent: data,
+    content: [{ type: "text", text: JSON.stringify(data) }],
+  };
+}
+
+function toolError(message: string): CallToolResult {
+  return { isError: true, content: [{ type: "text", text: message }] };
+}
+
+const knownFirstWeekErrors = new Set([
+  "No active grant for this operation.",
+  "Case not found.",
+  "Conflict. Review the latest case and revision before retrying.",
+  "Invalid first-week input.",
+]);
+
+function unavailable(name: string) {
+  return toolError(
+    name === "send_consultation"
+      ? "Consultation service temporarily unavailable. Delivery may be unknown. Check consultation_status before taking further action; do not resend blindly."
+      : "First-week service temporarily unavailable.",
+  );
+}
+
+// Rebuild both representations from the same data. Never forward raw content
+// blocks, metadata or error messages from the upstream server.
+function safePayload(data: Record<string, unknown>): Record<string, unknown> {
+  const secret =
+    /[a-f0-9]{64}|eyJ[\w-]+\.[\w-]+\.[\w-]+|sb_(?:secret|publishable)_[\w-]+/gi;
+  const privateKey =
+    /authorization|cookie|password|secret|token|apikey|credential|^(?:error|_?meta)/i;
+  function clean(value: unknown, depth: number): unknown {
+    if (depth > 32) throw new Error("Result nesting too deep");
+    if (typeof value === "string") return value.replace(secret, "[redacted]");
+    if (Array.isArray(value))
+      return value.map((item) => clean(item, depth + 1));
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([key]) => !privateKey.test(key.replaceAll(/[_-]/g, "")))
+        .map(([key, item]) => [
+          key.replace(secret, "[redacted]"),
+          clean(item, depth + 1),
+        ]),
+    );
+  }
+  return clean(data, 0) as Record<string, unknown>;
+}
+
+function projectResult(
+  name: string,
+  result: CallToolResult,
+  suppliedGrant?: string,
+) {
+  // The upstream tool emits both forms. Also accept its single JSON text block
+  // when structured content is unavailable.
+  let data: unknown = result.structuredContent;
+  if (
+    data === undefined &&
+    result.content.length === 1 &&
+    result.content[0].type === "text"
+  ) {
+    data = JSON.parse(result.content[0].text);
+  }
+  const parsed = z.record(z.string(), z.unknown()).safeParse(data);
+  if (!parsed.success) return unavailable(name);
+  if (result.isError) {
+    const { error } = parsed.data;
+    if (typeof error === "string" && knownFirstWeekErrors.has(error)) {
+      return toolError(JSON.stringify({ error }));
+    }
+    return unavailable(name);
+  }
+  if ("error" in parsed.data) return unavailable(name);
+  if (name !== "request_grant") return toolResult(safePayload(parsed.data));
+
+  const issued = approval.safeParse(parsed.data);
+  if (
+    !issued.success ||
+    issued.data.grant_token.toLowerCase() === suppliedGrant?.toLowerCase()
+  ) {
+    return unavailable(name);
+  }
+  const url = new URL(issued.data.approval_url);
+  const approvalId = url.pathname.split("/").at(-1);
+  if (
+    (url.origin !== publicOrigin && url.origin !== new URL(upstream).origin) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !url.pathname.endsWith(`/approve/${approvalId}`) ||
+    !id.safeParse(approvalId).success ||
+    safePayload({ url: issued.data.approval_url }).url !==
+      issued.data.approval_url
+  ) {
+    return unavailable(name);
+  }
+  return toolResult(issued.data);
+}
+
+async function callFirstWeek(
+  name: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+  grant?: string,
+  suppliedGrant?: string,
+): Promise<CallToolResult> {
+  try {
+    const deadline = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(upstreamDeadlineMs),
+    ]);
+    deadline.throwIfAborted();
+    const requestId = crypto.randomUUID();
+    const response = await fetch(upstream, {
+      method: "POST",
+      headers: {
+        Accept: `${jsonType}, ${sseType}`,
+        "Content-Type": jsonType,
+        ...(grant && { Authorization: `Bearer ${grant}` }),
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: requestId,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store",
+      signal: deadline,
+    });
+    if (!response.ok || !isJson(response)) {
+      void response.body?.cancel().catch(() => {});
+      return unavailable(name);
+    }
+    const envelope = JSONRPCResultResponseSchema.safeParse(
+      await readJson(response, maxResultBodySize, deadline),
+    );
+    if (!envelope.success || envelope.data.id !== requestId)
+      return unavailable(name);
+    const result = CallToolResultSchema.safeParse(envelope.data.result);
+    return result.success
+      ? projectResult(name, result.data, suppliedGrant)
+      : unavailable(name);
+  } catch {
+    return unavailable(name);
+  }
+}
+
+function registerFirstWeekTools(
+  server: McpServer,
+  signal: AbortSignal,
+  grant?: string,
+) {
+  function register<Shape extends z.ZodRawShape>(
+    name: string,
+    description: string,
+    inputSchema: z.ZodObject<Shape>,
+    annotations: ToolAnnotations,
+    scoped: boolean,
+  ) {
+    server.registerTool<never, z.ZodObject<Shape>>(
+      name,
+      { description, inputSchema, annotations },
+      (args, extra) => {
+        if (scoped && !grant)
+          return toolError("No active grant for this operation.");
+        if (name === "request_grant") {
+          const { case_id, request_id, scopes } = grantRequest.parse(args);
+          if (
+            Boolean(case_id) === Boolean(request_id) ||
+            scopes.includes("draft") !== Boolean(request_id)
+          ) {
+            return toolError(
+              "Provide one case_id without draft scope, or one request_id with draft scope.",
+            );
+          }
+        }
+        return callFirstWeek(
+          name,
+          args,
+          AbortSignal.any([signal, extra.signal]),
+          scoped ? grant : undefined,
+          grant,
+        );
+      },
+    );
+  }
+
+  register(
+    "request_grant",
+    "Request family approval for access to one existing case (case_id), or one new draft (request_id with draft scope). Keep grant_token private and share only approval_url. The grant cannot be used until approved.",
+    grantRequest,
+    write,
+    false,
+  );
+  register(
+    "draft",
+    "Create the single draft permitted by the approved grant. Repeat with identical input to recover the draft. Dates are New Jersey calendar dates.",
+    z
+      .object({
+        request_id: id,
+        town: words(120),
+        service_zip: zip.optional(),
+        schedule: words(1000),
+        starts_on: day,
+        ...budget,
+        terms: words(4000),
+        preferred_provider_ids: z.array(words(120)).max(25),
+        shifts: z.array(z.object({ day, window: words(120) })).max(50),
+      })
+      .strict(),
+    { ...write, idempotentHint: true },
+    true,
+  );
+  register(
+    "get",
+    "Read the case bound to the approved grant.",
+    z.object(caseId).strict(),
+    readOnly,
+    true,
+  );
+  register(
+    "status",
+    "Read current case and shift status.",
+    z.object(caseId).strict(),
+    readOnly,
+    true,
+  );
+  register(
+    "start",
+    "Start only the exact case revision the family reviewed and separately approved. Queues Harbor outreach for the listed recipients and shifts; does not book care.",
+    z.object({ ...caseId, ...revision }).strict(),
+    { ...write, openWorldHint: true },
+    true,
+  );
+  register(
+    "propose_change",
+    "Propose new terms and budget at the presented revision. Does not replace current terms without family action.",
+    z
+      .object({ ...caseId, ...revision, terms: words(4000), ...budget })
+      .strict(),
+    write,
+    true,
+  );
+  register(
+    "withdraw",
+    "Withdraw the Harbor case. Does not cancel arrangements made outside Harbor.",
+    z.object(caseId).strict(),
+    { ...write, destructiveHint: true, idempotentHint: true },
+    true,
+  );
+  register(
+    "send_consultation",
+    "Submit the standard consultation request for the office and ZIP bound to the private Harbor app handoff token. Show prepare_consultation's submission_request and wait for separate, explicit family confirmation before using confirmed=true. Shares the account email with the office. Does not book care. If delivery is unknown, check consultation_status and do not resend.",
+    z.object({ handoff_token: handoff, confirmed: z.literal(true) }).strict(),
+    { ...write, idempotentHint: true, openWorldHint: true },
+    false,
+  );
+  register(
+    "consultation_status",
+    "Check the status and receipt of a consultation request with its private Harbor app handoff token. A sent request is not a booking.",
+    z.object({ handoff_token: handoff }).strict(),
+    readOnly,
+    false,
+  );
+}
+
+function originAllowed(request: Request) {
+  const origin = request.headers.get("origin");
+  if (origin === null || origin === publicOrigin) return true;
+  if (process.env.NODE_ENV === "production") return false;
+  const url = new URL(request.url);
+  const host = request.headers.get("host") ?? url.host;
+  // Next may substitute its internal listen address in Request.url.
+  return (
+    /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(host) &&
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    origin === `${url.protocol}//${host}`
+  );
+}
+
+function isJson(message: Request | Response) {
+  return (
+    message.headers
+      .get("content-type")
+      ?.split(";", 1)[0]
+      .trim()
+      .toLowerCase() === jsonType
+  );
+}
+
+function acceptedTypes(request: Request) {
+  return (request.headers.get("accept") ?? "").split(",").flatMap((entry) => {
+    const [media, ...parameters] = entry.split(";");
+    if (
+      parameters.some((parameter) =>
+        /^\s*q\s*=\s*0(?:\.0*)?\s*$/i.test(parameter),
+      )
+    ) {
+      return [];
+    }
+    return [media.trim().toLowerCase()];
+  });
+}
+
+function rpcError(status: number, code: number, message: string) {
+  return Response.json(
+    { jsonrpc: "2.0", id: null, error: { code, message } },
+    { status, headers },
+  );
+}
+
+async function withCleanup(response: Response, cleanup: () => Promise<void>) {
+  const responseHeaders = new Headers(response.headers);
+  for (const [name, value] of Object.entries(headers))
+    responseHeaders.set(name, value);
+  const options = { status: response.status, headers: responseHeaders };
+  if (!response.body) {
+    await cleanup();
+    return new Response(null, options);
+  }
+  const reader = response.body.getReader();
+  return new Response(
+    new ReadableStream({
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (!done) {
+            controller.enqueue(value);
+            return;
+          }
+          await cleanup();
+          controller.close();
+        } catch {
+          await cleanup();
+          controller.error(new Error("Response stream interrupted."));
+        }
+      },
+      async cancel() {
+        try {
+          await reader.cancel();
+        } finally {
+          await cleanup();
+        }
+      },
+    }),
+    options,
+  );
+}
+
+export async function handleMcpRequest(request: Request): Promise<Response> {
+  if (!originAllowed(request))
+    return rpcError(403, -32000, "Origin not allowed.");
+  if (request.method !== "POST") {
+    return new Response(null, {
+      status: 405,
+      headers: { ...headers, Allow: "POST" },
+    });
+  }
+  const accepted = acceptedTypes(request);
+  const json = accepted.indexOf(jsonType);
+  const sse = accepted.indexOf(sseType);
+  if (json < 0 || sse < 0) {
+    return rpcError(
+      406,
+      -32000,
+      "Accept must list application/json and text/event-stream.",
+    );
+  }
+  if (!isJson(request))
+    return rpcError(415, -32000, "Content-Type must be application/json.");
+
+  let input: unknown;
+  try {
+    input = await readJson(request, maxRequestBodySize, request.signal);
+  } catch (error) {
+    return error instanceof BodyTooLarge
+      ? rpcError(413, -32000, "Request body must not exceed 65536 bytes.")
+      : rpcError(400, -32700, "Invalid JSON.");
+  }
+  if (Array.isArray(input))
+    return rpcError(400, -32600, "Batch requests are not supported.");
+
+  const server = new McpServer(
+    {
+      name: "harbor",
+      title: "Harbor",
+      version: "1.0.0",
+      websiteUrl: publicOrigin,
+      description:
+        "Find reviewed care options and manage explicitly approved Harbor requests.",
+      icons: [
+        {
+          src: `${publicOrigin}/harbor-mcp-icon.png`,
+          mimeType: "image/png",
+          sizes: ["128x128"],
+        },
+      ],
+    },
+    {
+      instructions:
+        "Use find_care and keep the office the family chose. Show prepare_consultation's details inline. Only if the signed-in Harbor app provided a private handoff token, show submission_request, explain that Harbor shares the account email and does not send a preferred window, and wait for separate, explicit family confirmation before send_consultation with confirmed=true. Never show the handoff token in replies or links. Check consultation_status when delivery is unknown; do not resend. A sent request is not a booking. For a first-week case, share only the approval_url from request_grant, wait for family approval, then use the private grant_token as the Bearer credential. The family can revoke access. Start only the exact revision the family separately approved; queued outreach is not a booking.",
+    },
+  );
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: json < sse,
+    maxRequestBodySize,
+  });
+  const lifetime = new AbortController();
+  let closed: Promise<void> | undefined;
+  const cleanup = () => {
+    lifetime.abort();
+    return (closed ??= server.close().catch(() => {}));
+  };
+  try {
+    registerWebsiteTools(server);
+    registerPublicConsultation(server);
+    registerFirstWeekTools(
+      server,
+      AbortSignal.any([request.signal, lifetime.signal]),
+      bearer.exec(request.headers.get("authorization") ?? "")?.[1],
+    );
+    await server.connect(transport);
+    // Both media types were validated above. Normalize their spelling for the SDK.
+    const sdkHeaders = new Headers(request.headers);
+    sdkHeaders.set(
+      "accept",
+      json < sse ? `${jsonType}, ${sseType}` : `${sseType}, ${jsonType}`,
+    );
+    sdkHeaders.set("content-type", jsonType);
+    const response = await transport.handleRequest(
+      new Request(request.url, {
+        method: "POST",
+        headers: sdkHeaders,
+        signal: request.signal,
+      }),
+      { parsedBody: input },
+    );
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      await cleanup();
+      return rpcError(response.status, -32600, "Invalid MCP request.");
+    }
+    return await withCleanup(response, cleanup);
+  } catch {
+    await cleanup();
+    return rpcError(503, -32000, "MCP service temporarily unavailable.");
+  }
+}
