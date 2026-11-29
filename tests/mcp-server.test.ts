@@ -37,6 +37,8 @@ const readWorkspace = "harbor:workspace:read";
 const writeWorkspace = "harbor:workspace:write";
 const getWorkspace = "harbor_get_workspace";
 const saveWorkspace = "harbor_save_workspace";
+const prepareOffice = "harbor_prepare_office_contact";
+const writeBookings = "harbor:bookings:write";
 
 function setEnv(values: Record<string, string | undefined>) {
   const previous = Object.keys(values).map(
@@ -170,6 +172,10 @@ test("initialize identifies Harbor and independent requests negotiate JSON or SS
     ),
   );
   assert.ok(hello.capabilities.tools);
+  assert.match(
+    hello.instructions ?? "",
+    /submission_request inline.*harbor_prepare_office_contact.*optional alternatives.*explicit family confirmation before send_consultation/,
+  );
 
   const response = await POST(
     request(JSON.stringify(rpc("tools/list", {}, 2)), {
@@ -351,6 +357,22 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     resource: `${grant.resource}?other`,
   });
   const expired = sealTicket(config, { ...grant, exp: exp - 180 });
+  const bookingGrant: Grant = {
+    ...grant,
+    id: "44444444-4444-4444-8444-444444444444",
+    scopes: [writeBookings],
+  };
+  const bookingToken = sealTicket(config, bookingGrant);
+  const bookingStored = {
+    ...bookingGrant,
+    envelope: sealGrant(config, { ...bookingGrant, accessToken }),
+  };
+  const officeArgs = { provider_id: "north-jersey-hp-hp0104400", zip: "07928" };
+  const issued = {
+    ...handoffArgs,
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+  };
+  const issuePath = "/functions/v1/first-week-agent/consultation-handoff";
   const liveGrantPath = "/rest/v1/rpc/harbor_mcp_broker";
   const authPath = "/auth/v1/user";
   const workspacePath = "/rest/v1/user_workspaces";
@@ -364,15 +386,29 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
       const authorization = outbound.headers.get("authorization");
       seen.push(url.pathname);
       if (url.href === upstream) {
-        assert.equal(authorization, `Bearer ${caseGrant}`);
         const { id, params } = await outbound.json();
-        assert.deepEqual(params, { name: "get", arguments: caseArgs });
+        let data;
+        if (params.name === "get") {
+          assert.equal(authorization, `Bearer ${caseGrant}`);
+          assert.deepEqual(params, { name: "get", arguments: caseArgs });
+          data = caseArgs;
+        } else {
+          assert.equal(authorization, null);
+          assert.ok(
+            ["send_consultation", "consultation_status"].includes(params.name),
+          );
+          assert.deepEqual(params.arguments, {
+            ...handoffArgs,
+            ...(params.name === "send_consultation" && { confirmed: true }),
+          });
+          data = { status: "sent", receipt: "fixture-receipt" };
+        }
         return Response.json({
           jsonrpc: "2.0",
           id,
           result: {
             content: [],
-            structuredContent: { case_id: caseId },
+            structuredContent: data,
           },
         });
       }
@@ -387,7 +423,13 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
           input: { p_id },
         } = await outbound.json();
         assert.equal(operation, "live_grant");
-        return Response.json(p_id === grant.id ? stored : null);
+        return Response.json(
+          p_id === grant.id
+            ? stored
+            : p_id === bookingGrant.id
+              ? bookingStored
+              : null,
+        );
       }
       assert.equal(authorization, `Bearer ${accessToken}`);
       assert.equal(outbound.headers.get("cookie"), null);
@@ -397,6 +439,17 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
           id: grant.owner,
           email_confirmed_at: "2030-01-01T00:00:00Z",
         });
+      if (url.pathname === issuePath) {
+        assert.equal(url.href, `${project}${issuePath}`);
+        assert.equal(outbound.method, "POST");
+        assert.equal(outbound.cache, "no-store");
+        assert.deepEqual(await outbound.json(), officeArgs);
+        return Response.json({
+          ...issued,
+          access_token: accessToken,
+          secret: brokerKey,
+        });
+      }
       assert.equal(url.pathname, workspacePath);
       assert.equal(url.searchParams.get("user_id"), `eq.${grant.owner}`);
       return Response.json([]);
@@ -428,6 +481,7 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
   assert.ok(tools.some(({ name }) => name === getWorkspace));
   assert.ok(tools.some(({ name }) => name === saveWorkspace));
+  assert.ok(tools.some(({ name }) => name === prepareOffice));
   const publicLookup = await call("find_care", { zip: "07928", limit: 18 });
   assert.notEqual(publicLookup.isError, true);
   assert.match(
@@ -520,6 +574,60 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     authPath,
     workspacePath,
   ]);
+
+  const officeCall = rpc("tools/call", {
+    name: prepareOffice,
+    arguments: officeArgs,
+  });
+  const bookingChallenge = `${baseChallenge}, scope="${writeBookings}"`;
+  await assertChallenge(officeCall, undefined, 401, bookingChallenge);
+  await assertChallenge(
+    officeCall,
+    `Bearer ${token}`,
+    403,
+    `${bookingChallenge}, error="insufficient_scope"`,
+  );
+  assert.deepEqual(seen.splice(0), [liveGrantPath]);
+
+  const bookingHeaders = {
+    authorization: `Bearer ${bookingToken}`,
+    cookie: "fixture=must-not-forward",
+  };
+  const prepared = await call(prepareOffice, officeArgs, bookingHeaders);
+  assert.deepEqual(prepared.structuredContent, issued);
+  assert.deepEqual(prepared.content, [
+    { type: "text", text: JSON.stringify(issued) },
+  ]);
+  assert.deepEqual(seen.splice(0), [
+    liveGrantPath,
+    liveGrantPath,
+    authPath,
+    issuePath,
+  ]);
+  const privateTicket = {
+    handoff_token: prepared.structuredContent?.handoff_token,
+  };
+  assert.equal(
+    (await call("send_consultation", privateTicket, bookingHeaders)).isError,
+    true,
+  );
+  assert.deepEqual(seen.splice(0), [liveGrantPath]);
+  for (const [name, args] of [
+    ["send_consultation", { ...privateTicket, confirmed: true }],
+    ["consultation_status", privateTicket],
+  ] as const) {
+    assert.deepEqual(
+      (await call(name, args, bookingHeaders)).structuredContent,
+      {
+        status: "sent",
+        receipt: "fixture-receipt",
+      },
+    );
+    assert.deepEqual(seen.splice(0), [
+      liveGrantPath,
+      new URL(upstream).pathname,
+    ]);
+  }
 
   const legacy = await call("get", caseArgs, {
     authorization: `Bearer ${token}`,

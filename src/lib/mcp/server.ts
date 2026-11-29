@@ -368,14 +368,14 @@ function registerFirstWeekTools(
   );
   register(
     "send_consultation",
-    "Submit the standard consultation request for the office and ZIP bound to the private Harbor app handoff token. Show prepare_consultation's submission_request and wait for separate, explicit family confirmation before using confirmed=true. Shares the account email with the office. Does not book care. If delivery is unknown, check consultation_status and do not resend.",
+    "Submit the standard consultation request for the office and ZIP bound to the private handoff token from harbor_prepare_office_contact or the signed-in Harbor app. Show prepare_consultation's submission_request and wait for separate, explicit family confirmation before using confirmed=true. Shares the account email with the office. Does not book care. If delivery is unknown, check consultation_status and do not resend.",
     z.object({ handoff_token: handoff, confirmed: z.literal(true) }).strict(),
     { ...write, idempotentHint: true, openWorldHint: true },
     false,
   );
   register(
     "consultation_status",
-    "Check the status and receipt of a consultation request with its private Harbor app handoff token. A sent request is not a booking.",
+    "Check the status and receipt of a consultation request with its private handoff token from harbor_prepare_office_contact or the signed-in Harbor app. A sent request is not a booking.",
     z.object({ handoff_token: handoff }).strict(),
     readOnly,
     false,
@@ -568,7 +568,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     },
     {
       instructions:
-        "Use find_care and keep the office the family chose. Show prepare_consultation's details inline. Only if the signed-in Harbor app provided a private handoff token, show submission_request, explain that Harbor shares the account email and does not send a preferred window, and wait for separate, explicit family confirmation before send_consultation with confirmed=true. Never show the handoff token in replies or links. Check consultation_status when delivery is unknown; do not resend. A sent request is not a booking. For a first-week case, share only the approval_url from request_grant, wait for family approval, then use the private grant_token as the Bearer credential. The family can revoke access. Start only the exact revision the family separately approved; queued outreach is not a booking.",
+        "Use find_care and keep the office the family chose. Show prepare_consultation's standard submission_request inline when available. Explain that Harbor shares the account email for replies and does not send a preferred window. The preview does not mean sending is available. For that exact verified office and ZIP, obtain a private handoff with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching handoff from the signed-in Harbor app. Offer consultation review and contact URLs only as optional alternatives. With a matching handoff, wait for separate, explicit family confirmation before send_consultation with confirmed=true. Never show the handoff token in replies or links. If a handoff is unavailable, offer the editable draft or reviewed contact options instead. Check consultation_status when delivery is unknown; do not resend. A sent request is not a booking. For a first-week case, share only the approval_url from request_grant, wait for family approval, then use the private grant_token as the Bearer credential. The family can revoke access. Start only the exact revision the family separately approved; queued outreach is not a booking.",
     },
   );
   const transport = new WebStandardStreamableHTTPServerTransport({

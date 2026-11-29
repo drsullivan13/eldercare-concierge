@@ -4,6 +4,7 @@ import type {
   CallToolResult,
   ToolAnnotations,
 } from "@modelcontextprotocol/sdk/types.js";
+import { FunctionsHttpError } from "@supabase/supabase-js";
 import { z } from "zod";
 import * as workspaceRoute from "@/app/api/workspace/route";
 import * as consultationRoute from "@/app/api/consultations/route";
@@ -29,6 +30,18 @@ const bookingId = z.uuidv4();
 const providerId = z.string().min(1).max(200);
 const workspaceId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/);
 const consultationWindow = z.iso.datetime({ offset: true });
+const officeContactTicket = z.object({
+  handoff_token: z.string().regex(/^[a-f0-9]{64}$/),
+  expires_at: consultationWindow,
+});
+const officeContactIssueStatuses = {
+  delivery_disabled: 503,
+  unsupported: 422,
+  coverage_unverified: 422,
+  already_started: 409,
+  rate_limited: 429,
+  unavailable: 503,
+};
 const codepoints = (max: number) =>
   z
     .string()
@@ -185,6 +198,43 @@ function result(
   };
 }
 
+async function prepareOfficeContact(
+  body: { provider_id: string; zip: string },
+  account: Account,
+) {
+  const unavailable = () => result({ status: "unavailable" }, true);
+  try {
+    const { data, error, response } = await account.client.functions.invoke(
+      "first-week-agent/consultation-handoff",
+      { body },
+    );
+    if (error) {
+      if (error instanceof FunctionsHttpError && response) {
+        const failure = z
+          .object({ status: z.string() })
+          .safeParse(await response.json());
+        if (failure.success) {
+          const issue = Object.entries(officeContactIssueStatuses).find(
+            ([status, code]) =>
+              status === failure.data.status && code === response.status,
+          );
+          if (issue) return result({ status: issue[0] }, true);
+        }
+      }
+      return unavailable();
+    }
+    if (response?.status !== 200) return unavailable();
+    const ticket = officeContactTicket.safeParse(data);
+    if (!ticket.success) return unavailable();
+    const expiresAt = Date.parse(ticket.data.expires_at);
+    if (!Number.isFinite(expiresAt)) return unavailable();
+    if (expiresAt <= Date.now()) return result({ status: "expired" }, true);
+    return result(ticket.data);
+  } catch {
+    return unavailable();
+  }
+}
+
 async function routeResult(
   response: Response,
   project?: (body: Record<string, unknown>) => Record<string, unknown>,
@@ -337,6 +387,18 @@ export function registerWebsiteAccountTools(
       send(consultationRoute.POST, "/api/consultations", "POST", body, {
         preview: "1",
       }),
+  );
+
+  register(
+    "harbor_prepare_office_contact",
+    "harbor:bookings:write",
+    "Prepare a private, assistant-only token for the selected reviewed North Jersey office and care ZIP. This sends nothing and requires no link, phone number, or email input. Never show the token to the family. Present the exact office and ZIP and explain that the standard consultation request shares the verified account email, sends no preferred window, and does not book care. Only after separate, explicit family approval use send_consultation with confirmed=true. If delivery is unknown, use consultation_status and do not resend.",
+    z.strictObject({
+      provider_id: z.string().regex(/^north-jersey-hp-hp[0-9]{7}$/),
+      zip: z.string().regex(/^0[78][0-9]{3}$/),
+    }),
+    { ...write, idempotentHint: false },
+    prepareOfficeContact,
   );
 
   register(

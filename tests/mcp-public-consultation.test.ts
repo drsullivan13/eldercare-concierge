@@ -148,13 +148,14 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
   });
   assert.match(
     String(message),
-    /If the signed-in Harbor app supplied a private handoff for this exact office and ZIP/,
+    /standard submission request inline.*For this exact office and ZIP, obtain a private handoff with harbor_prepare_office_contact when connected via Harbor OAuth.*or use a matching signed-in Harbor app handoff/,
   );
   assert.match(
     String(message),
     /shares the family’s account email for replies/,
   );
   assert.match(String(message), /separate, explicit family confirmation/);
+  assert.match(String(message), /The Harbor review link is optional/);
   assert.match(String(message), /Nothing has been sent or booked/);
   assert.deepEqual(response.content, [
     { type: "text", text: JSON.stringify(data) },

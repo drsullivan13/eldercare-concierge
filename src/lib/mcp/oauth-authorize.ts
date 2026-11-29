@@ -145,6 +145,10 @@ function consent(
         `<label><input type="checkbox" name="scope" value="${scope}"> ${scopeDescriptions[scope]}</label>`,
     )
     .join("\n");
+  const callbackHost = new URL(pending.redirect).hostname
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
   // A native form on a no-referrer page can send Origin: null. Use a
   // same-origin fetch and navigate separately without a callback referrer.
   const scriptNonce = secret();
@@ -167,6 +171,7 @@ button{font:inherit;border:1px solid #214638;border-radius:.3rem;padding:.5rem 1
 button[value=approve]{background:#214638;color:#fff}
 </style>
 <main><h1>Connect ${config.clients.get(pending.client)?.name} to Harbor</h1>
+<p>Harbor will return you to <strong>${callbackHost}</strong>.</p>
 <p>Choose what to share from your signed-in Harbor account. Access lasts up to 10 minutes. You can reconnect when it expires.</p>
 <form method="post" action="/api/mcp-auth/authorize">
 <input type="hidden" name="transaction" value="${id}">

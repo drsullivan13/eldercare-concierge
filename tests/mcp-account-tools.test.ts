@@ -10,6 +10,8 @@ import {
   withWebsiteAccountClient,
 } from "../src/lib/mcp/account-context";
 import { registerWebsiteAccountTools } from "../src/lib/mcp/account-tools";
+import { oauthConfig } from "../src/lib/mcp/oauth-config";
+import { projectClient } from "../src/lib/mcp/oauth-store";
 
 const origin = "https://supabase.example.invalid";
 const owner = "11111111-1111-4111-8111-111111111111";
@@ -110,6 +112,126 @@ async function connect(
   await client.connect(clientTransport);
   return { client, server };
 }
+
+test("office-contact preparation validates both sides of the Edge request", async (t) => {
+  const values = {
+    HARBOR_MCP_ORIGIN: "https://harbor.example.invalid",
+    HARBOR_MCP_OAUTH_KEY: Buffer.alloc(32, 11).toString("base64"),
+    HARBOR_MCP_BROKER_KEY: Buffer.alloc(32, 12).toString("base64url"),
+    HARBOR_MCP_CHATGPT_REDIRECT_URI: undefined,
+    NEXT_PUBLIC_ENABLE_ACCOUNTS: "true",
+    NEXT_PUBLIC_SUPABASE_URL: origin,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture",
+  };
+  for (const [key, value] of Object.entries(values)) {
+    const previous = process.env[key];
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  const config = oauthConfig();
+  assert.ok(config);
+  const token = "fixture-account-jwt";
+  const scoped = projectClient(config, token);
+  const args = { provider_id: providerId, zip: "07928" };
+  const path = "first-week-agent/consultation-handoff";
+  const name = "harbor_prepare_office_contact";
+  const ticket = {
+    handoff_token: "ba".repeat(32),
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+  };
+  let response: () => Response = () => Response.json(ticket);
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      assert.equal(request.url, `${origin}/functions/v1/${path}`);
+      assert.equal(request.method, "POST");
+      assert.equal(request.redirect, "error");
+      assert.equal(request.cache, "no-store");
+      assert.equal(request.headers.get("authorization"), `Bearer ${token}`);
+      assert.deepEqual(await request.json(), args);
+      return response();
+    },
+  );
+  const { client, server } = await connect(async (_auth, scope) => {
+    assert.equal(scope, "harbor:bookings:write");
+    return { client: scoped, ownerId: owner };
+  });
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  const prepare = (arguments_: Record<string, unknown> = args) =>
+    client.callTool({ name, arguments: arguments_ });
+  for (const invalid of [
+    { ...args, provider_id: "Senior Helpers" },
+    { ...args, zip: "10001" },
+    { provider_id: providerId },
+    { ...args, phone: "2015550100" },
+    { ...args, url: "https://untrusted.example" },
+  ]) {
+    assert.equal((await prepare(invalid)).isError, true);
+  }
+  for (const target of [
+    "first-week-agent",
+    "first-week-agent/mcp",
+    `${path}/`,
+    `${path}?extra=1`,
+  ]) {
+    assert.ok((await scoped.functions.invoke(target, { body: args })).error);
+  }
+  assert.ok((await scoped.functions.invoke(path, { method: "GET" })).error);
+  assert.ok(
+    (
+      await scoped.functions.invoke(path, {
+        body: args,
+        headers: { Authorization: "Bearer other" },
+      })
+    ).error,
+  );
+  assert.ok(
+    (await projectClient(config).functions.invoke(path, { body: args })).error,
+  );
+  assert.equal(fetch.mock.callCount(), 0);
+
+  const privateDetail = { account_jwt: token, error: "private Edge detail" };
+  const cases = [
+    [503, { status: "delivery_disabled" }, "delivery_disabled"],
+    [422, { status: "unsupported" }, "unsupported"],
+    [422, { status: "coverage_unverified" }, "coverage_unverified"],
+    [409, { status: "already_started" }, "already_started"],
+    [429, { status: "rate_limited" }, "rate_limited"],
+    [500, { status: "unsupported" }, "unavailable"],
+    [401, {}, "unavailable"],
+    [200, { ...ticket, handoff_token: token }, "unavailable"],
+    [200, { ...ticket, expires_at: "tomorrow" }, "unavailable"],
+    [200, { ...ticket, expires_at: "2025-01-01T00:00:00Z" }, "expired"],
+  ] as const;
+  for (const [code, body, status] of cases) {
+    response = () =>
+      Response.json({ ...body, ...privateDetail }, { status: code });
+    const result = await prepare();
+    assert.equal(result.isError, true);
+    assert.deepEqual(result.structuredContent, { status });
+    assert.deepEqual(result.content, [
+      { type: "text", text: JSON.stringify({ status }) },
+    ]);
+  }
+  response = () => {
+    throw new Error("Synthetic fetch failure");
+  };
+  assert.deepEqual((await prepare()).structuredContent, {
+    status: "unavailable",
+  });
+  response = () => Response.json({ ...ticket, ...privateDetail });
+  assert.deepEqual((await prepare()).structuredContent, ticket);
+  assert.equal(fetch.mock.callCount(), cases.length + 2);
+});
 
 test("scoped tools exercise website CAS, ownership, follow-up and booking approval", async (t) => {
   const { env } = process;
@@ -459,6 +581,7 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
     "harbor_list_inquiry_facts",
     "harbor_list_outreach_followups",
     "harbor_list_outreach_requests",
+    "harbor_prepare_office_contact",
     "harbor_record_inquiry_fact",
     "harbor_record_outreach_followup",
     "harbor_save_workspace",

@@ -4,6 +4,7 @@ import type { OAuthConfig } from "./oauth-config";
 import { activeGrant, grantShape, now, uuid } from "./oauth-crypto";
 
 export function projectClient(config: OAuthConfig, token?: string) {
+  const authorization = token ? `Bearer ${token}` : undefined;
   return createClient(config.supabase, config.publishableKey, {
     auth: {
       persistSession: false,
@@ -11,15 +12,25 @@ export function projectClient(config: OAuthConfig, token?: string) {
       detectSessionInUrl: false,
     },
     global: {
-      ...(token && { headers: { Authorization: `Bearer ${token}` } }),
+      ...(authorization && { headers: { Authorization: authorization } }),
       fetch(input, init) {
+        const incoming = input instanceof Request ? input : undefined;
         const url = new URL(input instanceof Request ? input.url : input);
         if (
           url.origin !== config.supabase ||
           url.username ||
           url.password ||
           (url.pathname !== "/auth/v1/user" &&
-            !url.pathname.startsWith("/rest/v1/"))
+            !url.pathname.startsWith("/rest/v1/") &&
+            !(
+              authorization &&
+              url.href ===
+                `${config.supabase}/functions/v1/first-week-agent/consultation-handoff` &&
+              (init?.method ?? incoming?.method) === "POST" &&
+              new Headers(init?.headers ?? incoming?.headers).get(
+                "Authorization",
+              ) === authorization
+            ))
         )
           throw new Error("Unexpected Supabase destination");
         return fetch(input, { ...init, redirect: "error", cache: "no-store" });
