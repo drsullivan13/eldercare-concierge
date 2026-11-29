@@ -39,6 +39,7 @@ const getWorkspace = "harbor_get_workspace";
 const saveWorkspace = "harbor_save_workspace";
 const prepareOffice = "harbor_prepare_office_contact";
 const officeUpdates = "harbor_get_office_updates";
+const consultationSummary = "harbor_consultation_summary";
 const readBookings = "harbor:bookings:read";
 const writeBookings = "harbor:bookings:write";
 
@@ -392,6 +393,13 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     },
   };
   let updates: unknown = { requests: [row], has_more: false };
+  const managedPath = "/rest/v1/consultation_bookings";
+  const formsPath = "/rest/v1/public_form_bookings";
+  const failedLedgers = new Set<string>();
+  const ledgerRows = new Map<string, Record<string, unknown>[]>([
+    [managedPath, []],
+    [formsPath, []],
+  ]);
   const issuePath = "/functions/v1/first-week-agent/consultation-handoff";
   const liveGrantPath = "/rest/v1/rpc/harbor_mcp_broker";
   const authPath = "/auth/v1/user";
@@ -463,7 +471,38 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
         assert.equal(outbound.method, "POST");
         assert.equal(outbound.cache, "no-store");
         assert.deepEqual(await outbound.json(), { p_provider_id: filter });
+        if (failedLedgers.has(updatesPath))
+          return Response.json(
+            { message: "private ledger error" },
+            { status: 500 },
+          );
         return Response.json(updates);
+      }
+      const rows = ledgerRows.get(url.pathname);
+      if (rows) {
+        assert.equal(outbound.method, "GET");
+        const query = url.searchParams;
+        const ownerField =
+          url.pathname === managedPath ? "user_id" : "owner_id";
+        assert.equal(query.get(ownerField), `eq.${grant.owner}`);
+        assert.equal(query.get("provider_id"), filter ? `eq.${filter}` : null);
+        assert.equal(query.get("limit"), "21");
+        assert.equal(query.get("order"), "created_at.desc,id.desc");
+        const columns = query.get("select")!.split(",");
+        assert.doesNotMatch(
+          columns.join(","),
+          /\*|invitee_|callback_phone|call_sid|receipt|worker_lease|event_uri/,
+        );
+        if (failedLedgers.has(url.pathname))
+          return Response.json(
+            { message: "private ledger error" },
+            { status: 500 },
+          );
+        return Response.json(
+          rows.map((row) =>
+            Object.fromEntries(columns.map((column) => [column, row[column]])),
+          ),
+        );
       }
       if (url.pathname === issuePath) {
         assert.equal(url.href, `${project}${issuePath}`);
@@ -683,6 +722,166 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     assert.deepEqual(denied.structuredContent, { status: "unavailable" });
   }
   seen.splice(0);
+  const summaryCall = rpc("tools/call", {
+    name: consultationSummary,
+    arguments: {},
+  });
+  await assertChallenge(summaryCall, undefined, 401, updatesChallenge);
+  await assertChallenge(
+    summaryCall,
+    `Bearer ${token}`,
+    403,
+    `${updatesChallenge}, error="insufficient_scope"`,
+  );
+  assert.deepEqual(seen.splice(0), [liveGrantPath]);
+  filter = null;
+  updates = emptyHistory;
+  const summary = async (sources = [updatesPath, managedPath, formsPath]) => {
+    const result = await call(
+      consultationSummary,
+      filter ? { provider_id: filter } : {},
+      bookingHeaders,
+    );
+    assert.deepEqual(
+      seen.splice(0).sort(),
+      [liveGrantPath, liveGrantPath, authPath, ...sources].sort(),
+    );
+    assert.doesNotMatch(
+      JSON.stringify(result),
+      /private ledger error|private invitee|private receipt/,
+    );
+    return result;
+  };
+  const empty = await summary();
+  assert.equal(empty.isError, undefined);
+  assert.deepEqual(empty.structuredContent, {
+    email: {
+      status: "available",
+      ...emptyHistory,
+      reply_visibility: replyVisibility,
+    },
+    managed_bookings: { status: "available", bookings: [], has_more: false },
+    public_forms: { status: "available", jobs: [], has_more: false },
+  });
+
+  filter = "north-jersey-hp-hp0265900";
+  const tentative = "2030-02-02T18:00:00Z";
+  const shared = {
+    id: row.request_id,
+    provider_id: filter,
+    created_at: "2030-01-01T00:00:00Z",
+    invitee_name: "private invitee",
+    receipt: "private receipt",
+  };
+  ledgerRows.set(managedPath, [
+    {
+      ...shared,
+      status: "unknown",
+      source: "phone",
+      agency_name: "Elderly Savior",
+      starts_at: tentative,
+      ends_at: "2030-02-02T18:30:00Z",
+      office_callback_pending: true,
+      timezone: "America/New_York",
+      window_end: "2030-02-03T00:00:00Z",
+    },
+  ]);
+  ledgerRows.set(formsPath, [
+    { ...shared, status: "pending", start_time: tentative },
+  ]);
+  const pending = await summary();
+  assert.equal(pending.isError, undefined);
+  assert.doesNotMatch(JSON.stringify(pending), /2030-02-02T18:/);
+  const managed = pending.structuredContent?.managed_bookings;
+  const forms = pending.structuredContent?.public_forms;
+  assert.ok(
+    managed &&
+      typeof managed === "object" &&
+      "bookings" in managed &&
+      Array.isArray(managed.bookings),
+  );
+  assert.equal(managed.bookings[0].status, "unknown");
+  assert.equal(managed.bookings[0].starts_at, null);
+  assert.equal(managed.bookings[0].ends_at, null);
+  assert.ok(
+    forms &&
+      typeof forms === "object" &&
+      "jobs" in forms &&
+      Array.isArray(forms.jobs),
+  );
+  assert.equal(forms.jobs[0].status, "pending");
+  assert.equal(forms.jobs[0].starts_at, null);
+
+  for (const [path, channel] of [
+    [updatesPath, "email"],
+    [managedPath, "managed_bookings"],
+    [formsPath, "public_forms"],
+  ] as const) {
+    failedLedgers.add(path);
+    const partial = await summary();
+    assert.equal(partial.isError, undefined);
+    assert.deepEqual(partial.structuredContent, {
+      ...pending.structuredContent,
+      [channel]: { status: "unavailable" },
+    });
+    failedLedgers.clear();
+  }
+  for (const path of [updatesPath, managedPath, formsPath])
+    failedLedgers.add(path);
+  const failed = await summary();
+  assert.equal(failed.isError, true);
+  assert.deepEqual(failed.structuredContent, {
+    email: { status: "unavailable" },
+    managed_bookings: { status: "unavailable" },
+    public_forms: { status: "unavailable" },
+  });
+  failedLedgers.clear();
+  const confirmedManage = {
+    ...ledgerRows.get(managedPath)![0],
+    office_callback_pending: false,
+    status: "confirmed",
+  };
+  const confirmedForm = {
+    ...ledgerRows.get(formsPath)![0],
+    status: "confirmed",
+  };
+  function page(item: Record<string, unknown>) {
+    return Array.from({ length: 21 }, (_, index) => ({
+      ...item,
+      id: `10000000-0000-4000-8000-${String(21 - index).padStart(12, "0")}`,
+    }));
+  }
+  ledgerRows.set(managedPath, page(confirmedManage));
+  ledgerRows.set(formsPath, page(confirmedForm));
+  const paginated = await summary();
+  for (const [channel, key] of [
+    ["managed_bookings", "bookings"],
+    ["public_forms", "jobs"],
+  ] as const) {
+    const section = paginated.structuredContent?.[channel];
+    assert.ok(section && typeof section === "object");
+    const content = Object.fromEntries(Object.entries(section));
+    assert.equal(content.has_more, true);
+    assert.equal(content[key].length, 20);
+    assert.equal(content[key][0].timezone, "America/New_York");
+    assert.equal(content[key][0].starts_at, tentative);
+  }
+  filter = "privately-managed-office";
+  ledgerRows.set(managedPath, [{ ...confirmedManage, provider_id: filter }]);
+  const national = await summary([managedPath]);
+  assert.equal(national.isError, undefined);
+  assert.deepEqual(
+    national.structuredContent?.email,
+    empty.structuredContent?.email,
+  );
+  assert.deepEqual(
+    national.structuredContent?.public_forms,
+    empty.structuredContent?.public_forms,
+  );
+  assert.match(
+    JSON.stringify(national.structuredContent?.managed_bookings),
+    /privately-managed-office/,
+  );
   const prepared = await call(prepareOffice, officeArgs, bookingHeaders);
   assert.deepEqual(prepared.structuredContent, issued);
   assert.deepEqual(prepared.content, [
