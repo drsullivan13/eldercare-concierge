@@ -4,6 +4,8 @@ import {
   publicFormProvider,
   publicFormRebookable,
   type PublicFormProvider,
+  type ConsultationWindow,
+  validConsultationWindow as validWindow,
 } from "@/lib/public-form-providers";
 import styles from "./home-care-outreach/home-care-outreach.module.css";
 
@@ -60,14 +62,6 @@ function validContact(name: string, phone: string) {
     /\S+\s+\S+/.test(name.trim()) &&
     phone.length <= 24 &&
     /^(?:\+?1)?[2-9]\d{9}$/.test(phone.replace(/[- ().]/g, ""))
-  );
-}
-function validWindow(from: number, to: number, now: number) {
-  return (
-    from > now &&
-    to - from >= 30 * minute &&
-    to - from <= 7 * 1440 * minute &&
-    to <= now + 31 * 1440 * minute
   );
 }
 function localTime(instant: string) {
@@ -130,18 +124,21 @@ export function PublicFormBooking({
   providerId = ELDERLY_SAVIOR_PROVIDER_ID,
   email,
   historyOnly = false,
+  preferredWindow,
   onViewPlan,
 }: {
   providerId?: string;
   email: string;
   historyOnly?: boolean;
+  preferredWindow?: ConsultationWindow;
   onViewPlan?: () => void;
 }) {
   const office = publicFormProvider(providerId);
   if (!office) return null;
   return (
     <OfficeBooking
-      key={`${providerId}:${email}:${historyOnly}`}
+      key={`${providerId}:${email}:${historyOnly}:${preferredWindow?.start ?? ""}:${preferredWindow?.end ?? ""}`}
+      preferredWindow={preferredWindow}
       office={office}
       email={email}
       historyOnly={historyOnly}
@@ -154,11 +151,13 @@ function OfficeBooking({
   office,
   email,
   historyOnly,
+  preferredWindow,
   onViewPlan,
 }: {
   office: PublicFormProvider;
   email: string;
   historyOnly: boolean;
+  preferredWindow?: ConsultationWindow;
   onViewPlan?: () => void;
 }) {
   const { providerId } = office;
@@ -167,8 +166,12 @@ function OfficeBooking({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
+  const [start, setStart] = useState(() =>
+    preferredWindow ? localTime(preferredWindow.start) : "",
+  );
+  const [end, setEnd] = useState(() =>
+    preferredWindow ? localTime(preferredWindow.end) : "",
+  );
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [consent, setConsent] = useState(false);
@@ -207,6 +210,7 @@ function OfficeBooking({
             setName(defaults.name);
             setPhone(defaults.phone);
             if (
+              !preferredWindow &&
               defaults.windowStart &&
               defaults.windowEnd &&
               validWindow(
@@ -243,11 +247,19 @@ function OfficeBooking({
       abort.abort();
       clearTimeout(timer);
     };
-  }, [email, providerId, revision, historyOnly, office]);
+  }, [email, providerId, revision, historyOnly, office, preferredWindow]);
   useEffect(() => () => pendingWrite.current?.abort(), []);
 
-  const from = localInstant(start),
-    to = localInstant(end);
+  // Local daylight-saving overlaps can represent two instants. Preserve the
+  // supplied instant while its wall time remains selected in the form.
+  const from =
+    preferredWindow && start === localTime(preferredWindow.start)
+      ? Date.parse(preferredWindow.start)
+      : localInstant(start);
+  const to =
+    preferredWindow && end === localTime(preferredWindow.end)
+      ? Date.parse(preferredWindow.end)
+      : localInstant(end);
   const [now, setNow] = useState(readTime);
   const windowIsValid = validWindow(from, to, now);
   const canBook = loaded && publicFormRebookable(job, office, now);

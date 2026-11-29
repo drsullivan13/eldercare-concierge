@@ -1,4 +1,5 @@
 "use client";
+import type { ConsultationWindow } from "@/lib/public-form-providers";
 import { PublicFormBooking } from "./dashboard/public-form-booking";
 import {
   publicFormProvider,
@@ -98,10 +99,12 @@ export function Dashboard({
   demo,
   accountOutreachAvailable = false,
   consultationOffice,
+  consultationWindow,
 }: {
   demo: boolean;
   accountOutreachAvailable?: boolean;
   consultationOffice?: Provider;
+  consultationWindow?: ConsultationWindow;
 }) {
   const state = useWorkspace(demo);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
@@ -127,6 +130,7 @@ export function Dashboard({
       demo={demo}
       accountOutreachAvailable={accountOutreachAvailable}
       consultationOffice={consultationOffice}
+      consultationWindow={consultationWindow}
       state={state}
       resetViews={() => setWorkspaceVersion((version) => version + 1)}
     />
@@ -136,12 +140,14 @@ function WorkspaceDashboard({
   demo,
   accountOutreachAvailable,
   consultationOffice,
+  consultationWindow,
   state,
   resetViews,
 }: {
   demo: boolean;
   accountOutreachAvailable: boolean;
   consultationOffice?: Provider;
+  consultationWindow?: ConsultationWindow;
   state: ReturnType<typeof useWorkspace>;
   resetViews: () => void;
 }) {
@@ -1165,6 +1171,11 @@ function WorkspaceDashboard({
                     <AgencyConsultation
                       key={selectedProvider.id}
                       providerId={selectedProvider.id}
+                      preferredWindow={
+                        selectedProvider.id === consultationOffice?.id
+                          ? consultationWindow
+                          : undefined
+                      }
                       email={email ?? ""}
                       onViewPlan={() => {
                         closeProvider();

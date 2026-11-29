@@ -1,11 +1,20 @@
 import { providerDisplayName } from "../components/provider-display-name";
-import { publicFormProvider } from "./public-form-providers";
+import {
+  preferredConsultationWindow,
+  publicFormProvider,
+} from "./public-form-providers";
 import { getRegistrationFacts } from "./registration-facts";
 import { reviewedConsultationContact } from "./reviewed-office-contact";
 import { matchesHomeCareServiceArea } from "./providers";
 import { getProvidersByIds } from "./search";
 
-export function consultationReview(office: unknown, zip: unknown) {
+export function consultationReview(
+  office: unknown,
+  zip: unknown,
+  start?: unknown,
+  end?: unknown,
+  now = Date.now(),
+) {
   if (
     typeof office !== "string" ||
     !/^north-jersey-hp-hp[0-9]{7}$/.test(office)
@@ -22,13 +31,26 @@ export function consultationReview(office: unknown, zip: unknown) {
       getRegistrationFacts(provider)?.status !== "Active"
     )
       return null;
-    return { provider, path: `/dashboard?${new URLSearchParams({ office })}` };
+  } else if (
+    typeof zip !== "string" ||
+    !/^0[78][0-9]{3}$/.test(zip) ||
+    !matchesHomeCareServiceArea(provider, zip, "home-care")
+  ) {
+    return null;
   }
-  if (typeof zip !== "string" || !/^0[78][0-9]{3}$/.test(zip)) return null;
-  if (!matchesHomeCareServiceArea(provider, zip, "home-care")) return null;
+  const window = publicFormProvider(office)
+    ? preferredConsultationWindow(start, end, now)
+    : undefined;
+  const query = new URLSearchParams({ office });
+  if (typeof zip === "string") query.set("zip", zip);
+  if (window) {
+    query.set("start", window.start);
+    query.set("end", window.end);
+  }
   return {
     provider,
-    path: `/dashboard?${new URLSearchParams({ office, zip })}`,
+    window,
+    path: `/dashboard?${query}`,
   };
 }
 
@@ -38,6 +60,8 @@ export function consultationOfficeForReturn(destination: string) {
   const review = consultationReview(
     query.get("office"),
     query.get("zip") ?? undefined,
+    query.get("start"),
+    query.get("end"),
   );
   if (review?.path !== destination) return undefined;
   return (

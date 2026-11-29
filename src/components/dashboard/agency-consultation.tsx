@@ -1,3 +1,4 @@
+import type { ConsultationWindow } from "@/lib/public-form-providers";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { bookingMessage, type Consultation } from "@/lib/consultation-request";
 import styles from "./home-care-outreach/home-care-outreach.module.css";
@@ -135,12 +136,14 @@ export function AgencyConsultation({
   email,
   outreachRequestId,
   onBooking,
+  preferredWindow,
   onViewPlan,
 }: {
   providerId: string;
   email: string;
   outreachRequestId?: string;
   onBooking?: () => void;
+  preferredWindow?: ConsultationWindow;
   onViewPlan?: () => void;
 }) {
   const label = useId();
@@ -300,6 +303,7 @@ export function AgencyConsultation({
           </>
         ) : (
           <PublicFormBooking
+            preferredWindow={preferredWindow}
             key={providerId + email}
             providerId={providerId}
             email={email}
@@ -325,6 +329,7 @@ export function AgencyConsultation({
         {row && !outreachRequestId && <BookingReceipt booking={row} />}
         {publicOffice && email && !occupied && (
           <PublicFormBooking
+            preferredWindow={preferredWindow}
             key={providerId + email}
             providerId={providerId}
             email={email}

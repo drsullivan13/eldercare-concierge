@@ -13,12 +13,14 @@ export default async function Page({
     demo?: string;
     office?: string | string[];
     zip?: string | string[];
+    start?: string | string[];
+    end?: string | string[];
   }>;
 }) {
   const params = await searchParams;
   const officeRequested = params.office !== undefined;
   const review = officeRequested
-    ? consultationReview(params.office, params.zip)
+    ? consultationReview(params.office, params.zip, params.start, params.end)
     : null;
   if (officeRequested && (!review || !ACCOUNTS_ENABLED)) {
     return (
@@ -48,6 +50,7 @@ export default async function Page({
     <Dashboard
       demo={false}
       consultationOffice={review?.provider}
+      consultationWindow={review?.window}
       accountOutreachAvailable={isBookingAdminConfigured()}
     />
   );

@@ -46,3 +46,38 @@ export function publicFormRebookable(
       Date.parse(job.startTime) + office.durationMinutes * 60_000 <= now)
   );
 }
+
+export type ConsultationWindow = { start: string; end: string };
+
+export function validConsultationWindow(from: number, to: number, now: number) {
+  const minute = 60_000;
+  return (
+    from > now &&
+    to - from >= 30 * minute &&
+    to - from <= 7 * 1440 * minute &&
+    to <= now + 31 * 1440 * minute
+  );
+}
+
+export function preferredConsultationWindow(
+  start: unknown,
+  end: unknown,
+  now = Date.now(),
+): ConsultationWindow | undefined {
+  function canonicalMinute(value: unknown): value is string {
+    if (
+      typeof value !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/.test(value)
+    )
+      return false;
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) && new Date(ms).toISOString() === value;
+  }
+  if (
+    !canonicalMinute(start) ||
+    !canonicalMinute(end) ||
+    !validConsultationWindow(Date.parse(start), Date.parse(end), now)
+  )
+    return undefined;
+  return { start, end };
+}

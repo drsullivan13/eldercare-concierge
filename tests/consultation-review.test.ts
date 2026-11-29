@@ -77,3 +77,60 @@ test("consultation account screens use only an exact verified office return", ()
     assert.equal(consultationOfficeForReturn(path), undefined);
   }
 });
+
+test("a pilot review carries an editable window through the exact account return", () => {
+  const office = "north-jersey-hp-hp0054400";
+  const minute = 60_000;
+  const now = Math.floor(Date.now() / minute) * minute;
+  const start = new Date(now + 24 * 60 * minute).toISOString();
+  const end = new Date(Date.parse(start) + 30 * minute).toISOString();
+  const review = consultationReview(office, undefined, start, end, now);
+  assert.ok(review);
+  assert.deepEqual(review.window, { start, end });
+  assert.equal(
+    review.path,
+    "/dashboard?" + new URLSearchParams({ office, start, end }),
+  );
+  assert.equal(safeRelativeRedirect(review.path), review.path);
+  assert.equal(
+    consultationOfficeForReturn(review.path),
+    "WellCare Nurses and Staffing Inc.",
+  );
+  for (const suffix of ["&start=another", "&name=Pat", "#other"])
+    assert.equal(consultationOfficeForReturn(review.path + suffix), undefined);
+
+  const onlyOffice = "/dashboard?office=" + office;
+  for (const [a, b] of [
+    [start, undefined],
+    [[start, start], end],
+    [start, start],
+    [end, start],
+    [start, new Date(Date.parse(start) + 29 * minute).toISOString()],
+    [start, new Date(Date.parse(start) + 8 * 24 * 60 * minute).toISOString()],
+    [
+      new Date(now + 31 * 24 * 60 * minute).toISOString(),
+      new Date(now + 32 * 24 * 60 * minute).toISOString(),
+    ],
+    [start.replace("00.000Z", "10.000Z"), end],
+  ]) {
+    const result = consultationReview(office, undefined, a, b, now);
+    assert.equal(result?.path, onlyOffice);
+    assert.equal(result?.window, undefined);
+  }
+  assert.equal(
+    consultationReview(office, undefined, start, end, Date.parse(start))?.path,
+    onlyOffice,
+  );
+  const branch = consultationReview(
+    "north-jersey-hp-hp0045700",
+    "07928",
+    start,
+    end,
+    now,
+  );
+  assert.equal(
+    branch?.path,
+    "/dashboard?office=north-jersey-hp-hp0045700&zip=07928",
+  );
+  assert.equal(branch?.window, undefined);
+});
