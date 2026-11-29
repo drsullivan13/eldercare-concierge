@@ -97,9 +97,11 @@ const NAV = [
 export function Dashboard({
   demo,
   accountOutreachAvailable = false,
+  consultationOffice,
 }: {
   demo: boolean;
   accountOutreachAvailable?: boolean;
+  consultationOffice?: Provider;
 }) {
   const state = useWorkspace(demo);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
@@ -121,9 +123,10 @@ export function Dashboard({
     );
   return (
     <WorkspaceDashboard
-      key={`${demo ? "demo" : state.owner}:${workspaceVersion}`}
+      key={`${demo ? "demo" : state.owner}:${workspaceVersion}:${consultationOffice?.id ?? ""}`}
       demo={demo}
       accountOutreachAvailable={accountOutreachAvailable}
+      consultationOffice={consultationOffice}
       state={state}
       resetViews={() => setWorkspaceVersion((version) => version + 1)}
     />
@@ -132,11 +135,13 @@ export function Dashboard({
 function WorkspaceDashboard({
   demo,
   accountOutreachAvailable,
+  consultationOffice,
   state,
   resetViews,
 }: {
   demo: boolean;
   accountOutreachAvailable: boolean;
+  consultationOffice?: Provider;
   state: ReturnType<typeof useWorkspace>;
   resetViews: () => void;
 }) {
@@ -291,8 +296,12 @@ function WorkspaceDashboard({
   };
   const followUpUnavailable = (record: OutreachRecord) =>
     isAccountAgencyRehearsal(record) && !accountOutreachAvailable;
-  const [selected, setSelected] = useState<Provider | null>(null);
-  const [initialHomeCareOpen, setInitialHomeCareOpen] = useState(false);
+  const [selected, setSelected] = useState<Provider | null>(
+    consultationOffice ?? null,
+  );
+  const [initialHomeCareOpen, setInitialHomeCareOpen] = useState(
+    Boolean(consultationOffice),
+  );
   const [initialPane, setInitialPane] = useState<ProfilePane>("overview");
   const providerReturnFocus = useRef<HTMLElement | null>(null);
   const comparison = useComparison(cancelPendingComparisons);

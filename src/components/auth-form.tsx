@@ -168,7 +168,11 @@ export function AuthForm({ mode, initialError, next, userId }: AuthFormProps) {
                     : "If this address needs confirmation, an email will arrive shortly. Open the link in this browser. If you already have an account, sign in instead."}
               </p>
               <Link
-                href={reset ? "/dashboard" : "/login"}
+                href={
+                  reset
+                    ? "/dashboard"
+                    : `/login?next=${encodeURIComponent(destination)}`
+                }
                 className="button button-primary"
               >
                 {reset ? "Back to workspace" : "Back to sign in"}

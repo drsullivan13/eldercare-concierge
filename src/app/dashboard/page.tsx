@@ -1,24 +1,51 @@
+import Link from "next/link";
 import { Dashboard } from "@/components/dashboard";
 import { redirect } from "next/navigation";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
+import { consultationReview } from "@/lib/consultation-review";
 import { isBookingAdminConfigured } from "@/lib/supabase/booking-admin";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ demo?: string }>;
+  searchParams: Promise<{
+    demo?: string;
+    office?: string | string[];
+    zip?: string | string[];
+  }>;
 }) {
   const params = await searchParams;
-  if (params.demo === "1") return <Dashboard demo />;
+  const officeRequested = params.office !== undefined;
+  const review = officeRequested
+    ? consultationReview(params.office, params.zip)
+    : null;
+  if (officeRequested && (!review || !ACCOUNTS_ENABLED)) {
+    return (
+      <main className="auth-main">
+        <h1>Consultation review unavailable</h1>
+        <p>
+          {review
+            ? "Account consultations are unavailable here."
+            : "Harbor couldn’t verify this office for the requested ZIP."}
+        </p>
+        <Link href="/dashboard">Find care in Harbor</Link>
+      </main>
+    );
+  }
+  if (!review && params.demo === "1") return <Dashboard demo />;
   if (!ACCOUNTS_ENABLED) redirect("/dashboard?demo=1");
 
   const client = await createClient();
   const { data } = await client.auth.getUser();
-  if (!data.user) redirect("/login");
+  if (!data.user)
+    redirect(
+      review ? `/login?next=${encodeURIComponent(review.path)}` : "/login",
+    );
   return (
     <Dashboard
       demo={false}
+      consultationOffice={review?.provider}
       accountOutreachAvailable={isBookingAdminConfigured()}
     />
   );

@@ -22,6 +22,7 @@ type AccountState = {
 };
 type DashboardHarness = {
   accountOutreachAvailable: boolean;
+  consultationOffice?: Provider;
   state: AccountState;
   checks: number;
   imports: number;
@@ -97,7 +98,7 @@ function dashboardBundle(realHook = false) {
           import { Dashboard } from "./src/components/dashboard";
           import "./src/app/globals.css";
           createRoot(document.getElementById("root")).render(
-            <Dashboard demo={false} accountOutreachAvailable={window.__dashboardAccount.accountOutreachAvailable} />
+            <Dashboard demo={false} consultationOffice={window.__dashboardAccount.consultationOffice} accountOutreachAvailable={window.__dashboardAccount.accountOutreachAvailable} />
           );
         `,
       },
@@ -241,6 +242,7 @@ async function mount(
   realHook = false,
   providers: readonly Provider[] = [],
   accountOutreachAvailable = true,
+  consultationOffice?: Provider,
 ) {
   const errors: Error[] = [];
   page.on("pageerror", (error) => errors.push(error));
@@ -318,10 +320,11 @@ async function mount(
     });
   await page.goto("https://harbor.test/");
   await page.evaluate(
-    ({ initial, latest, accountOutreachAvailable }) => {
+    ({ initial, latest, accountOutreachAvailable, consultationOffice }) => {
       Object.assign(window, {
         __dashboardAccount: {
           accountOutreachAvailable,
+          consultationOffice,
           initial,
           latest,
           checks: 0,
@@ -332,7 +335,7 @@ async function mount(
         },
       });
     },
-    { initial, latest: original, accountOutreachAvailable },
+    { initial, latest: original, accountOutreachAvailable, consultationOffice },
   );
   if (realHook)
     await page.evaluate((demo) => {
@@ -375,6 +378,35 @@ test("account dashboard preserves the plan and requires deliberate import and co
     headless: true,
   });
   try {
+    await t.test(
+      "a consultation handoff opens its office for review without initiating outreach",
+      async () => {
+        const page = await browser.newPage();
+        try {
+          const writes: string[] = [];
+          page.on("request", (request) => {
+            if (request.url().includes("/api/") && request.method() !== "GET")
+              writes.push(
+                request.method() + " " + new URL(request.url()).pathname,
+              );
+          });
+          await mount(page, {}, false, [], true, homeCareProvider);
+          const dialog = page.getByRole("dialog", {
+            name: homeCareProvider.name,
+            exact: true,
+          });
+          await expect(dialog).toBeVisible();
+          await expect(
+            dialog.getByRole("button", {
+              name: "Agency interview & introduction",
+            }),
+          ).toHaveAttribute("aria-expanded", "true");
+          assert.deepEqual(writes, []);
+        } finally {
+          await page.close();
+        }
+      },
+    );
     await t.test(
       "account agency rehearsal retries one request and reopens it from owner history",
       async () => {
