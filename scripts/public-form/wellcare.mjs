@@ -579,6 +579,9 @@ async function observeReceipt(page, start, network) {
       Math.max(0, Math.min(250, deadline - Date.now())),
     );
   }
+  // A pending page can finish polling before Playwright reads the matching create response.
+  if (!network.evidence) await network.reference();
+  if (!trustedUrl(page.url())) return result("unknown");
   if (provisional && network.evidence?.status !== "pending") return provisional;
   return network.evidence || provisional || result("unknown");
 }
