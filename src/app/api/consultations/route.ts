@@ -7,6 +7,7 @@ import {
 } from "@/lib/consultation-config";
 import { parseInstruction } from "@/lib/consultation-request";
 import { isSameOriginRequest } from "@/lib/request-origin";
+import { reviewedConsultationContact } from "@/lib/reviewed-office-contact";
 import { getProviderEntry } from "@/lib/markets";
 import { CalendlyBookingError } from "@/lib/calendly-booking";
 
@@ -59,6 +60,12 @@ async function serve(request: Request, write: boolean) {
         phoneRequired: config?.phoneRequired || (!config && byPhone),
         source: config?.source ?? (byPhone ? "phone" : null),
         publicUrl: providerId ? publicBookingUrl(providerId) : null,
+        ...(!config &&
+          !byPhone &&
+          providerId &&
+          !data?.length && {
+            directContact: reviewedConsultationContact(providerId),
+          }),
         bookings: data,
       });
     }

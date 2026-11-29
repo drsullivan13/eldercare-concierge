@@ -3,6 +3,7 @@ import type { Provider } from "./providers";
 
 type Contact = {
   phone: string;
+  callbackForm?: string;
   sourceURL: string;
   checkedAt: string;
   supports: string;
@@ -14,6 +15,18 @@ type Contact = {
 
 const offices: Readonly<Record<string, { name: string; contact?: Contact }>> =
   registry.offices;
+
+export function reviewedConsultationContact(providerId: string) {
+  const office = Object.hasOwn(offices, providerId)
+    ? offices[providerId]
+    : undefined;
+  if (!office?.contact) return null;
+  return {
+    name: office.name,
+    phone: office.contact.phone,
+    callbackForm: office.contact.callbackForm,
+  };
+}
 
 export function withReviewedOfficeContact(provider: Provider): Provider {
   const office = offices[provider.id];

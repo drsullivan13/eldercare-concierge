@@ -6,6 +6,7 @@ import test from "node:test";
 import { chromium, expect, type Page } from "@playwright/test";
 import { chromiumLaunchOptions } from "../scripts/lib/chromium.mjs";
 import type { Provider } from "../src/lib/providers";
+import { reviewedConsultationContact } from "../src/lib/reviewed-office-contact";
 import { createEmptyWorkspace, type Workspace } from "../src/lib/workspace";
 import { homeCareProvider } from "./helpers/home-care-outreach";
 
@@ -264,7 +265,15 @@ async function mount(
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/consultations")
-      return route.fulfill({ json: { configured: false, bookings: [] } });
+      return route.fulfill({
+        json: {
+          configured: false,
+          bookings: [],
+          directContact: reviewedConsultationContact(
+            new URL(route.request().url()).searchParams.get("providerId") ?? "",
+          ),
+        },
+      });
     return route.fulfill({
       json:
         path === "/api/providers"
@@ -390,9 +399,14 @@ test("account dashboard preserves the plan and requires deliberate import and co
                 request.method() + " " + new URL(request.url()).pathname,
               );
           });
-          await mount(page, {}, false, [], true, homeCareProvider);
+          const office = {
+            ...homeCareProvider,
+            id: "north-jersey-hp-hp0104400",
+            name: "Senior Helpers Madison",
+          };
+          await mount(page, {}, false, [], true, office);
           const dialog = page.getByRole("dialog", {
-            name: homeCareProvider.name,
+            name: office.name,
             exact: true,
           });
           await expect(dialog).toBeVisible();
@@ -401,6 +415,20 @@ test("account dashboard preserves the plan and requires deliberate import and co
               name: "Agency interview & introduction",
             }),
           ).toHaveAttribute("aria-expanded", "true");
+          const contact = dialog.getByRole("region", {
+            name: "Arrange a consultation",
+          });
+          await expect(
+            contact.getByRole("link", { name: "Call (973) 360-1500" }),
+          ).toHaveAttribute("href", "tel:9733601500");
+          await expect(
+            contact.getByRole("link", {
+              name: "Request a callback from the office",
+            }),
+          ).toHaveAttribute(
+            "href",
+            "https://www.seniorhelpers.com/nj/madison/contact/",
+          );
           assert.deepEqual(writes, []);
         } finally {
           await page.close();

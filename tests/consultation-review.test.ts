@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { consultationReview } from "../src/lib/consultation-review";
+import { reviewedConsultationContact } from "../src/lib/reviewed-office-contact";
 import { safeRelativeRedirect } from "../src/lib/workspace";
 
 test("agent consultation links preserve the covered branch through sign-in", () => {
@@ -12,4 +13,42 @@ test("agent consultation links preserve the covered branch through sign-in", () 
   assert.equal(consultationReview(id, "07001"), null);
   assert.equal(consultationReview([id, id], "07928"), null);
   assert.equal(consultationReview("north-jersey-hp-hp9999999", "07928"), null);
+});
+
+test("unconnected Chatham offices have branch-specific intake options", () => {
+  const madison = reviewedConsultationContact("north-jersey-hp-hp0104400");
+  assert.equal(
+    madison?.callbackForm,
+    "https://www.seniorhelpers.com/nj/madison/contact/",
+  );
+  assert.equal(madison?.phone, "(973) 360-1500");
+  assert.equal(
+    reviewedConsultationContact("north-jersey-hp-hp0397500")?.phone,
+    "(973) 970-9250",
+  );
+  assert.equal(
+    reviewedConsultationContact("north-jersey-hp-hp0045700")?.phone,
+    "(973) 701-9832",
+  );
+  assert.equal(reviewedConsultationContact("north-jersey-hp-hp9999999"), null);
+});
+
+test("registered pilot offices preserve their booking entry through sign-in without claiming ZIP coverage", () => {
+  for (const id of ["north-jersey-hp-hp0265900", "north-jersey-hp-hp0054400"]) {
+    const result = consultationReview(id, undefined);
+    assert.equal(result?.provider.id, id);
+    assert.equal(result?.path, `/dashboard?office=${id}`);
+    assert.equal(safeRelativeRedirect(result?.path), result?.path);
+    for (const zip of ["", null, ["07928"], "10001", "07001"]) {
+      assert.equal(consultationReview(id, zip), null);
+    }
+  }
+  assert.equal(
+    consultationReview("north-jersey-hp-hp0045700", undefined),
+    null,
+  );
+  assert.equal(
+    consultationReview("north-jersey-hp-hp9999999", undefined),
+    null,
+  );
 });

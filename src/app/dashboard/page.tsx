@@ -27,7 +27,9 @@ export default async function Page({
         <p>
           {review
             ? "Account consultations are unavailable here."
-            : "Harbor couldn’t verify this office for the requested ZIP."}
+            : params.zip === undefined
+              ? "Harbor couldn’t verify this office for a consultation."
+              : "Harbor couldn’t verify this office for the requested ZIP."}
         </p>
         <Link href="/dashboard">Find care in Harbor</Link>
       </main>

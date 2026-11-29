@@ -9,6 +9,7 @@ type Status = {
   configured: boolean;
   source: "phone" | "calendly" | "highlevel" | null;
   publicUrl?: string | null;
+  directContact?: { name: string; phone: string; callbackForm?: string } | null;
   phoneRequired: boolean;
   bookings: Consultation[];
 };
@@ -355,8 +356,35 @@ export function AgencyConsultation({
         </a>
       </section>
     );
-  if (!state?.configured && !row)
-    return message ? <p role="status">{message}</p> : null;
+  if (!state?.configured && !row) {
+    if (message) return <p role="status">{message}</p>;
+    const contact = state?.directContact;
+    if (!contact) return null;
+    return (
+      <section className={styles.workflow} aria-labelledby={label}>
+        <h3 id={label}>Arrange a consultation</h3>
+        <p>{contact.name} schedules consultations directly.</p>
+        {contact.callbackForm && (
+          <a
+            className="button button-primary"
+            href={contact.callbackForm}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Request a callback from the office
+          </a>
+        )}
+        <a
+          className={
+            contact.callbackForm ? "text-link" : "button button-primary"
+          }
+          href={`tel:${contact.phone.replace(/[^+\d]/g, "")}`}
+        >
+          Call {contact.phone}
+        </a>
+      </section>
+    );
+  }
   return (
     <section className={styles.workflow} aria-labelledby={label}>
       <h3 id={label}>Book an agency consultation</h3>
