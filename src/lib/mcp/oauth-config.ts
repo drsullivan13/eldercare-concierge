@@ -4,7 +4,7 @@ export const scopeDescriptions = {
   "harbor:workspace:read": "Read your saved providers, notes, and family plan.",
   "harbor:workspace:write": "Save changes to your workspace and family plan.",
   "harbor:bookings:read":
-    "Read your consultation options and booking receipts.",
+    "Read your consultation options, booking receipts, and private updates from offices.",
   "harbor:bookings:write":
     "Prepare and submit separately confirmed consultation actions.",
   "harbor:outreach:read": "Read your outreach requests and rehearsal history.",

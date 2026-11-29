@@ -38,6 +38,8 @@ const writeWorkspace = "harbor:workspace:write";
 const getWorkspace = "harbor_get_workspace";
 const saveWorkspace = "harbor_save_workspace";
 const prepareOffice = "harbor_prepare_office_contact";
+const officeUpdates = "harbor_get_office_updates";
+const readBookings = "harbor:bookings:read";
 const writeBookings = "harbor:bookings:write";
 
 function setEnv(values: Record<string, string | undefined>) {
@@ -364,7 +366,7 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   const bookingGrant: Grant = {
     ...grant,
     id: "44444444-4444-4444-8444-444444444444",
-    scopes: [writeBookings],
+    scopes: [readBookings, writeBookings],
   };
   const bookingToken = sealTicket(config, bookingGrant);
   const bookingStored = {
@@ -376,6 +378,20 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     ...handoffArgs,
     expires_at: new Date(Date.now() + 60_000).toISOString(),
   };
+  const updatesPath = "/rest/v1/rpc/consultation_updates";
+  let filter: string | null = null;
+  const row = {
+    request_id: "77c7725c-9979-46e5-8be6-331807b3e64d",
+    ...officeArgs,
+    status: "sent",
+    office_response: {
+      source: "office_reply_link",
+      untrusted: true,
+      text: "Tuesday works. Reference " + "ab".repeat(32),
+      received_at: "2030-01-01T00:00:00+00:00",
+    },
+  };
+  let updates: unknown = { requests: [row], has_more: false };
   const issuePath = "/functions/v1/first-week-agent/consultation-handoff";
   const liveGrantPath = "/rest/v1/rpc/harbor_mcp_broker";
   const authPath = "/auth/v1/user";
@@ -443,6 +459,12 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
           id: grant.owner,
           email_confirmed_at: "2030-01-01T00:00:00Z",
         });
+      if (url.pathname === updatesPath) {
+        assert.equal(outbound.method, "POST");
+        assert.equal(outbound.cache, "no-store");
+        assert.deepEqual(await outbound.json(), { p_provider_id: filter });
+        return Response.json(updates);
+      }
       if (url.pathname === issuePath) {
         assert.equal(url.href, `${project}${issuePath}`);
         assert.equal(outbound.method, "POST");
@@ -597,6 +619,63 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     authorization: `Bearer ${bookingToken}`,
     cookie: "fixture=must-not-forward",
   };
+  const updatesCall = rpc("tools/call", { name: officeUpdates, arguments: {} });
+  const updatesChallenge = `${baseChallenge}, scope="${readBookings}"`;
+  await assertChallenge(updatesCall, undefined, 401, updatesChallenge);
+  await assertChallenge(
+    updatesCall,
+    `Bearer ${token}`,
+    403,
+    `${updatesChallenge}, error="insufficient_scope"`,
+  );
+  assert.deepEqual(seen.splice(0), [liveGrantPath]);
+  const latest = await call(officeUpdates, {}, bookingHeaders);
+  const expectedUpdates = {
+    requests: [
+      {
+        ...row,
+        office_name: "Senior Helpers Madison",
+        office_response: {
+          ...row.office_response,
+          text: "Tuesday works. Reference [redacted]",
+        },
+      },
+    ],
+    has_more: false,
+  };
+  assert.deepEqual(latest.structuredContent, expectedUpdates);
+  assert.deepEqual(latest.content, [
+    { type: "text", text: JSON.stringify(latest.structuredContent) },
+  ]);
+  assert.deepEqual(seen.splice(0), [
+    liveGrantPath,
+    liveGrantPath,
+    authPath,
+    updatesPath,
+  ]);
+  filter = officeArgs.provider_id;
+  const filteredArgs = { provider_id: filter };
+  updates = { requests: [], has_more: false };
+  assert.deepEqual(
+    (await call(officeUpdates, filteredArgs, bookingHeaders)).structuredContent,
+    updates,
+  );
+  for (const malformed of [
+    { requests: [{}], has_more: false },
+    { requests: [{ ...row, status: "booked" }], has_more: false },
+    {
+      requests: [{ ...row, provider_id: "north-jersey-hp-hp0397500" }],
+      has_more: false,
+    },
+    { requests: [{ ...row, handoff_token: accessToken }], has_more: false },
+    { requests: Array(21).fill(row), has_more: true },
+  ]) {
+    updates = malformed;
+    const denied = await call(officeUpdates, filteredArgs, bookingHeaders);
+    assert.equal(denied.isError, true);
+    assert.deepEqual(denied.structuredContent, { status: "unavailable" });
+  }
+  seen.splice(0);
   const prepared = await call(prepareOffice, officeArgs, bookingHeaders);
   assert.deepEqual(prepared.structuredContent, issued);
   assert.deepEqual(prepared.content, [

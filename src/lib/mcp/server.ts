@@ -1,3 +1,4 @@
+import { redactCredentials } from "./redact-credentials";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
@@ -139,23 +140,18 @@ function unavailable(name: string) {
 // Rebuild both representations from the same data. Never forward raw content
 // blocks, metadata or error messages from the upstream server.
 function safePayload(data: Record<string, unknown>): Record<string, unknown> {
-  const secret =
-    /[a-f0-9]{64}|eyJ[\w-]+\.[\w-]+\.[\w-]+|sb_(?:secret|publishable)_[\w-]+/gi;
   const privateKey =
     /authorization|cookie|password|secret|token|apikey|credential|^(?:error|_?meta)/i;
   function clean(value: unknown, depth: number): unknown {
     if (depth > 32) throw new Error("Result nesting too deep");
-    if (typeof value === "string") return value.replace(secret, "[redacted]");
+    if (typeof value === "string") return redactCredentials(value);
     if (Array.isArray(value))
       return value.map((item) => clean(item, depth + 1));
     if (!value || typeof value !== "object") return value;
     return Object.fromEntries(
       Object.entries(value)
         .filter(([key]) => !privateKey.test(key.replaceAll(/[_-]/g, "")))
-        .map(([key, item]) => [
-          key.replace(secret, "[redacted]"),
-          clean(item, depth + 1),
-        ]),
+        .map(([key, item]) => [redactCredentials(key), clean(item, depth + 1)]),
     );
   }
   return clean(data, 0) as Record<string, unknown>;
@@ -568,7 +564,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     },
     {
       instructions:
-        "Use find_care and keep the office the family chose. Show prepare_consultation's standard submission_request inline when available. Explain that Harbor shares the account email for replies and does not send a preferred window. The preview does not mean sending is available. For that exact verified office and ZIP, obtain a private handoff with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching handoff from the signed-in Harbor app. Offer consultation review and contact URLs only as optional alternatives. With a matching handoff, wait for separate, explicit family confirmation before send_consultation with confirmed=true. Never show the handoff token in replies or links. If a handoff is unavailable, offer the editable draft or reviewed contact options instead. Check consultation_status when delivery is unknown; do not resend. A sent request is not a booking. For a first-week case, share only the approval_url from request_grant, wait for family approval, then use the private grant_token as the Bearer credential. The family can revoke access. Start only the exact revision the family separately approved; queued outreach is not a booking.",
+        "Use find_care and keep the office the family chose. Show prepare_consultation's standard submission_request inline when available. Explain that Harbor shares the account email for replies and does not send a preferred window. The preview does not mean sending is available. For that exact verified office and ZIP, obtain a private handoff with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching handoff from the signed-in Harbor app. Offer consultation review and contact URLs only as optional alternatives. With a matching handoff, wait for separate, explicit family confirmation before send_consultation with confirmed=true. Never show the handoff token in replies or links. If a handoff is unavailable, offer the editable draft or reviewed contact options instead. In a fresh chat, use harbor_get_office_updates to look for a response. With a matching private handoff, check consultation_status when delivery is unknown; do not resend. A sent request is not a booking. For a first-week case, share only the approval_url from request_grant, wait for family approval, then use the private grant_token as the Bearer credential. The family can revoke access. Start only the exact revision the family separately approved; queued outreach is not a booking.",
     },
   );
   const transport = new WebStandardStreamableHTTPServerTransport({

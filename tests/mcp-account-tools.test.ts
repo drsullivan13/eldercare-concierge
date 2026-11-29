@@ -575,6 +575,7 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
     "harbor_create_outreach_request",
     "harbor_get_consultation_calendar",
     "harbor_get_consultations",
+    "harbor_get_office_updates",
     "harbor_get_outreach_bookings",
     "harbor_get_public_form_booking",
     "harbor_get_workspace",
