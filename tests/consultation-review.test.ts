@@ -63,7 +63,10 @@ test("consultation account screens use only an exact verified office return", ()
     consultationOfficeForReturn(pilot),
     "WellCare Nurses and Staffing Inc.",
   );
-  assert.ok(consultationOfficeForReturn(chatham + "&zip=07928"));
+  assert.equal(
+    consultationOfficeForReturn(chatham + "&zip=07928"),
+    "Right at Home Morris County, Chatham",
+  );
   for (const path of [
     "/dashboard",
     chatham,

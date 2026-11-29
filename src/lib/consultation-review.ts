@@ -1,6 +1,7 @@
 import { providerDisplayName } from "../components/provider-display-name";
 import { publicFormProvider } from "./public-form-providers";
 import { getRegistrationFacts } from "./registration-facts";
+import { reviewedConsultationContact } from "./reviewed-office-contact";
 import { matchesHomeCareServiceArea } from "./providers";
 import { getProvidersByIds } from "./search";
 
@@ -41,6 +42,7 @@ export function consultationOfficeForReturn(destination: string) {
   if (review?.path !== destination) return undefined;
   return (
     publicFormProvider(review.provider.id)?.agencyName ??
+    reviewedConsultationContact(review.provider.id)?.name ??
     providerDisplayName(review.provider.name)
   );
 }
