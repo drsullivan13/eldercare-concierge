@@ -1,6 +1,6 @@
 {
   "checkedAt": "2026-11-29",
-  "scope": "Three reviewed North Jersey home-care branch offices whose own office or franchise page describes the first visit or in-home assessment. Same-brand offices and branch pages without a published first-visit description are omitted.",
+  "scope": "Reviewed home-care office information, matched by New Jersey registration. Coverage is limited to towns explicitly included by the office and mapped to ZIP using the regional ZIP directory.",
   "offices": {
     "north-jersey-hp-hp0045700": {
       "name": "Right at Home Morris County, Chatham",
@@ -9,6 +9,24 @@
         "text": "During the home assessment, you discuss the help your parent needs and how often a caregiver would visit. The office uses those details to quote an hourly rate.",
         "sourceURL": "https://www.rightathome.net/morris-union/resources/faqs",
         "checkedAt": "2026-11-29"
+      },
+      "contact": {
+        "phone": "(973) 701-9832",
+        "sourceURL": "https://www.rightathome.net/morris-union/about-us/areas-served",
+        "checkedAt": "2026-11-29",
+        "supports": "Branch-confirmed serviceArea: Chatham (07928). Local office lists intake phone, website and services.",
+        "town": "Chatham",
+        "zips": [
+          "07928"
+        ],
+        "website": "https://www.rightathome.net/morris-union",
+        "services": [
+          "Companionship",
+          "Personal care",
+          "Respite care",
+          "Meal preparation",
+          "Transportation"
+        ]
       }
     },
     "north-jersey-hp-hp0104400": {
@@ -18,6 +36,16 @@
         "text": "Choose “Seeking Care” on the Madison office’s form. Enter the ZIP where your parent needs care and a phone number or email for the reply.",
         "sourceURL": "https://www.seniorhelpers.com/nj/madison/contact/",
         "checkedAt": "2026-11-29"
+      },
+      "contact": {
+        "phone": "(973) 360-1500",
+        "sourceURL": "https://www.seniorhelpers.com/nj/madison/",
+        "checkedAt": "2026-11-29",
+        "supports": "Branch-confirmed serviceArea: Chatham (07928). Local office lists phone and NJ registration HP0104400.",
+        "town": "Chatham",
+        "zips": [
+          "07928"
+        ]
       }
     },
     "north-jersey-hp-hp0397500": {
@@ -27,6 +55,12 @@
         "text": "The care team meets with your family at home to discuss daily routines and support needs. The office matches a caregiver to those needs and your schedule.",
         "sourceURL": "https://www.homeinstead.com/home-care/usa/nj/morris-county/322/",
         "checkedAt": "2026-11-29"
+      },
+      "contact": {
+        "phone": "(973) 970-9250",
+        "sourceURL": "https://www.homeinstead.com/home-care/usa/nj/",
+        "checkedAt": "2026-11-29",
+        "supports": "Parsippany branch phone at 1719 New Jersey 10, suite 317."
       }
     }
   }

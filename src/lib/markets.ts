@@ -1,3 +1,4 @@
+import { withReviewedOfficeContact } from "./reviewed-office-contact";
 import providerData from "@/data/providers.json";
 import zipData from "@/data/ma-zips.json";
 import meta from "@/data/catalog-meta.json";
@@ -125,8 +126,9 @@ const reviewedMarkets = createMarketRegistry([
       ? market
       : {
           ...market,
-          providers: market.providers.map((provider) => {
-            if (provider.category !== "home-care") return provider;
+          providers: market.providers.map((record) => {
+            if (record.category !== "home-care") return record;
+            const provider = withReviewedOfficeContact(record);
             const locationDescription = reviewedHomeCareDescription(provider);
             return {
               ...provider,

@@ -141,7 +141,7 @@ export function publicOfficeEvidence(
     for (const source of provider.sources.filter(
       (source) =>
         source.kind === "provider" &&
-        /\bserviceArea \(retained research\/north-jersey\//.test(
+        /(?:\bserviceArea \(retained research\/north-jersey\/|^Branch-confirmed serviceArea:)/.test(
           source.supports,
         ),
     )) {

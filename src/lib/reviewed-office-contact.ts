@@ -1,0 +1,47 @@
+import registry from "../data/inputs/nj-home-care-first-visit.json";
+import type { Provider } from "./providers";
+
+type Contact = {
+  phone: string;
+  sourceURL: string;
+  checkedAt: string;
+  supports: string;
+  town?: string;
+  zips?: string[];
+  website?: string;
+  services?: string[];
+};
+
+const offices: Readonly<Record<string, { name: string; contact?: Contact }>> =
+  registry.offices;
+
+export function withReviewedOfficeContact(provider: Provider): Provider {
+  const office = offices[provider.id];
+  const contact = office?.contact;
+  if (!contact) return provider;
+  return {
+    ...provider,
+    phone: contact.phone,
+    ...(contact.website && { website: contact.website }),
+    ...(contact.services && {
+      services: [...new Set([...provider.services, ...contact.services])],
+    }),
+    ...(contact.zips && {
+      serviceArea: provider.serviceArea ?? contact.town,
+      serviceAreaZips: [
+        ...new Set([...(provider.serviceAreaZips ?? []), ...contact.zips]),
+      ].sort(),
+    }),
+    sources: [
+      ...provider.sources,
+      {
+        kind: "provider",
+        title: "Local office information",
+        publisher: office.name,
+        url: contact.sourceURL,
+        checkedAt: contact.checkedAt,
+        supports: contact.supports,
+      },
+    ],
+  };
+}

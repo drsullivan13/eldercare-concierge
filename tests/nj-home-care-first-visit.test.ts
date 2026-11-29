@@ -80,3 +80,34 @@ test("the research API publishes firstVisit for the reviewed offices only", asyn
   assert.equal(response.status, 200);
   assert.equal(Object.hasOwn(await response.json(), "firstVisit"), false);
 });
+
+test("Chatham families can reach each local intake office from a coverage search", async () => {
+  const { searchResponse } = await import("../src/lib/search");
+  const { getProviderEntry } = await import("../src/lib/markets");
+  const { publicOfficeEvidence } =
+    await import("../src/lib/public-office-evidence");
+  const contacts = new Map([
+    ["north-jersey-hp-hp0397500", "9739709250"],
+    ["north-jersey-hp-hp0104400", "9733601500"],
+    ["north-jersey-hp-hp0045700", "9737019832"],
+  ]);
+  const results = searchResponse(
+    new URLSearchParams("zip=07928&category=home-care&evidence=service-area"),
+  );
+  for (const [id, phone] of contacts) {
+    assert.ok(
+      results.providers.some((row) => row.id === id && row.serviceAreaMatch),
+    );
+    const office = getProviderEntry(id)?.provider;
+    assert.ok(office);
+    assert.equal(office.phone?.replace(/\D/g, ""), phone);
+    assert.ok(office.serviceAreaZips?.includes("07928"));
+    // Public office evidence requires a street-level office map point.
+    if (office.locationKind !== "office") continue;
+    const coverage = publicOfficeEvidence(office, undefined, asOf)?.find(
+      (item) => item.field === "service-zips",
+    );
+    assert.equal(coverage?.state, "known");
+    assert.ok(coverage.value?.includes("07928"));
+  }
+});
