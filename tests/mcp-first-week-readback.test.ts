@@ -49,6 +49,72 @@ function read(
   return result.care;
 }
 
+const mixedWeek = {
+  weekly_budget_cents: 50000,
+  shifts: [
+    shift,
+    {
+      id: "44444444-4444-4444-8444-444444444444",
+      day: "2030-01-06",
+      window: "Morning",
+      status: "searching",
+      visit_status: "recovery_pending",
+    },
+    {
+      id: "55555555-5555-4555-8555-555555555555",
+      day: "2030-01-07",
+      window: "Afternoon",
+      status: "needs_attention",
+    },
+  ],
+};
+
+test("mixed care-week detail preserves exact server budget totals", () => {
+  const care = read(
+    {},
+    {
+      ...mixedWeek,
+      booked_total_cents: 20000,
+      incurred_total_cents: 12500,
+      remaining_budget_cents: 17500,
+    },
+  );
+  assert.equal(care.booked_total_cents, 20000);
+  assert.equal(care.incurred_total_cents, 12500);
+  assert.equal(care.remaining_budget_cents, 17500);
+  assert.equal(care.shifts[0].cost_cents, 20000);
+  assert.equal("cost_cents" in care.shifts[1], false);
+  assert.equal("cost_cents" in care.shifts[2], false);
+});
+
+test("budget readback keeps explicit zeros in detail and omits totals from summaries", () => {
+  const totals = {
+    booked_total_cents: 0,
+    incurred_total_cents: 20000,
+    remaining_budget_cents: 0,
+  };
+  const care = read({}, { shifts: [mixedWeek.shifts[1]], ...totals });
+  assert.equal(care.booked_total_cents, 0);
+  assert.equal(care.incurred_total_cents, 20000);
+  assert.equal(care.remaining_budget_cents, 0);
+  assert.equal(read({}, { incurred_total_cents: 0 }).incurred_total_cents, 0);
+
+  const list = firstWeekReadback([{ ...week, ...totals }], undefined, 0);
+  assert.ok(list.weeks?.length);
+  for (const field of Object.keys(totals)) {
+    assert.equal(field in list.weeks[0], false, field);
+  }
+});
+
+test("legacy care-week detail does not infer missing totals from priced shifts", () => {
+  const care = read({}, mixedWeek);
+  assert.equal(care.weekly_budget_cents, 50000);
+  assert.equal(care.shifts[0].cost_cents, 20000);
+  assert.equal("booked_total_cents" in care, false);
+  assert.equal("incurred_total_cents" in care, false);
+  assert.equal("remaining_budget_cents" in care, false);
+});
+
 const unknownOffice = "north-jersey-hp-hp0000000";
 const madison = {
   provider_id: shift.provider_id,

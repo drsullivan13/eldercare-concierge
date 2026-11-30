@@ -78,6 +78,9 @@ const details = week.extend({
   service_zip: z.string().nullish(),
   terms: z.string(),
   weekly_budget_cents: amount,
+  booked_total_cents: amount.optional(),
+  incurred_total_cents: amount.optional(),
+  remaining_budget_cents: amount.optional(),
   pending_proposal: z
     .object({ terms: z.string(), weekly_budget_cents: amount })
     .nullish(),
