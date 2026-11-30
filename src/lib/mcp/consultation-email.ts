@@ -20,7 +20,7 @@ export const careDetails = z
     "Use 1 to 700 characters.",
   )
   .describe(
-    "Optional plain text supplied by the family for this office. Include only details they intend to share.",
+    "Verbatim note the family wants the intake team to receive. Omit this field for a standard inquiry. The selected office, ZIP, request to preview, and questions about email sharing are instructions to Harbor and do not belong in the family note.",
   );
 
 export function consultationEmail(zip: string, details?: string) {
