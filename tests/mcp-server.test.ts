@@ -835,8 +835,10 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
   let listRows: unknown[] = [];
   let statusRow: typeof readback & { private_key?: string } = readback;
   let statusResponse = () => Response.json(statusRow);
-  let updatesResponse = (): Response => {
-    throw new Error("Unexpected Family updates read");
+  let updatesResponse = () => Response.json({ updates: [] });
+  const updatesCall = {
+    rpc: "first_week_updates",
+    body: { operation: "updates", input: caseArgs },
   };
   let nextWriteResponse = () =>
     Response.json({
@@ -932,7 +934,11 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
   await challenge(readTool, caseArgs, auth(writeGrant), 403, readScope);
   assert.deepEqual(rpcCalls, []);
 
-  const read = await call(readTool, caseArgs, auth(readGrant));
+  const read = await call(
+    readTool,
+    { ...caseArgs, include_updates: false },
+    auth(readGrant),
+  );
   assert.equal(read.isError, undefined);
   assert.deepEqual(read.structuredContent?.care, {
     ...readback,
@@ -1015,7 +1021,10 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
 
   await t.test(
     "signed read resolves a saved week by town and exact start date",
-    async () => {
+    async (t) => {
+      t.after(() => {
+        rpcCalls.length = 0;
+      });
       const selector = {
         town: "  nEW \t pROVIDENCE  ",
         starts_on: "2030-01-05",
@@ -1089,13 +1098,14 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
       assert.equal(unique.isError, undefined);
       assert.deepEqual(unique.structuredContent, {
         care: { ...fresh, ...timezone },
+        family_updates: { status: "available", updates: [], has_more: false },
       });
       assert.doesNotMatch(JSON.stringify(unique), /unpublished/);
-      assert.deepEqual(rpcCalls.splice(0), [listCall, statusCall]);
+      assert.deepEqual(rpcCalls.splice(0), [listCall, statusCall, updatesCall]);
 
       const byId = await lookup({ ...caseArgs, offset: 0 });
       assert.deepEqual(byId, unique);
-      assert.deepEqual(rpcCalls.splice(0), [statusCall]);
+      assert.deepEqual(rpcCalls.splice(0), [statusCall, updatesCall]);
       const ordinaryList = await lookup({});
       assert.equal(ordinaryList.isError, undefined);
       assert.deepEqual(ordinaryList.structuredContent, {
@@ -1183,7 +1193,7 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
   );
 
   await t.test(
-    "signed Family updates require a validated single care week",
+    "signed Family updates default to a validated single care week",
     async () => {
       const include = { include_updates: true };
       const byId = { ...caseArgs, ...include };
@@ -1193,10 +1203,6 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
       const lookup = (input: object) => call(readTool, input, readAuth);
       const listCall = { operation: "list", input: {} };
       const statusCall = { operation: "status", input: caseArgs };
-      const updatesCall = {
-        rpc: "first_week_updates",
-        body: { operation: "updates", input: caseArgs },
-      };
       const care = { ...readback, service_timezone: "America/New_York" };
       const { id, revision, status, town, starts_on, next_action } = readback;
       const summary = { id, revision, status, town, starts_on, next_action };
@@ -1221,11 +1227,14 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
       );
       assert.deepEqual(rpcCalls, []);
 
-      for (const input of [caseArgs, { ...caseArgs, include_updates: false }]) {
-        const response = await lookup(input);
+      for (const input of [caseArgs, selector]) {
+        const response = await lookup({ ...input, include_updates: false });
         assert.equal(response.isError, undefined);
         assert.deepEqual(response.structuredContent, { care });
-        assert.deepEqual(rpcCalls.splice(0), [statusCall]);
+        assert.deepEqual(
+          rpcCalls.splice(0),
+          input === selector ? [listCall, statusCall] : [statusCall],
+        );
       }
       for (const input of [{}, { include_updates: false }]) {
         const response = await lookup(input);
@@ -1266,8 +1275,8 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
       const privateDetail = "private synthetic Family updates detail";
       for (const [input, row, expectedCalls] of [
         [byId, { ...readback, id: requestId }, [statusCall]],
-        [byId, { ...readback, shifts: null }, [statusCall]],
-        [byTown, { ...readback, town: "Madison" }, [listCall, statusCall]],
+        [caseArgs, { ...readback, shifts: null }, [statusCall]],
+        [selector, { ...readback, town: "Madison" }, [listCall, statusCall]],
       ] as const) {
         statusResponse = () => Response.json({ ...row, terms: privateDetail });
         const response = await lookup(input);
@@ -1309,18 +1318,20 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
         next_digest_at: "2030-02-02T15:30:00Z",
       };
       updatesResponse = () => Response.json(inbox);
-      const optedIn = await lookup(byId);
-      assert.equal(optedIn.isError, undefined);
-      assert.deepEqual(optedIn.structuredContent, {
-        care,
-        family_updates: {
-          status: "available",
-          updates: projectedRows.slice(0, 5),
-          has_more: true,
-        },
-      });
-      assert.ok(!JSON.stringify(optedIn).includes(privateDetail));
-      assert.deepEqual(rpcCalls.splice(0), [statusCall, updatesCall]);
+      for (const input of [caseArgs, byId]) {
+        const response = await lookup(input);
+        assert.equal(response.isError, undefined);
+        assert.deepEqual(response.structuredContent, {
+          care,
+          family_updates: {
+            status: "available",
+            updates: projectedRows.slice(0, 5),
+            has_more: true,
+          },
+        });
+        assert.ok(!JSON.stringify(response).includes(privateDetail));
+        assert.deepEqual(rpcCalls.splice(0), [statusCall, updatesCall]);
+      }
 
       updatesResponse = () =>
         Response.json({ ...inbox, updates: rows.slice(0, 5) });

@@ -277,6 +277,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
 
   const revision = "2026-01-01T00:00:00.000001Z";
   const searchStoppedAt = "2030-01-01T15:00:00.123456Z";
+  const ownerAccessToken = "fixture-owner-access";
   const editable = {
     profile: { name: "", relationship: "", zip: "", careTypes: [] },
     savedProviderIds: [providerId],
@@ -421,6 +422,16 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
           private_key: "hidden",
         });
       }
+      case "first_week_updates":
+        assert.equal(
+          new Headers(init?.headers).get("authorization"),
+          `Bearer ${ownerAccessToken}`,
+        );
+        assert.deepEqual(args, {
+          operation: "updates",
+          input: { case_id: requestId },
+        });
+        return Response.json({ updates: [] });
       case "record_outreach_followup":
         assert.equal(args.p_due_at, "2030-01-01T15:00:00.000Z");
         return Response.json({ replayed: true });
@@ -447,7 +458,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   };
   t.mock.method(globalThis, "fetch", fakeFetch);
   const fake = createSupabaseClient(origin, "fixture", {
-    accessToken: async () => "fixture-owner-access",
+    accessToken: async () => ownerAccessToken,
     global: { fetch: fakeFetch },
   });
   Object.defineProperty(fake, "auth", {
@@ -489,6 +500,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   scopes.add("harbor:first-week:read");
   const weeks = await call("get_first_weeks");
   assert.equal(weeks.isError, undefined);
+  assert.equal(weeks.structuredContent?.family_updates, undefined);
   assert.match(JSON.stringify(weeks.structuredContent), /Chatham/);
   assert.doesNotMatch(JSON.stringify(weeks.structuredContent), /internal_note/);
   assert.ok(Array.isArray(weeks.structuredContent?.weeks));
@@ -501,6 +513,11 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
     searchStoppedAt,
   );
   const resumed = await call("get_first_weeks", { case_id: requestId });
+  assert.deepEqual(resumed.structuredContent?.family_updates, {
+    status: "available",
+    updates: [],
+    has_more: false,
+  });
   assert.match(
     JSON.stringify(resumed.structuredContent),
     /Senior Helpers Madison/,
@@ -724,6 +741,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   assert.deepEqual(rpcCalls, [
     "first_week",
     "first_week",
+    "first_week_updates",
     "record_outreach_followup",
     "complete_outreach_followup",
     "create_outreach_request",
