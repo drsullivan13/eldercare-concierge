@@ -22,6 +22,7 @@ import { familyScenarios } from "@/lib/home-care-rehearsal";
 import { getProviderEntry } from "@/lib/markets";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
 import { firstWeekDraftRequest } from "./first-week-draft-request";
+import { firstWeekStartRequest, startFirstWeek } from "./first-week-start";
 import { firstWeekReadback } from "./first-week-readback";
 import {
   authorizeBackupOffice,
@@ -472,6 +473,16 @@ export function registerWebsiteAccountTools(
     firstWeekDraftRequest,
     write,
     draftFirstWeek,
+    false,
+  );
+
+  register(
+    "harbor_start_first_week",
+    "harbor:first-week:start",
+    "Start the saved draft the family reviewed in chat. Use harbor_get_first_weeks to review the named offices, shifts, terms and weekly cap. If no offices are selected, review the open-directory search. Call when the family directs Harbor to contact those recipients and arrange care on those terms. A request for prices or availability authorizes only an inquiry. Account access alone does not authorize a start. Use the reviewed revision and a stable request_id for exact retries. The receipt reports current case status. Check the week for office replies and confirmed shifts.",
+    firstWeekStartRequest,
+    externalWrite,
+    startFirstWeek,
     false,
   );
 

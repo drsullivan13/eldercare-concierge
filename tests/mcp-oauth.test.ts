@@ -31,6 +31,7 @@ const read = "harbor:workspace:read";
 const write = "harbor:workspace:write";
 const firstWeekRead = "harbor:first-week:read";
 const backupOffice = "harbor:first-week:authorize-backup-office";
+const firstWeekStart = "harbor:first-week:start";
 const firstWeekDraft = "harbor:first-week:draft";
 const draftConsent =
   "Save an unsent first-week care draft without starting the care week or contacting any offices.";
@@ -550,10 +551,11 @@ test(
           "harbor:inquiry-facts:read",
           "harbor:inquiry-facts:write",
         ];
-        assert.equal(as.scopes_supported.length, 13);
+        assert.equal(as.scopes_supported.length, 14);
         assert.deepEqual(
           as.scopes_supported.filter(
-            (scope: string) => scope !== firstWeekDraft,
+            (scope: string) =>
+              scope !== firstWeekDraft && scope !== firstWeekStart,
           ),
           previousScopes,
         );
@@ -636,6 +638,27 @@ test(
             "utf8",
           ),
         );
+        const priorScopes = as.scopes_supported.filter(
+          (scope: string) => scope !== firstWeekStart,
+        );
+        const priorGrant = await approveScopes(
+          await requestScopes(priorScopes),
+          priorScopes,
+        );
+        await db.exec(
+          readFileSync(
+            "supabase/migrations/20261130055137_first_week_start_consent.sql",
+            "utf8",
+          ),
+        );
+        const priorInfo = await resolveHarborAuth(
+          resourceRequest(priorGrant.access_token),
+        );
+        assert.ok(priorInfo);
+        assert.equal(
+          await scopedWebsiteAccount(priorInfo, firstWeekStart),
+          null,
+        );
         assert.deepEqual(await startAcl(), previousAcl);
         const directStart =
           "select public.harbor_mcp_start(null,null,null,null,null,null,null,null)";
@@ -700,8 +723,8 @@ test(
         assert.deepEqual(allInfo.scopes, as.scopes_supported);
 
         for (const [existingScope, unrequested] of [
-          [firstWeekRead, [backupOffice, firstWeekDraft]],
-          [backupOffice, [firstWeekDraft]],
+          [firstWeekRead, [backupOffice, firstWeekDraft, firstWeekStart]],
+          [backupOffice, [firstWeekDraft, firstWeekStart]],
         ] as const) {
           const existingOnly = await requestScopes([existingScope]);
           for (const extra of unrequested) {

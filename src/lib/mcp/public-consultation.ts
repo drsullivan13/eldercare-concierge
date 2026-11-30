@@ -133,7 +133,7 @@ export function registerPublicConsultation(server: McpServer) {
     "find_care",
     {
       description:
-        "Find offices with published ZIP coverage. Where reviewed, published_services and first_visit cite the local office. Confirm availability for the requested shift directly with the office. Optional regional_leads publish a broader service area and require confirmation for the family’s address. Keep them separate from exact ZIP matches. Use prepare_consultation for the chosen office. The optional review link shows Harbor contact options; opening it does not authorize outreach or book care. Use start only for a separately approved first-week shift plan.",
+        "Find offices with published ZIP coverage. Where reviewed, published_services and first_visit cite the local office. Confirm availability for the requested shift directly with the office. Optional regional_leads publish a broader service area and require confirmation for the family’s address. Keep them separate from exact ZIP matches. Use prepare_consultation for the chosen office. The optional review link shows Harbor contact options; opening it does not authorize outreach or book care. For an authorized saved first-week plan, use harbor_start_first_week with account consent or start with an approved case grant.",
       inputSchema: z
         .object({
           zip: serviceZip,

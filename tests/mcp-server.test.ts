@@ -367,6 +367,8 @@ test("OAuth first-week drafting saves and replays only the draft operation under
     });
     return { authorization: `Bearer ${sealTicket(config, scoped)}` };
   };
+  const startTool = "harbor_start_first_week";
+  const startScope = "harbor:first-week:start";
   const draftAuth = auth(draftScope);
   const [, args] = scopedCalls[0];
   const privateDetail = "Private synthetic draft detail";
@@ -434,6 +436,9 @@ test("OAuth first-week drafting saves and replays only the draft operation under
   assert.equal(fetch.mock.callCount(), 0);
 
   for (const [name, headers, status, scope] of [
+    [startTool, {}, 401, startScope],
+    [startTool, draftAuth, 403, startScope],
+    [startTool, auth(readScope), 403, startScope],
     [draftTool, {}, 401, draftScope],
     [draftTool, { authorization: `Bearer ${caseGrant}` }, 401, draftScope],
     [draftTool, auth(readScope), 403, draftScope],
@@ -527,6 +532,42 @@ test("OAuth first-week drafting saves and replays only the draft operation under
     );
     assert.deepEqual(rpcCalls.splice(0), [expectedRPC]);
   }
+  const startAuth = auth(startScope);
+  const input = {
+    case_id: caseId,
+    revision: 1,
+    request_id: crypto.randomUUID(),
+  };
+  assert.equal(
+    (await call(startTool, { ...input, confirmed: false }, startAuth)).isError,
+    true,
+  );
+  assert.deepEqual(rpcCalls, []);
+  const approved = { ...input, confirmed: true };
+  for (const status of ["active", "withdrawn"]) {
+    respond = () =>
+      Response.json({ id: caseId, revision: 2, status, terms: privateDetail });
+    const started = await call(startTool, approved, startAuth);
+    assert.equal(started.isError, undefined);
+    assert.equal(started.structuredContent?.status, status);
+    assert.doesNotMatch(
+      JSON.stringify(started),
+      /Private synthetic draft detail/,
+    );
+    assert.deepEqual(rpcCalls.splice(0), [{ operation: "start", input }]);
+  }
+  respond = () =>
+    Response.json({ code: "40001", message: privateDetail }, { status: 409 });
+  assert.equal(
+    (await call(startTool, approved, startAuth)).structuredContent?.status,
+    409,
+  );
+  respond = () =>
+    Response.json({ id: crypto.randomUUID(), revision: 2, status: "active" });
+  assert.equal(
+    (await call(startTool, approved, startAuth)).structuredContent?.status,
+    503,
+  );
 });
 
 test("backup office authorization uses its own OAuth grant and passes the exact confirmed selection to the owner RPC", async (t) => {

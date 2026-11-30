@@ -978,6 +978,7 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
     "harbor_record_outreach_followup",
     "harbor_save_workspace",
     "harbor_send_consultation_invite",
+    "harbor_start_first_week",
   ]);
 
   const workspace = await client.callTool({
