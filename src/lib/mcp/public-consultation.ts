@@ -76,7 +76,7 @@ function sourceUrl(value: string) {
   }
 }
 
-function coveredOffice(row: Provider, zip: string) {
+export function coveredOffice(row: Provider, zip: string) {
   if (
     row.category !== "home-care" ||
     row.state !== "NJ" ||

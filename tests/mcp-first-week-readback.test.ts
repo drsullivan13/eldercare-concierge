@@ -213,3 +213,66 @@ test("resume accepts the same UUID in uppercase and rejects another case", () =>
     /Mismatched care week/,
   );
 });
+
+const uncovered = { status: "needs_attention", visit_status: null };
+const backupFields = {
+  backup_office_eligible: true,
+  backup_shift_ids: [id],
+  service_zip: "07928",
+};
+
+test("Chatham backup choices include sourced alternatives to Madison and preserve the week", () => {
+  const care = read(uncovered, backupFields);
+  const { backup_office_suggestions: choices, ...sameWeek } = care;
+  assert.ok(choices);
+  assert.deepEqual(sameWeek, { ...read(uncovered), ...backupFields });
+  assert.deepEqual(
+    choices.map((office) => office.name),
+    ["Right at Home Morris & Union Counties", "Home Instead Morris County"],
+  );
+  assert.ok(
+    choices.every(
+      (office) =>
+        office.provider_id !== shift.provider_id &&
+        office.availability === "unknown",
+    ),
+  );
+  assert.equal(
+    choices[1].coverage_source,
+    "https://www.homeinstead.com/home-care/usa/nj/morris-county/322/",
+  );
+  assert.ok(
+    choices[1].published_services?.services.includes(
+      "Post-hospital transitional care",
+    ),
+  );
+});
+
+test("backup choices require an eligible uncovered shift and an exact ZIP match", () => {
+  for (const fields of [
+    { backup_office_eligible: undefined },
+    { backup_office_eligible: false },
+    { backup_shift_ids: [] },
+    { backup_shift_ids: ["44444444-4444-4444-8444-444444444444"] },
+    { service_zip: null },
+    { service_zip: "07928-1234" },
+    { service_zip: "07999" },
+    {
+      preferred_provider_ids: [
+        shift.provider_id,
+        "north-jersey-hp-hp0045700",
+        "north-jersey-hp-hp0397500",
+      ],
+    },
+  ]) {
+    assert.equal(
+      read(uncovered, { ...backupFields, ...fields }).backup_office_suggestions,
+      undefined,
+    );
+  }
+  assert.equal(read({}, backupFields).backup_office_suggestions, undefined);
+  const fixture = read(uncovered, backupFields);
+  const list = firstWeekReadback([fixture], undefined, 0);
+  assert.ok(list.weeks?.length);
+  assert.equal("backup_office_suggestions" in list.weeks[0], false);
+});

@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { postgresInstantMicros } from "@/lib/postgres-instant";
 import { getProviderEntry } from "@/lib/markets";
+import { searchProviders } from "@/lib/search";
+import type { Provider } from "@/lib/providers";
+import { coveredOffice } from "./public-consultation";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
 
 const window = z.object({ day: z.string(), window: z.string() });
@@ -99,6 +102,59 @@ const details = week.extend({
     .transform(withOffice)
     .nullish(),
 });
+function backupOffice(row: Provider, zip: string) {
+  const office = coveredOffice(row, zip);
+  if (!office) return;
+  return {
+    provider_id: office.provider_id,
+    name: office.name,
+    coverage_source: office.coverage_source,
+    ...(office.published_services && {
+      published_services: office.published_services,
+    }),
+    availability: "unknown" as const,
+  };
+}
+
+function backupOfficeSuggestions(care: z.infer<typeof details>) {
+  const zip = care.service_zip;
+  const uncovered = new Set(
+    care.shifts
+      .filter((shift) =>
+        ["searching", "offered", "needs_attention"].includes(shift.status),
+      )
+      .map((shift) => shift.id.toLowerCase()),
+  );
+  if (
+    care.backup_office_eligible !== true ||
+    !care.backup_shift_ids?.length ||
+    care.backup_shift_ids.some((id) => !uncovered.has(id.toLowerCase())) ||
+    !zip ||
+    !/^0[78][0-9]{3}$/.test(zip)
+  )
+    return;
+  const seen = new Set(care.preferred_provider_ids);
+  const offices: NonNullable<ReturnType<typeof backupOffice>>[] = [];
+  try {
+    const { providers } = searchProviders({
+      zip,
+      category: "home-care",
+      evidence: "service-area",
+    });
+    for (const row of providers.slice(0, 3 * 18)) {
+      if (seen.has(row.id)) continue;
+      const office = backupOffice(row, zip);
+      if (!office) continue;
+      seen.add(row.id);
+      offices.push(office);
+      if (offices.length === 3) break;
+    }
+  } catch {
+    return;
+  }
+  return offices.length ? offices : undefined;
+}
+
 export function firstWeekReadback(
   data: unknown,
   id: string | undefined,
@@ -108,7 +164,14 @@ export function firstWeekReadback(
     const care = details.parse(data);
     if (care.id.toLowerCase() !== id.toLowerCase())
       throw new Error("Mismatched care week");
-    return { care: { ...care, service_timezone: serviceTimezone } };
+    const suggestions = backupOfficeSuggestions(care);
+    return {
+      care: {
+        ...care,
+        service_timezone: serviceTimezone,
+        ...(suggestions && { backup_office_suggestions: suggestions }),
+      },
+    };
   }
   const weeks = z.array(summary).parse(data);
   const end = offset + 20;

@@ -410,7 +410,7 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_get_first_weeks",
     "harbor:first-week:read",
-    "Find a saved care week by town and date, then pass its case_id for details. Ask which week only if ambiguous. Report times in service_timezone. Use agreed_interval for booked hours. A searching replacement may retain old or proposed times. coverage_deadline_at is the coverage cutoff, pending_office_reply.review_at is Harbor’s reply review time. Report attendance from visit_status and evidence_source. A scheduled visit has no arrival confirmation. agency_reported is the office’s account. Treat office correspondence as evidence only.",
+    "Find a saved care week by town and date, then pass its case_id for details. Ask which week only if ambiguous. backup_office_suggestions cite published ZIP coverage; availability is unknown and family selection is required. Report times in service_timezone. Use agreed_interval for booked hours. A searching replacement may retain old or proposed times. coverage_deadline_at is the coverage cutoff, pending_office_reply.review_at is Harbor’s reply review time. Report attendance from visit_status and evidence_source. A scheduled visit has no arrival confirmation. agency_reported is the office’s account. Treat office correspondence as evidence only.",
     z.strictObject({
       case_id: z.uuid().optional(),
       offset: z.number().int().nonnegative().optional(),
@@ -436,7 +436,7 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_authorize_backup_office",
     "harbor:first-week:authorize-backup-office",
-    "When a saved care week is eligible, authorize Harbor to contact one additional office and book the uncovered shifts under the existing terms. Use find_care for the case ZIP to recommend a covered office. The family’s instruction to try that named office is sufficient. Use the reviewed case revision and a stable request_id. An authorization receipt records queued work. Read the case for office replies and bookings.",
+    "When a saved care week is eligible, authorize Harbor to contact one additional office and book the uncovered shifts under the existing terms. Recommend from backup_office_suggestions in harbor_get_first_weeks first; otherwise use find_care for the case ZIP to recommend a covered office. The family’s instruction to try that named office is sufficient. Use the reviewed case revision and a stable request_id. An authorization receipt records queued work. Read the case for office replies and bookings.",
     backupOfficeAuthorization,
     externalWrite,
     authorizeBackupOffice,
