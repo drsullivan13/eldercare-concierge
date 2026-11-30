@@ -627,7 +627,31 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
 
     if (config) registerConnectionCheck(server);
     registerWebsiteTools(server);
-    registerPublicConsultation(server);
+    registerPublicConsultation(server, async (provider_id, zip, signal) => {
+      const preview = await callFirstWeek(
+        "prepare_consultation",
+        { provider_id, zip },
+        AbortSignal.any([signal, request.signal, AbortSignal.timeout(2500)]),
+      );
+      const data = preview.structuredContent;
+      if (
+        preview.isError ||
+        data?.status !== "ready_for_family_review" ||
+        data.provider_id !== provider_id ||
+        data.zip !== zip ||
+        data.coverage !== "published"
+      )
+        return "unknown";
+      switch (data.delivery_status) {
+        case "ready":
+        case "delivery_disabled":
+        case "unavailable":
+        case "unsupported":
+          return data.delivery_status;
+        default:
+          return "unknown";
+      }
+    });
     registerFirstWeekTools(
       server,
       AbortSignal.any([request.signal, lifetime.signal]),

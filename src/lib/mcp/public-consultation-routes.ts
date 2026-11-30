@@ -32,6 +32,9 @@ const madisonForm = {
   },
 };
 
+export type EmailDeliveryStatus =
+  "ready" | "delivery_disabled" | "unsupported" | "unavailable" | "unknown";
+
 type CoveredOffice = {
   provider_id?: string;
   phone?: string;
@@ -44,6 +47,7 @@ type Route = {
     | "terms_required"
     | "coverage_required"
     | "handoff_required"
+    | "unavailable"
     | "published";
   next_tool?: string;
   after_approval_tool?: string;
@@ -95,6 +99,7 @@ export function consultationRoutes(
   pilot: PublicFormProvider | undefined,
   provider?: Provider,
   at?: string,
+  emailStatus: EmailDeliveryStatus = "unknown",
 ): Route[] {
   const routes: Route[] = [];
   if (office) {
@@ -114,7 +119,17 @@ export function consultationRoutes(
         : "Current office terms can be reviewed. Verify coverage for the family’s address before recommending submission.",
     });
   }
-  if (office)
+  if (
+    office &&
+    ["delivery_disabled", "unsupported", "unavailable"].includes(emailStatus)
+  ) {
+    routes.push({
+      channel: "email",
+      state: "unavailable",
+      instructions:
+        "Harbor cannot email this office right now. Show the unsent inquiry and offer any other documented route.",
+    });
+  } else if (office)
     routes.push({
       channel: "email",
       state: "handoff_required",

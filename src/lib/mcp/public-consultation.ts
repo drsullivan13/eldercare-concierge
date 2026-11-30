@@ -13,7 +13,10 @@ import { publicConsultationOfficeName } from "./public-consultation-office-name"
 
 import { pilotServiceArea, regionalServiceLeads } from "./pilot-service-areas";
 import { careDetails, consultationEmail } from "./consultation-email";
-import { consultationRoutes } from "./public-consultation-routes";
+import {
+  consultationRoutes,
+  type EmailDeliveryStatus,
+} from "./public-consultation-routes";
 
 const directoryOrigin = "https://eldercare-concierge-one.vercel.app";
 const officeId = /^north-jersey-hp-hp[0-9]{7}$/;
@@ -128,7 +131,14 @@ export function coveredOffice(row: Provider, zip: string) {
   };
 }
 
-export function registerPublicConsultation(server: McpServer) {
+export function registerPublicConsultation(
+  server: McpServer,
+  checkEmail?: (
+    provider: string,
+    zip: string,
+    signal: AbortSignal,
+  ) => Promise<EmailDeliveryStatus>,
+) {
   server.registerTool(
     "find_care",
     {
@@ -198,7 +208,10 @@ export function registerPublicConsultation(server: McpServer) {
         .strict(),
       annotations: readOnly,
     },
-    ({ provider_id, zip, window_start, window_end, care_details }) => {
+    async (
+      { provider_id, zip, window_start, window_end, care_details },
+      { signal },
+    ) => {
       const window = preferredConsultationWindow(window_start, window_end);
       if ((window_start || window_end) && !window)
         return result(
@@ -255,7 +268,18 @@ export function registerPublicConsultation(server: McpServer) {
         : " Please let us know the next steps and how to schedule.";
       const intake = pilot ? `${pilot.shortName} intake team` : "intake team";
 
-      const routes = consultationRoutes(provider_id, office, pilot, provider);
+      const deliveryStatus =
+        office && zip && checkEmail
+          ? await checkEmail(provider_id, zip, signal)
+          : "unknown";
+      const routes = consultationRoutes(
+        provider_id,
+        office,
+        pilot,
+        provider,
+        undefined,
+        deliveryStatus,
+      );
       return result({
         status: "ready_for_family_review",
         routes,
@@ -281,6 +305,7 @@ export function registerPublicConsultation(server: McpServer) {
         },
         // The existing private send tool verifies the scoped handoff and delivery route.
         ...(zip && {
+          delivery_status: deliveryStatus,
           submission_request: {
             ...consultationEmail(zip, care_details),
             shares_account_email: true,
@@ -288,8 +313,11 @@ export function registerPublicConsultation(server: McpServer) {
           },
         }),
         approval_required: true,
-        message:
-          office && routes[0]?.channel !== "email"
+        message: routes.some(
+          (route) => route.channel === "email" && route.state === "unavailable",
+        )
+          ? "Show the unsent inquiry inline. Tell the family Harbor email delivery is currently unavailable for this office. Offer another route listed for the same office and explain who can take that next step. Nothing has been sent or booked."
+          : office && routes[0]?.channel !== "email"
             ? "Use the first suggested Harbor route and its next tool. Show the family what Harbor would do and share, and require explicit approval for that action. For email, a send instruction for the named office and disclosed text and reply email already gives approval. An email preview excludes the preferred window. Nothing has been sent or booked."
             : zip
               ? "Show the selected office, service ZIP and standard submission request inline. Explain that it shares the family’s account email for replies and any included family notes. Separate window inputs are omitted from this email. The preview does not confirm that sending is available. Finish a preview-only turn here without sign-in. When the family chooses to proceed, obtain a private handoff for this exact office and ZIP with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching signed-in Harbor app handoff. Pass identical care_details at each step. An explicit instruction to send the disclosed request and reply email to the named office counts as approval. With a matching handoff, use send_consultation without asking again. Otherwise ask once before sending. Never show the private handoff in replies or links. If no handoff is available, offer the editable contact request or reviewed contact options instead. The Harbor review link is optional. Nothing has been sent or booked."

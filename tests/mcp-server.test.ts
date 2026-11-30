@@ -1866,7 +1866,8 @@ test("legacy outage, redirect, and error details are isolated from native catalo
     "ready_for_family_review",
   );
   assert.equal(preparation.structuredContent?.approval_required, true);
-  assert.equal(fetch.mock.callCount(), 3);
+  assert.equal(preparation.structuredContent?.delivery_status, "unknown");
+  assert.equal(fetch.mock.callCount(), 4);
 });
 
 test("a ticket bound to different care details returns content_mismatch without another send", async (t) => {
@@ -1897,4 +1898,73 @@ test("a ticket bound to different care details returns content_mismatch without 
   });
   assert.deepEqual(result.structuredContent, { status: "content_mismatch" });
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("public preview checks the delivery service with only the office and ZIP", async (t) => {
+  const provider_id = "north-jersey-hp-hp0104400";
+  const zip = "07928";
+  let status = "delivery_disabled";
+  let returnedOffice = provider_id;
+  const probe = t.mock.method(
+    globalThis,
+    "fetch",
+    async (url: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(url, init);
+      assert.equal(req.url, upstream);
+      assert.equal(req.headers.get("authorization"), null);
+      const { id, params } = await req.json();
+      assert.deepEqual(params, {
+        name: "prepare_consultation",
+        arguments: { provider_id, zip },
+      });
+      return Response.json({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [],
+          structuredContent: {
+            status: "ready_for_family_review",
+            provider_id: returnedOffice,
+            zip,
+            coverage: "published",
+            delivery_status: status,
+          },
+        },
+      });
+    },
+  );
+  for (const [reported, office, expected] of [
+    ["delivery_disabled", provider_id, "delivery_disabled"],
+    ["unsupported", provider_id, "unsupported"],
+    ["ready", provider_id, "ready"],
+    ["ready", "different-office", "unknown"],
+  ]) {
+    status = reported;
+    returnedOffice = office;
+    const result = await call(
+      "prepare_consultation",
+      { provider_id, zip, care_details: "Synthetic Saturday note" },
+      taintedHeaders,
+    );
+    const data = result.structuredContent;
+    assert.equal(data?.delivery_status, expected);
+    assert.match(
+      JSON.stringify(data?.submission_request),
+      /Synthetic Saturday note/,
+    );
+    const email = (
+      data?.routes as Array<{
+        channel: string;
+        state: string;
+        after_approval_tool?: string;
+      }>
+    ).find((r) => r.channel === "email");
+    const blocked = ["unsupported", "delivery_disabled"].includes(expected);
+    assert.equal(email?.state, blocked ? "unavailable" : "handoff_required");
+    assert.equal(
+      email?.after_approval_tool,
+      blocked ? undefined : "send_consultation",
+    );
+  }
+  assert.equal(probe.mock.callCount(), 4);
 });

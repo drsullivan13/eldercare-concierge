@@ -244,6 +244,7 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
     expires_at: "2026-12-29",
   });
   assert.deepEqual(details, {
+    delivery_status: "unknown",
     status: "ready_for_family_review",
     provider_id: madison,
     name: "Senior Helpers Madison",
