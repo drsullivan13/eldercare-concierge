@@ -28,6 +28,7 @@ const requestId = "22222222-2222-4222-8222-222222222222";
 const otherOrigin = "https://untrusted.example";
 const caseArgs = { case_id: caseId };
 const handoffArgs = { handoff_token: handoff };
+const standaloneContext = { context: { kind: "standalone" } };
 const grantArgs = { case_id: caseId, scopes: ["read"] };
 const accountOrigin = "https://harbor.example.invalid";
 const project = "https://project.example.invalid";
@@ -1494,8 +1495,12 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     envelope: sealGrant(config, { ...bookingGrant, accessToken }),
   };
   const officeArgs = { provider_id: "north-jersey-hp-hp0104400", zip: "07928" };
+  const care_details =
+    "Could you discuss your minimum visit length?\nWe need two mornings a week.";
+  const emailArgs = { ...officeArgs, care_details };
+  const standaloneArgs = { ...emailArgs, ...standaloneContext };
   const issued = {
-    ...handoffArgs,
+    handoff_token: "d4".repeat(32),
     expires_at: new Date(Date.now() + 60_000).toISOString(),
   };
   const updatesPath = "/rest/v1/rpc/consultation_updates";
@@ -1557,10 +1562,17 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
             ["send_consultation", "consultation_status"].includes(params.name),
           );
           assert.deepEqual(params.arguments, {
-            ...handoffArgs,
-            ...(params.name === "send_consultation" && { confirmed: true }),
+            handoff_token: issued.handoff_token,
+            ...(params.name === "send_consultation" && {
+              confirmed: true,
+              care_details,
+            }),
           });
-          data = { status: "sent", receipt: "fixture-receipt" };
+          data = {
+            status: "sent",
+            receipt: "fixture-receipt",
+            handoff_token: issued.handoff_token,
+          };
         }
         return Response.json({
           jsonrpc: "2.0",
@@ -1658,7 +1670,7 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
         assert.equal(url.href, `${project}${issuePath}`);
         assert.equal(outbound.method, "POST");
         assert.equal(outbound.cache, "no-store");
-        assert.deepEqual(await outbound.json(), officeArgs);
+        assert.deepEqual(await outbound.json(), emailArgs);
         return Response.json({
           ...issued,
           access_token: accessToken,
@@ -1691,7 +1703,10 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     assert.equal(response.status, status);
     assert.equal(response.headers.get("www-authenticate"), challenge);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.ok(!JSON.stringify(await response.json()).includes(token));
+    const exposed = JSON.stringify(await response.json());
+    assert.ok(!exposed.includes(token));
+    if (authorization)
+      assert.ok(!exposed.includes(authorization.slice("Bearer ".length)));
   }
   const readChallenge = `${baseChallenge}, scope="${readWorkspace}"`;
 
@@ -1706,7 +1721,22 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     [{ type: "oauth2", scopes: [readBookings] }],
   );
   assert.ok(tools.some(({ name }) => name === saveWorkspace));
-  assert.ok(tools.some(({ name }) => name === prepareOffice));
+  const readWeek = "harbor_get_first_weeks";
+  const readWeekScope = "harbor:first-week:read";
+  for (const [name, scope] of [
+    [prepareOffice, writeBookings],
+    [readWeek, readWeekScope],
+  ]) {
+    assert.deepEqual(
+      tools.find((tool) => tool.name === name)?._meta?.securitySchemes,
+      [{ type: "oauth2", scopes: [scope] }],
+    );
+  }
+  assert.deepEqual(
+    tools.find(({ name }) => name === "prepare_consultation")?._meta
+      ?.securitySchemes,
+    [{ type: "noauth" }],
+  );
   const publicLookup = await call("find_care", { zip: "07928", limit: 18 });
   assert.notEqual(publicLookup.isError, true);
   assert.match(
@@ -1721,6 +1751,7 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     `${accountOrigin}/api/mcp-auth`,
   ]);
   assert.ok(discovery.scopes_supported.includes(readWorkspace));
+  assert.ok(discovery.scopes_supported.includes(readWeekScope));
   await assertChallenge(accountCall, undefined, 401, readChallenge);
   for (const wrong of [
     `Bearer ${caseGrant}`,
@@ -1820,7 +1851,7 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
 
   const officeCall = rpc("tools/call", {
     name: prepareOffice,
-    arguments: officeArgs,
+    arguments: standaloneArgs,
   });
   const bookingChallenge = `${baseChallenge}, scope="${writeBookings}"`;
   await assertChallenge(officeCall, undefined, 401, bookingChallenge);
@@ -2225,7 +2256,8 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     JSON.stringify(national.structuredContent?.managed_bookings),
     /privately-managed-office/,
   );
-  const prepared = await call(prepareOffice, officeArgs, bookingHeaders);
+  const prepared = await call(prepareOffice, standaloneArgs, bookingHeaders);
+  assert.equal(prepared.isError, undefined);
   assert.deepEqual(prepared.structuredContent, issued);
   assert.deepEqual(prepared.content, [
     { type: "text", text: JSON.stringify(issued) },
@@ -2236,29 +2268,45 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     authPath,
     issuePath,
   ]);
-  const privateTicket = {
-    handoff_token: prepared.structuredContent?.handoff_token,
+  const privateTicket = { handoff_token: issued.handoff_token };
+  const upstreamPath = new URL(upstream).pathname;
+  const approvedSend = {
+    ...privateTicket,
+    ...standaloneContext,
+    confirmed: true,
+    care_details,
   };
-  assert.equal(
-    (await call("send_consultation", privateTicket, bookingHeaders)).isError,
-    true,
+  const saved = await call(
+    "send_consultation",
+    { ...approvedSend, context: { kind: "saved_week", ...caseArgs } },
+    bookingHeaders,
+  );
+  assert.equal(saved.isError, true);
+  assert.equal(saved.structuredContent?.status, "saved_week_context");
+  assert.deepEqual(seen.splice(0), [liveGrantPath]);
+  await assertChallenge(
+    rpc("tools/call", {
+      name: saved.structuredContent?.next_tool,
+      arguments: saved.structuredContent?.arguments,
+    }),
+    bookingHeaders.authorization,
+    403,
+    `${baseChallenge}, scope="${readWeekScope}", error="insufficient_scope"`,
   );
   assert.deepEqual(seen.splice(0), [liveGrantPath]);
+
   for (const [name, args] of [
-    ["send_consultation", { ...privateTicket, confirmed: true }],
+    ["send_consultation", approvedSend],
     ["consultation_status", privateTicket],
   ] as const) {
-    assert.deepEqual(
-      (await call(name, args, bookingHeaders)).structuredContent,
-      {
-        status: "sent",
-        receipt: "fixture-receipt",
-      },
-    );
-    assert.deepEqual(seen.splice(0), [
-      liveGrantPath,
-      new URL(upstream).pathname,
+    const result = await call(name, args, bookingHeaders);
+    const receipt = { status: "sent", receipt: "fixture-receipt" };
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(result.structuredContent, receipt);
+    assert.deepEqual(result.content, [
+      { type: "text", text: JSON.stringify(receipt) },
     ]);
+    assert.deepEqual(seen.splice(0), [liveGrantPath, upstreamPath]);
   }
 
   const check = "harbor_check_connection";
@@ -2422,6 +2470,61 @@ const taintedHeaders = {
   "mcp-session-id": "synthetic-client-session",
 };
 
+test("website send gates a legacy app handoff on explicit consultation context", async (t) => {
+  const fetch = offline(t);
+  const approvedSend = { ...handoffArgs, confirmed: true };
+
+  // Replay a cached tool call with the legacy arguments and no OAuth grant.
+  const missing = await call("send_consultation", approvedSend);
+  assert.equal(missing.isError, true);
+  assert.equal(missing.structuredContent?.status, "context_required");
+  assert.match(
+    String(missing.structuredContent?.message),
+    /retry\b.*\bexplicit context\b.*\bother arguments unchanged\b/i,
+  );
+  assert.equal(fetch.mock.callCount(), 0);
+
+  const savedContext = { kind: "saved_week", ...caseArgs };
+  const saved = await call("send_consultation", {
+    ...approvedSend,
+    context: savedContext,
+  });
+  assert.equal(saved.isError, true);
+  const redirect = saved.structuredContent;
+  assert.ok(redirect && typeof redirect.message === "string");
+  assert.deepEqual(redirect, {
+    status: "saved_week_context",
+    next_tool: "harbor_get_first_weeks",
+    arguments: caseArgs,
+    required_scope: "harbor:first-week:read",
+    message: redirect.message,
+  });
+  assert.deepEqual(saved.content, [
+    { type: "text", text: JSON.stringify(redirect) },
+  ]);
+  assert.ok(!JSON.stringify(saved).includes(handoff));
+  assert.equal(fetch.mock.callCount(), 0);
+
+  for (const invalid of [
+    { context: null },
+    { context: { kind: "other" } },
+    { context: { kind: "saved_week" } },
+    { context: { ...savedContext, case_id: "not-a-uuid" } },
+    { context: { ...savedContext, extra: true } },
+    { context: { kind: "standalone", ...caseArgs } },
+    { ...standaloneContext, ...caseArgs },
+  ]) {
+    const rejected = await call("send_consultation", {
+      ...approvedSend,
+      ...invalid,
+    });
+    assert.equal(rejected.isError, true, JSON.stringify(invalid));
+    assert.equal(rejected.structuredContent, undefined);
+    assert.match(JSON.stringify(rejected.content), /invalid arguments/i);
+    assert.equal(fetch.mock.callCount(), 0);
+  }
+});
+
 test("legacy calls use only the fixed upstream and forward credentials by tool scope", async (t) => {
   const issuedGrant = {
     approval_url: `${upstream.replace(/\/mcp$/, "")}/approve/${requestId}`,
@@ -2430,6 +2533,16 @@ test("legacy calls use only the fixed upstream and forward credentials by tool s
   };
   const receipt = { status: "sent", receipt: { id: requestId } };
   const firstWeek = { case_id: caseId, revision: 3, status: "draft" };
+  const send = {
+    name: "send_consultation",
+    args: {
+      ...handoffArgs,
+      confirmed: true,
+      care_details: "Please discuss hourly rates.",
+    },
+    auth: null,
+    body: receipt,
+  };
   const expected = [
     ...scopedCalls.map(([name, args]) => ({
       name,
@@ -2438,16 +2551,8 @@ test("legacy calls use only the fixed upstream and forward credentials by tool s
       body: firstWeek,
     })),
     { name: "request_grant", args: grantArgs, auth: null, body: issuedGrant },
-    {
-      name: "send_consultation",
-      args: {
-        ...handoffArgs,
-        confirmed: true,
-        care_details: "Please discuss hourly rates.",
-      },
-      auth: null,
-      body: receipt,
-    },
+    send,
+    send, // An exact retry must forward the same handoff token and payload.
     {
       name: "consultation_status",
       args: handoffArgs,
@@ -2484,7 +2589,11 @@ test("legacy calls use only the fixed upstream and forward credentials by tool s
   );
 
   for (const { name, args, auth, body } of expected) {
-    const result = await call(name, args, taintedHeaders);
+    const result = await call(
+      name,
+      name === "send_consultation" ? { ...args, ...standaloneContext } : args,
+      taintedHeaders,
+    );
     assert.notEqual(result.isError, true, name);
     assert.deepEqual(result.structuredContent, body, name);
     assert.deepEqual(
@@ -2540,7 +2649,13 @@ test("missing or malformed grants, invalid handoff tokens, and unconfirmed sends
     { handoff_token: "invalid", confirmed: true },
   ]) {
     assert.equal(
-      (await call("send_consultation", args, taintedHeaders)).isError,
+      (
+        await call(
+          "send_consultation",
+          { ...args, ...standaloneContext },
+          taintedHeaders,
+        )
+      ).isError,
       true,
     );
   }
@@ -2629,6 +2744,7 @@ test("a ticket bound to different care details returns content_mismatch without 
   );
   const result = await call("send_consultation", {
     ...handoffArgs,
+    ...standaloneContext,
     confirmed: true,
     care_details: " Weekday care\r\nTwo mornings ",
   });
@@ -2637,6 +2753,7 @@ test("a ticket bound to different care details returns content_mismatch without 
 });
 
 test("public preview checks the delivery service with only the office and ZIP", async (t) => {
+  t.after(configureOAuth());
   const provider_id = "north-jersey-hp-hp0104400";
   const zip = "07928";
   let status = "delivery_disabled";
@@ -2680,21 +2797,17 @@ test("public preview checks the delivery service with only the office and ZIP", 
     const result = await call(
       "prepare_consultation",
       { provider_id, zip, care_details: "Synthetic Saturday note" },
-      taintedHeaders,
+      expected === "ready" ? {} : taintedHeaders,
     );
+    assert.equal(result.isError, undefined);
     const data = result.structuredContent;
+    assert.ok(data && Array.isArray(data.routes));
     assert.equal(data?.delivery_status, expected);
     assert.match(
       JSON.stringify(data?.submission_request),
       /Synthetic Saturday note/,
     );
-    const email = (
-      data?.routes as Array<{
-        channel: string;
-        state: string;
-        after_approval_tool?: string;
-      }>
-    ).find((r) => r.channel === "email");
+    const email = data.routes.find((r) => r.channel === "email");
     const blocked = ["unsupported", "delivery_disabled"].includes(expected);
     assert.equal(email?.state, blocked ? "unavailable" : "handoff_required");
     assert.equal(

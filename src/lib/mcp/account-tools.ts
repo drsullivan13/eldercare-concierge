@@ -112,6 +112,20 @@ const confirm = z
   .describe(
     "Set true only after the family separately confirms these exact details and effects.",
   );
+export const consultationContext = z
+  .discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("standalone") }),
+    z.strictObject({ kind: z.literal("saved_week"), case_id: z.uuid() }),
+  ])
+  .optional();
+
+const consultationContextUsage =
+  'Use what the family has already said to determine whether this is a separate consultation or part of a saved care week. Ask only if that is unclear. Never default to a separate consultation or guess the context or case ID. Pass context: {"kind":"standalone"} for a separate consultation, or {"kind":"saved_week","case_id":"<known case ID>"} for a saved care week.';
+const consultationContextRetry =
+  "Retry the same tool call with explicit context, keeping the other arguments unchanged.";
+const savedWeekConsultationRead =
+  "For a saved week, use harbor_get_first_weeks with the exact case_id and its own harbor:first-week:read account permission to review the current terms. If that read is unavailable, do not bypass it. Never substitute standalone outreach or booking (even with a signed-in Harbor app ticket) or start the full week instead.";
+export const consultationContextGuidance = `${consultationContextUsage} On context_required: ${consultationContextRetry} ${savedWeekConsultationRead}`;
 
 const interviewResult = {
   status: z.literal("completed"),
@@ -254,6 +268,31 @@ function result(
     content: [{ type: "text", text: JSON.stringify(body) }],
     ...(isError && { isError: true }),
   };
+}
+
+export function consultationContextResponse(
+  context: z.infer<typeof consultationContext>,
+): CallToolResult | undefined {
+  if (context === undefined)
+    return result(
+      {
+        status: "context_required",
+        message: `${consultationContextUsage} ${consultationContextRetry}`,
+      },
+      true,
+    );
+  if (context.kind === "saved_week")
+    return result(
+      {
+        status: "saved_week_context",
+        next_tool: "harbor_get_first_weeks",
+        arguments: { case_id: context.case_id },
+        required_scope: "harbor:first-week:read",
+        message:
+          "This request did not contact an office. Harbor does not yet support sending an inquiry on its own for a saved week. If you need the current plan, read this case with the indicated permission. Offer an unsent preview if helpful. Do not retry as standalone or start the week instead.",
+      },
+      true,
+    );
 }
 
 async function draftFirstWeek(
@@ -409,7 +448,7 @@ function publicWorkspace(body: Record<string, unknown>) {
 }
 
 export const savedWeekInquiryGuidance =
-  "For a saved week, apply its current terms across all consultation tools. If inquiries or the required contact are prohibited, offer to revise the terms in Harbor before any inquiry. If only booking is prohibited, the family may explicitly authorize an inquiry. Inquiry approval does not start the week or authorize booking.";
+  "For a saved week, apply its current terms across all consultation tools. If inquiries or the required contact are prohibited, offer to revise the terms in Harbor before any inquiry. If only booking is prohibited, the family may explicitly authorize an inquiry. Inquiry approval does not start the week or authorize booking. Harbor can preview an inquiry for a saved week, but cannot yet send that inquiry on its own.";
 
 export function registerWebsiteAccountTools(
   server: McpServer,
@@ -758,25 +797,40 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_prepare_office_contact",
     "harbor:bookings:write",
-    "Use public prepare_consultation for preview-only requests. When the family wants to proceed with outreach, prepare a private, assistant-only token for the selected reviewed North Jersey office and care ZIP. This sends nothing and requires no link, phone number, or email input. Never show the token to the family. Present the exact office and ZIP and explain that the standard consultation request shares the verified account email, sends no preferred window, and does not book care. Bind the same optional family-authored care_details shown in the preview. An explicit instruction to send the disclosed details and verified account email to this office is approval. Use send_consultation with confirmed=true and the identical details. Ask only if approval is missing. If delivery is unknown, use consultation_status and do not resend.",
+    `Use public prepare_consultation for preview-only requests. ${consultationContextGuidance} For standalone outreach, prepare a private, assistant-only token for the selected reviewed North Jersey office and care ZIP. This sends nothing and requires no link, phone number, or email input. Never show the token to the family. Present the exact office and ZIP and explain that the standard consultation request shares the verified account email, sends no preferred window, and does not book care. Bind the same optional family-authored care_details shown in the preview. An explicit instruction to send the disclosed details and verified account email to this office is approval. Use send_consultation with explicit standalone context, confirmed=true and the identical details. Ask only if approval is missing. If delivery is unknown, use consultation_status and do not resend.`,
     z.strictObject({
       provider_id: officeID,
       zip: z.string().regex(/^0[78][0-9]{3}$/),
       care_details: careDetails.optional(),
+      context: consultationContext,
     }),
     { ...write, idempotentHint: false },
-    prepareOfficeContact,
+    async ({ provider_id, zip, care_details, context }, account) =>
+      consultationContextResponse(context) ??
+      prepareOfficeContact(
+        {
+          provider_id,
+          zip,
+          ...(care_details === undefined ? {} : { care_details }),
+        },
+        account,
+      ),
   );
 
   register(
     "harbor_book_consultation",
     "harbor:bookings:write",
-    "Request one consultation within the selected window using the office scheduler or an automated phone call. Show the office, window, contact details and that the verified account email may be shared. Wait for separate explicit family confirmation before submitting. Use a stable requestId; check history before retrying uncertain delivery. Does not book care.",
-    z.strictObject({ ...instruction, confirmed: confirm }),
+    `Request one standalone consultation within the selected window using the office scheduler or an automated phone call. ${consultationContextGuidance} Show the office, window, contact details and that the verified account email may be shared. Wait for separate explicit family confirmation before submitting. Use a stable requestId; check history before retrying uncertain delivery. Does not book care.`,
+    z.strictObject({
+      ...instruction,
+      confirmed: confirm,
+      context: consultationContext,
+    }),
     externalWrite,
-    ({ confirmed, ...body }) =>
-      confirmed &&
-      send(consultationRoute.POST, "/api/consultations", "POST", body),
+    async ({ confirmed, context, ...body }) =>
+      consultationContextResponse(context) ??
+      (confirmed &&
+        send(consultationRoute.POST, "/api/consultations", "POST", body)),
   );
 
   register(
@@ -829,7 +883,7 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_book_public_form_consultation",
     "harbor:bookings:write",
-    "Queue one public-form consultation request. First read the office terms with harbor_get_public_form_booking and present the full current consent and note with the exact office, time window and contact details. Submit only after separate explicit family approval of those terms. The website checks the consent version and verified email. A queued request is not a confirmed appointment.",
+    `Queue one standalone public-form consultation request. ${consultationContextGuidance} First read the office terms with harbor_get_public_form_booking and present the full current consent and note with the exact office, time window and contact details. Submit only after separate explicit family approval of those terms. The website checks the consent version and verified email. A queued request is not a confirmed appointment.`,
     z.strictObject({
       providerId: publicFormId,
       requestId: bookingId,
@@ -840,14 +894,16 @@ export function registerWebsiteAccountTools(
       consentVersion: z.string().min(1),
       expectedEmail: z.string().min(1),
       confirmed: confirm,
+      context: consultationContext,
     }),
     externalWrite,
-    ({ confirmed, ...body }) =>
-      confirmed &&
-      send(publicFormRoute.POST, "/api/public-form-bookings", "POST", {
-        ...body,
-        action: "bookWindow",
-      }),
+    async ({ confirmed, context, ...body }) =>
+      consultationContextResponse(context) ??
+      (confirmed &&
+        send(publicFormRoute.POST, "/api/public-form-bookings", "POST", {
+          ...body,
+          action: "bookWindow",
+        })),
   );
 
   register(

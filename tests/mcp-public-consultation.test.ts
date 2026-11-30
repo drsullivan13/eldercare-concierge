@@ -36,12 +36,15 @@ function assertStructuredContent(
   );
 }
 
-async function connect(t: TestContext) {
+async function connect(
+  t: TestContext,
+  checkEmail?: Parameters<typeof registerPublicConsultation>[1],
+) {
   const fetch = t.mock.method(globalThis, "fetch", async () => {
     throw new Error("Public consultation tools must not fetch");
   });
   const server = new McpServer({ name: "harbor-test", version: "1.0.0" });
-  registerPublicConsultation(server);
+  registerPublicConsultation(server, checkEmail);
   const client = new Client({ name: "official-sdk-test", version: "1.0.0" });
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
@@ -201,6 +204,10 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
   );
   assert.equal(routes[0].next_tool, "harbor_prepare_office_contact");
   assert.equal(routes[0].after_approval_tool, "send_consultation");
+  assert.match(
+    routes[0].instructions,
+    /only if the family explicitly wants to proceed.*context: \{ kind: "standalone" \}/i,
+  );
   assert.equal(routes[1].phone, "+19733601500");
   assert.equal(routes[1].phone_source, source);
   assert.ok(
@@ -270,7 +277,7 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
   });
   assert.match(
     String(message),
-    /standard submission request inline.*Finish a preview-only turn here without sign-in.*When the family chooses to proceed, obtain a private handoff for this exact office and ZIP with harbor_prepare_office_contact when connected via Harbor OAuth.*or use a matching signed-in Harbor app handoff/,
+    /standard submission request inline.*Finish a preview-only turn here without sign-in/,
   );
   assert.match(
     String(message),
@@ -285,6 +292,64 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
   assert.deepEqual(response.content, [
     { type: "text", text: JSON.stringify(data) },
   ]);
+});
+
+function assertSavedWeekGuidance(value: unknown) {
+  const guidance = String(value);
+  assert.match(
+    guidance,
+    /saved.week consultation questions.*harbor_get_first_weeks/i,
+  );
+  assert.match(guidance, /even if the family expresses interest/i);
+  assert.match(guidance, /do not.*standalone.*ticket/i);
+  assert.match(guidance, /do not ask.*case (?:IDs|information)/i);
+  assert.match(guidance, /does not verify saved.week permissions/i);
+}
+
+test("public preview keeps saved-week questions out of standalone preparation", async (t) => {
+  const client = await connect(t);
+  const { tools } = await client.listTools();
+  const tool = tools.find(({ name }) => name === "prepare_consultation");
+  assert.ok(tool);
+  assertSavedWeekGuidance(tool.description);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties ?? {}).sort(), [
+    "care_details",
+    "provider_id",
+    "window_end",
+    "window_start",
+    "zip",
+  ]);
+  const preview = await client.callTool({
+    name: "prepare_consultation",
+    arguments: { provider_id: madison, zip },
+  });
+  assertStructuredContent(preview.structuredContent);
+  for (const guidance of [
+    tool.description,
+    preview.structuredContent.message,
+  ]) {
+    assertSavedWeekGuidance(guidance);
+    assert.match(
+      String(guidance),
+      /explicitly.*standalone.*harbor_prepare_office_contact.*context: \{ kind: "standalone" \}/i,
+    );
+  }
+});
+
+test("unavailable-email and no-ZIP previews still direct saved-week questions to readback", async (t) => {
+  const client = await connect(t, async () => "unavailable");
+  for (const [args, deliveryStatus] of [
+    [{ provider_id: madison, zip }, "unavailable"],
+    [{ provider_id: wellCare }, undefined],
+  ] as const) {
+    const reply = await client.callTool({
+      name: "prepare_consultation",
+      arguments: args,
+    });
+    assertStructuredContent(reply.structuredContent);
+    assert.equal(reply.structuredContent.delivery_status, deliveryStatus);
+    assertSavedWeekGuidance(reply.structuredContent.message);
+  }
 });
 
 test("both public tools use reviewed branch names and retain an unmapped registry name", async (t) => {
@@ -520,6 +585,7 @@ test("configured Harbor booking routes show the next check and the separately ap
     });
     const data = response.structuredContent;
     assertStructuredContent(data);
+    assertSavedWeekGuidance(data.message);
     assert.ok(Array.isArray(data.routes));
     assert.ok(!JSON.stringify(response).includes("fixture-carrier-secret"));
     return data.routes;

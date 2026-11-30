@@ -35,6 +35,10 @@ const readOnly = {
   idempotentHint: true,
   openWorldHint: false,
 };
+const savedWeekGuidance =
+  "For saved-week consultation questions, use harbor_get_first_weeks to read the current terms if authorized. Do not create a standalone send ticket for a saved week, even if the family expresses interest. Do not ask the family for case IDs or other private case information. This public preview does not verify saved-week permissions.";
+const standalonePreparation =
+  'Only if the family explicitly wants to proceed with a separate standalone consultation, use harbor_prepare_office_contact with context: { kind: "standalone" } and Harbor OAuth booking write access for the exact verified office and ZIP, or use a matching signed-in Harbor app handoff.';
 const eastern = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York",
   year: "numeric",
@@ -196,8 +200,7 @@ export function registerPublicConsultation(
   server.registerTool(
     "prepare_consultation",
     {
-      description:
-        "Prepare the chosen office’s initial consultation details and standard submission_request to show inline. Use this public tool first for a draft, including when the family says to wait for approval. Show the preview before requesting sign-in or a handoff. Include the family's ZIP for coverage verification. Use the returned routes for this office. The preview does not mean sending is enabled. Obtain a private handoff for the exact verified office and ZIP with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching signed-in Harbor app handoff. For a standard preview, supply only provider_id and zip. Copy only the exact words the family addressed to intake into care_details. Keep inferred dates, explanations, and private context outside that note. An explicit send instruction for the named office after disclosure of the details and verified reply email is approval. Do not ask twice. The editable draft and optional Harbor review link are separate. WellCare and Elderly Savior links support preferred windows of 30 minutes to seven days within the next 31 days, as whole UTC minutes ending in :00.000Z. The window inputs only prefill the review or editable draft. This tool cannot contact offices or book care.",
+      description: `Preview the chosen office’s initial consultation details and standard submission_request inline, including when the family says to wait for approval. No sign-in or private handoff is needed to preview. ${savedWeekGuidance} For a standard preview, supply only provider_id and the service ZIP for coverage verification. Copy only the exact words the family addressed to intake into optional care_details. Keep inferred dates, explanations, and private context outside that note. The returned routes describe standalone options for this office; the preview does not mean sending is enabled. ${standalonePreparation} An explicit send instruction for the named office after disclosure of the details and verified reply email is approval. Do not ask twice. The editable draft and optional Harbor review link are separate. WellCare and Elderly Savior links support preferred windows of 30 minutes to seven days within the next 31 days, as whole UTC minutes ending in :00.000Z. The window inputs only prefill the review or editable draft. This tool cannot contact offices or book care.`,
       inputSchema: z
         .object({
           provider_id: z.string().regex(officeId),
@@ -229,7 +232,7 @@ export function registerPublicConsultation(
         return result(
           {
             status: "zip_required",
-            message: "Ask for the service ZIP to verify this office.",
+            message: "A service ZIP is needed to verify this office.",
           },
           true,
         );
@@ -281,7 +284,24 @@ export function registerPublicConsultation(
         provider,
         undefined,
         deliveryStatus,
+      ).map((route) =>
+        route.channel === "email" &&
+        route.next_tool === "harbor_prepare_office_contact"
+          ? {
+              ...route,
+              instructions: `${standalonePreparation} Sending depends on the configured delivery route. Show the exact request, including any family care details, and disclose verified account email sharing. A subsequent instruction to send to this office is sufficient approval. Use identical details for the handoff and send.`,
+            }
+          : route,
       );
+      const previewGuidance = routes.some(
+        (route) => route.channel === "email" && route.state === "unavailable",
+      )
+        ? "Display submission_request.subject and submission_request.body verbatim as a plain-text preview in chat. Preserve the family’s words. Leave personal email composers closed. Explain that Harbor email is unavailable here. Harbor would share the email verified on the family’s Harbor account with this office’s intake team for replies. The assistant account and personal mail app are separate. For a separate standalone consultation, offer a published route for this office."
+        : office && routes[0]?.channel !== "email"
+          ? "Show the first suggested Harbor route. Use its next tool only if the family explicitly wants to proceed with a separate standalone consultation. Show the family what Harbor would do and share, and require explicit approval for that action. For email, a send instruction for the named office and disclosed text and reply email already gives approval. An email preview excludes the preferred window."
+          : zip
+            ? `Show the selected office, service ZIP and standard submission request inline. Explain that it shares the family’s account email for replies and any included family notes. Separate window inputs are omitted from this email. The preview does not confirm that sending is available. Finish a preview-only turn here without sign-in or a private handoff. ${standalonePreparation} Pass identical care_details at each step. An explicit instruction to send the disclosed request and reply email to the named office counts as approval. With approval and a matching handoff, use send_consultation without asking again. If approval is missing, ask once before sending. Never show the private handoff in replies or links. If no handoff is available, offer the editable contact request or reviewed contact options instead. The Harbor review link is optional.`
+            : "Show the editable contact request inline. The Harbor review link is optional. This draft cannot be submitted here. Require explicit family approval before using the draft for a separate standalone consultation.";
       return result({
         status: "ready_for_family_review",
         routes,
@@ -316,15 +336,7 @@ export function registerPublicConsultation(
           },
         }),
         approval_required: true,
-        message: routes.some(
-          (route) => route.channel === "email" && route.state === "unavailable",
-        )
-          ? "Display submission_request.subject and submission_request.body verbatim as a plain-text preview in chat. Preserve the family’s words. Leave personal email composers closed. Explain that Harbor email is unavailable here. Harbor would share the email verified on the family’s Harbor account with this office’s intake team for replies. The assistant account and personal mail app are separate. Offer a published route for this office. Nothing has been sent or booked."
-          : office && routes[0]?.channel !== "email"
-            ? "Use the first suggested Harbor route and its next tool. Show the family what Harbor would do and share, and require explicit approval for that action. For email, a send instruction for the named office and disclosed text and reply email already gives approval. An email preview excludes the preferred window. Nothing has been sent or booked."
-            : zip
-              ? "Show the selected office, service ZIP and standard submission request inline. Explain that it shares the family’s account email for replies and any included family notes. Separate window inputs are omitted from this email. The preview does not confirm that sending is available. Finish a preview-only turn here without sign-in. When the family chooses to proceed, obtain a private handoff for this exact office and ZIP with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching signed-in Harbor app handoff. Pass identical care_details at each step. An explicit instruction to send the disclosed request and reply email to the named office counts as approval. With a matching handoff, use send_consultation without asking again. Otherwise ask once before sending. Never show the private handoff in replies or links. If no handoff is available, offer the editable contact request or reviewed contact options instead. The Harbor review link is optional. Nothing has been sent or booked."
-              : "Show the editable contact request inline. The Harbor review link is optional. This draft cannot be submitted here. Require explicit family approval before using the draft. Nothing has been sent or booked.",
+        message: `${savedWeekGuidance} ${previewGuidance} Nothing has been sent or booked.`,
       });
     },
   );

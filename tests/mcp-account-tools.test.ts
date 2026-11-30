@@ -20,11 +20,59 @@ const owner = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
 const requestId = "33333333-3333-4333-8333-333333333333";
 const providerId = "north-jersey-hp-hp0265900";
+const standalone = { kind: "standalone" };
+const savedWeek = {
+  kind: "saved_week",
+  case_id: "AbCd1234-5678-4def-8abc-123456789aBc",
+};
 
 function structuredFields(value: unknown): Record<string, unknown> | undefined {
   if (value === undefined) return;
   assert.ok(value && typeof value === "object" && !Array.isArray(value));
   return Object.fromEntries(Object.entries(value));
+}
+
+async function checkConsultationContext(
+  call: (patch?: Record<string, unknown>) => Promise<Record<string, unknown>>,
+  label: string,
+) {
+  const missing = await call();
+  assert.equal(missing.isError, true, label);
+  assert.equal(
+    structuredFields(missing.structuredContent)?.status,
+    "context_required",
+    label,
+  );
+  const saved = await call({ context: savedWeek });
+  assert.equal(saved.isError, true, label);
+  const { message, ...handoff } =
+    structuredFields(saved.structuredContent) ?? {};
+  assert.ok(typeof message === "string" && message.trim(), label);
+  assert.deepEqual(
+    handoff,
+    {
+      status: "saved_week_context",
+      next_tool: "harbor_get_first_weeks",
+      arguments: { case_id: savedWeek.case_id },
+      required_scope: "harbor:first-week:read",
+    },
+    label,
+  );
+
+  for (const context of [
+    null,
+    "standalone",
+    { kind: "unknown" },
+    { kind: "saved_week", case_id: "not-a-uuid" },
+    { kind: "saved_week" },
+    { kind: "standalone", case_id: savedWeek.case_id },
+    { ...savedWeek, extra: true },
+  ]) {
+    const invalid = await call({ context });
+    const detail = `${label}: ${JSON.stringify(context)}`;
+    assert.equal(invalid.isError, true, detail);
+    assert.equal(invalid.structuredContent, undefined, detail);
+  }
 }
 
 test("website route account context isolates concurrent fake users and keeps configuration gates", async (t) => {
@@ -138,10 +186,11 @@ test("office-contact preparation validates both sides of the Edge request", asyn
   assert.ok(config);
   const token = "fixture-account-jwt";
   const scoped = projectClient(config, token);
-  const args = { provider_id: providerId, zip: "07928" };
-  let expectedBody: Record<string, string> = args;
+  const functions = t.mock.getter(scoped, "functions");
+  const body = { provider_id: providerId, zip: "07928" };
+  const args = { ...body, context: standalone };
+  let expectedBody: Record<string, string> = body;
   const path = "first-week-agent/consultation-handoff";
-  const name = "harbor_prepare_office_contact";
   const ticket = {
     handoff_token: "ba".repeat(32),
     expires_at: new Date(Date.now() + 60_000).toISOString(),
@@ -170,35 +219,44 @@ test("office-contact preparation validates both sides of the Edge request", asyn
     await server.close();
   });
   const prepare = (arguments_: Record<string, unknown> = args) =>
-    client.callTool({ name, arguments: arguments_ });
+    client.callTool({
+      name: "harbor_prepare_office_contact",
+      arguments: arguments_,
+    });
+  await checkConsultationContext(
+    (patch) => prepare({ ...body, ...patch }),
+    "office contact",
+  );
+  assert.equal(functions.mock.callCount(), 0);
+  assert.equal(fetch.mock.callCount(), 0);
   for (const invalid of [
     { ...args, provider_id: "Senior Helpers" },
     { ...args, zip: "10001" },
-    { provider_id: providerId },
+    { provider_id: providerId, context: args.context },
     { ...args, phone: "2015550100" },
     { ...args, url: "https://untrusted.example" },
   ]) {
     assert.equal((await prepare(invalid)).isError, true);
   }
-  for (const target of [
+  const denied = [
     "first-week-agent",
     "first-week-agent/mcp",
     `${path}/`,
     `${path}?extra=1`,
-  ]) {
-    assert.ok((await scoped.functions.invoke(target, { body: args })).error);
-  }
+  ];
+  for (const target of denied)
+    assert.ok((await scoped.functions.invoke(target, { body })).error);
   assert.ok((await scoped.functions.invoke(path, { method: "GET" })).error);
   assert.ok(
     (
       await scoped.functions.invoke(path, {
-        body: args,
+        body,
         headers: { Authorization: "Bearer other" },
       })
     ).error,
   );
   assert.ok(
-    (await projectClient(config).functions.invoke(path, { body: args })).error,
+    (await projectClient(config).functions.invoke(path, { body })).error,
   );
   assert.equal(fetch.mock.callCount(), 0);
 
@@ -234,7 +292,7 @@ test("office-contact preparation validates both sides of the Edge request", asyn
   response = () => Response.json({ ...ticket, ...privateDetail });
   assert.deepEqual((await prepare()).structuredContent, ticket);
   expectedBody = {
-    ...args,
+    ...body,
     care_details: "Help with meals.\nWeekday mornings.",
   };
   assert.deepEqual(
@@ -252,6 +310,10 @@ test("office-contact preparation validates both sides of the Edge request", asyn
 test("scoped tools exercise website CAS, ownership, follow-up and booking approval", async (t) => {
   const { env } = process;
   const eventTypeUri = "https://api.calendly.com/event_types/fixture";
+  const eventUri = "https://api.calendly.com/scheduled_events/fixture";
+  const familyEmail = "fixture@example.invalid";
+  const officePhone = "+12015550199";
+  const callSid = `CA${"a".repeat(32)}`;
   const windowStart = new Date(Date.now() + 86_400_000).toISOString();
   const windowEnd = new Date(Date.parse(windowStart) + 3_600_000).toISOString();
   const values = {
@@ -263,6 +325,13 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
       [providerId]: { tokenEnv: "HARBOR_CALENDLY_TOKEN_FIXTURE", eventTypeUri },
     }),
     HARBOR_CALENDLY_TOKEN_FIXTURE: "fake-scheduler-token",
+    HARBOR_PHONE_AGENCIES: JSON.stringify({ [providerId]: officePhone }),
+    HARBOR_BOOKING_ORIGIN: "https://harbor.invalid",
+    HARBOR_BOOKING_FROM: "+12015550198",
+    TWILIO_ACCOUNT_SID: "fixture-account",
+    TWILIO_AUTH_TOKEN: "fixture-auth",
+    RESEND_API_KEY: "fixture-resend",
+    HARBOR_INVITE_FROM: "harbor@example.invalid",
   };
   const previous = Object.fromEntries(
     Object.keys(values).map((key) => [key, env[key]]),
@@ -312,7 +381,23 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   let ownerChecks = 0;
   let verified = true;
   let schedulerReads = 0;
+  let fetches = 0;
+  const routeBodies: unknown[] = [];
+  const submitted: string[] = [];
+  const bookings = new Map<string, Record<string, unknown>>();
   const rpcCalls: string[] = [];
+  const readJson = Request.prototype.json;
+  t.mock.method(Request.prototype, "json", async function (this: Request) {
+    const body: unknown = await readJson.call(this);
+    const url = new URL(this.url);
+    if (
+      this.method === "POST" &&
+      url.pathname === "/api/consultations" &&
+      !url.search
+    )
+      routeBodies.push(body);
+    return body;
+  });
   const scopes = new Set([
     "harbor:workspace:read",
     "harbor:workspace:write",
@@ -322,10 +407,30 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
     "harbor:outreach:write",
   ]);
   const fakeFetch: typeof fetch = async (resource, init) => {
+    fetches++;
     const target = new URL(String(resource));
     if (target.origin === "https://api.calendly.com") {
+      if (target.pathname === "/invitees") {
+        assert.equal(init?.method, "POST");
+        const body = JSON.parse(String(init.body));
+        assert.equal(body.tracking.utm_content, requestId);
+        assert.equal(body.invitee.email, familyEmail);
+        submitted.push("calendly");
+        return Response.json(
+          {
+            resource: {
+              uri: `${eventUri}/invitees/family`,
+              event: eventUri,
+              status: "active",
+              email: familyEmail,
+            },
+          },
+          { status: 201 },
+        );
+      }
       assert.equal(init?.method, "GET");
       schedulerReads++;
+      if (target.href === eventUri) return new Response(null, { status: 403 });
       if (target.href === eventTypeUri)
         return Response.json({
           resource: { uri: eventTypeUri, active: true, duration: 30 },
@@ -341,6 +446,18 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
           { status: "available", start_time: windowEnd, invitees_remaining: 1 },
         ],
       });
+    }
+    if (target.origin === "https://api.twilio.com") {
+      assert.equal(init?.method, "POST");
+      assert.equal(
+        target.pathname,
+        "/2010-04-01/Accounts/fixture-account/Calls.json",
+      );
+      const body = new URLSearchParams(String(init.body));
+      assert.equal(body.get("To"), officePhone);
+      assert.equal(new URL(body.get("Url")!).searchParams.get("id"), other);
+      submitted.push("phone");
+      return Response.json({ sid: callSid });
     }
     assert.equal(
       target.origin,
@@ -362,8 +479,31 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
       return Response.json([]);
     }
     if (target.pathname === "/rest/v1/consultation_bookings") {
+      if (init?.method === "POST") {
+        const claim = JSON.parse(String(init.body));
+        assert.equal(claim.user_id, owner);
+        assert.equal(claim.invitee_email, familyEmail);
+        if (bookings.has(claim.id))
+          return Response.json({ code: "23505" }, { status: 409 });
+        bookings.set(claim.id, claim);
+        return new Response(null, { status: 201 });
+      }
       assert.equal(target.searchParams.get("user_id"), `eq.${owner}`);
-      return Response.json([]);
+      const id = target.searchParams.get("id")?.slice(3);
+      const row = id ? bookings.get(id) : undefined;
+      if (init?.method === "PATCH") {
+        if (row) Object.assign(row, JSON.parse(String(init.body)));
+        if (!target.searchParams.has("select"))
+          return new Response(null, { status: 204 });
+      }
+      return Response.json(
+        new Headers(init?.headers).get("accept") ===
+          "application/vnd.pgrst.object+json"
+          ? row
+          : row
+            ? [row]
+            : [],
+      );
     }
     const args = JSON.parse(String(init?.body));
     const rpc = target.pathname.split("/").at(-1);
@@ -448,9 +588,16 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
           replayed: true,
         });
       case "request_public_form_booking":
-        assert.equal(args.p_expected_email, "fixture@example.invalid");
-        assert.equal(args.p_consent_version, "elderly-savior-v1");
-        assert.equal(args.p_phone, "+12015550100");
+        assert.deepEqual(args, {
+          p_request_id: requestId,
+          p_provider_id: providerId,
+          p_window_start: windowStart,
+          p_window_end: windowEnd,
+          p_name: "Fixture Family",
+          p_expected_email: familyEmail,
+          p_consent_version: "elderly-savior-v1",
+          p_phone: "+12015550100",
+        });
         return Response.json({ status: "queued" });
       default:
         assert.fail(`Unexpected RPC ${rpc}`);
@@ -469,7 +616,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
           data: {
             user: {
               id: owner,
-              email: "fixture@example.invalid",
+              email: familyEmail,
               email_confirmed_at: verified ? revision : null,
             },
           },
@@ -639,7 +786,11 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
     ).structuredContent?.status,
     404,
   );
-  assert.equal((await call("book_consultation", consultation)).isError, true);
+  assert.equal(
+    (await call("book_consultation", { ...consultation, context: standalone }))
+      .isError,
+    true,
+  );
   assert.equal(schedulerReads, 0);
   assert.deepEqual(
     (await call("consultation_availability", consultation)).structuredContent,
@@ -684,9 +835,9 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   );
   assert.equal(schedulerReads, 4);
   assert.equal(
-    (await call("book_consultation", { ...previewWindow, confirmed: true }))
-      .isError,
-    true,
+    (await call("book_consultation", { ...consultation, confirmed: true }))
+      .structuredContent?.status,
+    403,
   );
   scopes.add("harbor:bookings:write");
   assert.equal(
@@ -711,6 +862,46 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   );
   verified = true;
   assert.equal(schedulerReads, 4);
+
+  scopes.delete("harbor:first-week:read");
+  async function checkBlocked(
+    name: string,
+    args: Record<string, unknown>,
+    label: string,
+  ) {
+    const before = { fetches, ownerChecks };
+    await checkConsultationContext(
+      (patch) => call(name, { ...args, ...patch }),
+      label,
+    );
+    assert.deepEqual({ fetches, ownerChecks }, before, label);
+  }
+  for (const channel of ["calendly", "phone"]) {
+    const body = {
+      ...consultation,
+      ...(channel === "phone" && { requestId: other, phone: "+12015550100" }),
+    };
+    if (channel === "phone") env.HARBOR_CALENDLY_AGENCIES = "{}";
+    const before = routeBodies.length;
+    const args = { ...body, confirmed: true };
+    await checkBlocked("book_consultation", args, channel);
+    const book = () =>
+      call("book_consultation", { ...args, context: standalone });
+    const first = await book();
+    assert.equal(first.isError, undefined, channel);
+    const receipt = structuredFields(first.structuredContent?.booking);
+    assert.equal(receipt?.id, args.requestId, channel);
+    assert.equal(receipt?.source, channel);
+    assert.equal(
+      receipt?.status,
+      channel === "phone" ? "submitting" : "confirmed",
+    );
+    assert.deepEqual(await book(), first, channel);
+    assert.deepEqual(routeBodies.slice(before), [body, body], channel);
+  }
+  assert.deepEqual(submitted, ["calendly", "phone"]);
+  assert.equal(bookings.get(other)?.call_sid, callSid);
+
   const booking = {
     requestId,
     providerId,
@@ -719,11 +910,16 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
     name: "Fixture Family",
     phone: "(201) 555-0100",
     consentVersion: "elderly-savior-v1",
-    expectedEmail: "fixture@example.invalid",
+    expectedEmail: familyEmail,
     confirmed: true,
   };
+  await checkBlocked("book_public_form_consultation", booking, "public form");
   const book = (patch: Record<string, unknown> = {}) =>
-    call("book_public_form_consultation", { ...booking, ...patch });
+    call("book_public_form_consultation", {
+      ...booking,
+      context: standalone,
+      ...patch,
+    });
   assert.equal((await book({ confirmed: false })).isError, true);
   assert.equal(
     (await book({ consentVersion: "obsolete" })).structuredContent?.status,
@@ -813,19 +1009,24 @@ test("calendar downloads use the verified source receipt and never send a form i
         const row: Record<string, unknown> = isForm ? formRow : managed;
         assert.ok(q.get("id")?.startsWith("eq."));
         const columns = q.get("select")!.split(",");
+        const emailLookup = columns.includes("invite_delivery");
         assert.doesNotMatch(
           columns.join(","),
-          /\*|receipt|invitee_email|invitee_name|invitee_phone|invitee_uri|event_uri/,
+          /\*|receipt|invitee_name|invitee_phone|invitee_uri|event_uri/,
         );
+        assert.equal(columns.includes("invitee_email"), emailLookup);
         let receiptPresent: boolean;
         if (isForm) {
           assert.equal(q.get("receipt"), "not.is.null");
           receiptPresent = row.receipt != null;
         } else {
-          assert.match(q.get("or") ?? "", /source.eq.calendly/);
+          assert.equal(
+            (q.get("or") ?? "").includes("source.eq.calendly"),
+            !emailLookup,
+          );
           assert.match(q.get("or") ?? "", /event_uri.not.is.null/);
           assert.match(q.get("or") ?? "", /invitee_uri.not.is.null/);
-          receiptPresent = managedReceipt;
+          receiptPresent = managedReceipt && !emailLookup;
         }
         const matches =
           receiptPresent &&
@@ -853,8 +1054,9 @@ test("calendar downloads use the verified source receipt and never send a form i
     },
   });
   const { client, server } = await connect(async (_auth, scope) => {
-    assert.equal(scope, "harbor:bookings:read");
-    return { client: fake, ownerId: owner };
+    return scope === "harbor:bookings:read" || scope === "harbor:bookings:write"
+      ? { client: fake, ownerId: owner }
+      : null;
   });
   t.after(async () => {
     await client.close();
@@ -963,6 +1165,14 @@ test("calendar downloads use the verified source receipt and never send a form i
     assert.equal(result.isError, true);
   }
   assert.equal(reads.length, before);
+  managedReceipt = true;
+  const invite = await client.callTool({
+    name: "harbor_send_consultation_invite",
+    arguments: { ...managedKey, confirmed: true },
+  });
+  assert.equal(invite.isError, true);
+  assert.equal(structuredFields(invite.structuredContent)?.status, 404);
+  assert.equal(reads.length, before + 1);
   assert.ok(reads.every((read) => read.startsWith("GET ")));
 });
 
@@ -1033,6 +1243,17 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
     name: "Fixture Family",
     timezone: "America/New_York",
   };
+  const office = {
+    name: "harbor_prepare_office_contact",
+    arguments: { provider_id: providerId, zip: "07928" },
+  };
+  for (const args of [
+    office.arguments,
+    { ...office.arguments, context: savedWeek },
+  ]) {
+    const denied = await client.callTool({ ...office, arguments: args });
+    assert.equal(structuredFields(denied.structuredContent)?.status, 403);
+  }
   const externalActions = [
     { name: "harbor_book_consultation", arguments: booking },
     {
@@ -1054,9 +1275,14 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
     },
   ];
   for (const call of externalActions) {
+    const gated = call.name !== "harbor_send_consultation_invite";
     for (const args of [
       call.arguments,
-      { ...call.arguments, confirmed: false },
+      {
+        ...call.arguments,
+        confirmed: false,
+        ...(gated && { context: standalone }),
+      },
     ]) {
       const unapproved = await client.callTool({
         name: call.name,
@@ -1065,16 +1291,24 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
       assert.equal(unapproved.isError, true, call.name);
       assert.equal(unapproved.structuredContent, undefined, call.name);
     }
-    const approvedWithoutScope = await client.callTool({
-      name: call.name,
-      arguments: { ...call.arguments, confirmed: true },
-    });
-    assert.equal(approvedWithoutScope.isError, true, call.name);
-    assert.equal(
-      structuredFields(approvedWithoutScope.structuredContent)?.status,
-      403,
-      call.name,
-    );
+    for (const context of gated
+      ? [undefined, standalone, savedWeek]
+      : [undefined]) {
+      const approvedWithoutScope = await client.callTool({
+        name: call.name,
+        arguments: {
+          ...call.arguments,
+          confirmed: true,
+          ...(context && { context }),
+        },
+      });
+      assert.equal(approvedWithoutScope.isError, true, call.name);
+      assert.equal(
+        structuredFields(approvedWithoutScope.structuredContent)?.status,
+        403,
+        call.name,
+      );
+    }
   }
   assert.equal(fetches, 0);
 });
