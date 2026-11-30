@@ -58,6 +58,8 @@ async function connect(t: TestContext) {
 test("find_care uses the website ZIP search order and sourced Madison office", async (t) => {
   const client = await connect(t);
   const { tools } = await client.listTools();
+  for (const tool of tools)
+    assert.deepEqual(tool._meta?.securitySchemes, [{ type: "noauth" }]);
   assert.deepEqual(
     tools.map((tool) => tool.name),
     ["find_care", "prepare_consultation"],

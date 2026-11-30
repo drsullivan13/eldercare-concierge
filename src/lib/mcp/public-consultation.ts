@@ -151,6 +151,7 @@ export function registerPublicConsultation(
         })
         .strict(),
       annotations: readOnly,
+      _meta: { securitySchemes: [{ type: "noauth" }] },
     },
     ({ zip, limit = 8 }) => {
       const offices: NonNullable<ReturnType<typeof coveredOffice>>[] = [];
@@ -196,7 +197,7 @@ export function registerPublicConsultation(
     "prepare_consultation",
     {
       description:
-        "Prepare the chosen office’s initial consultation details and standard submission_request to show inline. Use this public tool first for a draft, including when the family says to wait for approval. Show the preview before requesting sign-in or a handoff. Include the family's ZIP for coverage verification. Use the returned routes for this office. The preview does not mean sending is enabled. Obtain a private handoff for the exact verified office and ZIP with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching signed-in Harbor app handoff. For a standard preview, supply only provider_id and zip. Add care_details only for a family-authored note intended for intake and preserve it through handoff and send. An explicit send instruction for the named office after disclosure of the details and verified reply email is approval. Do not ask twice. The editable draft and optional Harbor review link are separate. WellCare and Elderly Savior links support preferred windows of 30 minutes to seven days within the next 31 days, as whole UTC minutes ending in :00.000Z. The window inputs only prefill the review or editable draft. This tool cannot contact offices or book care.",
+        "Prepare the chosen office’s initial consultation details and standard submission_request to show inline. Use this public tool first for a draft, including when the family says to wait for approval. Show the preview before requesting sign-in or a handoff. Include the family's ZIP for coverage verification. Use the returned routes for this office. The preview does not mean sending is enabled. Obtain a private handoff for the exact verified office and ZIP with harbor_prepare_office_contact when connected via Harbor OAuth with bookings:write, or use a matching signed-in Harbor app handoff. For a standard preview, supply only provider_id and zip. Copy only the exact words the family addressed to intake into care_details. Keep inferred dates, explanations, and private context outside that note. An explicit send instruction for the named office after disclosure of the details and verified reply email is approval. Do not ask twice. The editable draft and optional Harbor review link are separate. WellCare and Elderly Savior links support preferred windows of 30 minutes to seven days within the next 31 days, as whole UTC minutes ending in :00.000Z. The window inputs only prefill the review or editable draft. This tool cannot contact offices or book care.",
       inputSchema: z
         .object({
           provider_id: z.string().regex(officeId),
@@ -207,6 +208,7 @@ export function registerPublicConsultation(
         })
         .strict(),
       annotations: readOnly,
+      _meta: { securitySchemes: [{ type: "noauth" }] },
     },
     async (
       { provider_id, zip, window_start, window_end, care_details },
@@ -316,7 +318,7 @@ export function registerPublicConsultation(
         message: routes.some(
           (route) => route.channel === "email" && route.state === "unavailable",
         )
-          ? "Show the unsent inquiry inline. Tell the family Harbor email delivery is currently unavailable for this office. Offer another route listed for the same office and explain who can take that next step. Nothing has been sent or booked."
+          ? "Display submission_request.subject and submission_request.body verbatim as a plain-text preview in chat. Preserve the family’s words. Leave personal email composers closed. Explain that Harbor email is unavailable here. If available, Harbor would share the verified account email with this office’s intake team for replies. Offer a published route for this office. Nothing has been sent or booked."
           : office && routes[0]?.channel !== "email"
             ? "Use the first suggested Harbor route and its next tool. Show the family what Harbor would do and share, and require explicit approval for that action. For email, a send instruction for the named office and disclosed text and reply email already gives approval. An email preview excludes the preferred window. Nothing has been sent or booked."
             : zip
