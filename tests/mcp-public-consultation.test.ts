@@ -263,6 +263,7 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
       subject: "Home care consultation for ZIP 07928",
       body: "Hello intake team,\n\nI’m writing on behalf of a family looking for in-home care in ZIP 07928.\n\nAre you accepting new clients in this area? Please reply to the family with your earliest consultation time, your hourly rate or range, and any minimum visit length.\n\nThank you,\nHarbor",
       shares_account_email: true,
+      reply_email_source: "verified_harbor_account",
       includes_preferred_window: false,
     },
     approval_required: true,

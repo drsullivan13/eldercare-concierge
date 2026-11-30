@@ -311,6 +311,7 @@ export function registerPublicConsultation(
           submission_request: {
             ...consultationEmail(zip, care_details),
             shares_account_email: true,
+            reply_email_source: "verified_harbor_account",
             includes_preferred_window: false,
           },
         }),
@@ -318,7 +319,7 @@ export function registerPublicConsultation(
         message: routes.some(
           (route) => route.channel === "email" && route.state === "unavailable",
         )
-          ? "Display submission_request.subject and submission_request.body verbatim as a plain-text preview in chat. Preserve the family’s words. Leave personal email composers closed. Explain that Harbor email is unavailable here. If available, Harbor would share the verified account email with this office’s intake team for replies. Offer a published route for this office. Nothing has been sent or booked."
+          ? "Display submission_request.subject and submission_request.body verbatim as a plain-text preview in chat. Preserve the family’s words. Leave personal email composers closed. Explain that Harbor email is unavailable here. Harbor would share the email verified on the family’s Harbor account with this office’s intake team for replies. The assistant account and personal mail app are separate. Offer a published route for this office. Nothing has been sent or booked."
           : office && routes[0]?.channel !== "email"
             ? "Use the first suggested Harbor route and its next tool. Show the family what Harbor would do and share, and require explicit approval for that action. For email, a send instruction for the named office and disclosed text and reply email already gives approval. An email preview excludes the preferred window. Nothing has been sent or booked."
             : zip
