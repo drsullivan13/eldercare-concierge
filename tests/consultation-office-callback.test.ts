@@ -56,6 +56,19 @@ test("callback evidence stays pending without a confirmed time before and after 
   }
 });
 
+test("a family-reported callback resolves the wait without confirming a time", () => {
+  const reported = {
+    ...row,
+    family_reported_callback_at: "2026-11-29T17:00:00Z",
+  };
+  assert.match(bookingMessage(reported), /You reported that the office called/);
+  const projected = outreachBookingState(reported);
+  assert.equal(projected.nextAction, "family_reported_callback_received");
+  assert.equal(projected.officeCallbackPending, false);
+  assert.equal(projected.startsAt, null);
+  assert.equal(projected.endsAt, null);
+});
+
 test("callback migration defaults false, reruns, preserves expired evidence and active lock", async () => {
   const db = await PGlite.create();
   try {

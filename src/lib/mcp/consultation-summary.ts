@@ -10,6 +10,7 @@ const limit = 20;
 export const summaryProviderId = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/);
+export const callbackRevision = z.int().nonnegative();
 const instant = z.iso.datetime({ offset: true });
 const rowFields = {
   id: z.uuid(),
@@ -25,6 +26,8 @@ const managedRow = z.object({
   window_end: instant,
   timezone: z.string().min(1).max(80).nullish(),
   office_callback_pending: z.boolean(),
+  family_reported_callback_at: instant.nullish(),
+  family_callback_revision: callbackRevision.default(0),
 });
 const formRow = z.object({
   ...rowFields,
@@ -68,7 +71,8 @@ function projectManaged(raw: unknown) {
   const row = managedRow.parse(raw);
   const state = outreachBookingState(row);
   if (
-    (state.officeCallbackPending &&
+    (row.family_reported_callback_at && !row.office_callback_pending) ||
+    (row.office_callback_pending &&
       (row.source !== "phone" ||
         !["unknown", "expired"].includes(row.status))) ||
     (state.nextAction === "review_confirmation" && !row.starts_at)
@@ -84,6 +88,21 @@ function projectManaged(raw: unknown) {
     status: row.status,
     office_callback_pending: state.officeCallbackPending,
     callback_window_ended: state.callbackWindowEnded,
+    ...(row.office_callback_pending && {
+      callback_revision: row.family_callback_revision,
+    }),
+    ...(row.family_reported_callback_at && {
+      family_callback_report: {
+        source: "family",
+        reported_at: row.family_reported_callback_at,
+      },
+    }),
+    ...(state.officeCallbackPending && {
+      callback_follow_up: {
+        preferred_window_ends_at: row.window_end,
+        timezone: validTimezone(row.timezone),
+      },
+    }),
     next_action: state.nextAction,
     starts_at: state.startsAt,
     ends_at: state.endsAt,
@@ -127,7 +146,7 @@ export async function consultationSummary(
       ? account.client
           .from("consultation_bookings")
           .select(
-            "id,provider_id,status,source,starts_at,ends_at,timezone,created_at,window_end,office_callback_pending",
+            "id,provider_id,status,source,starts_at,ends_at,timezone,created_at,window_end,office_callback_pending,family_reported_callback_at,family_callback_revision",
           )
           .eq("user_id", account.ownerId)
       : account.client

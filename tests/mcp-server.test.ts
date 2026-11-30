@@ -39,6 +39,7 @@ const getWorkspace = "harbor_get_workspace";
 const saveWorkspace = "harbor_save_workspace";
 const prepareOffice = "harbor_prepare_office_contact";
 const officeUpdates = "harbor_get_office_updates";
+const recordCallback = "harbor_record_callback_report";
 const consultationSummary = "harbor_consultation_summary";
 const readBookings = "harbor:bookings:read";
 const writeBookings = "harbor:bookings:write";
@@ -400,6 +401,10 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     [managedPath, []],
     [formsPath, []],
   ]);
+  const callbackReportPath = "/rest/v1/rpc/record_consultation_callback";
+  const reportTime = "2030-01-02T10:01:00.000001+00:00";
+  let reportWrite: { received: boolean; expected: number } | undefined;
+  let rpcReport: unknown;
   const issuePath = "/functions/v1/first-week-agent/consultation-handoff";
   const liveGrantPath = "/rest/v1/rpc/harbor_mcp_broker";
   const authPath = "/auth/v1/user";
@@ -467,6 +472,17 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
           id: grant.owner,
           email_confirmed_at: "2030-01-01T00:00:00Z",
         });
+      if (url.pathname === callbackReportPath) {
+        assert.equal(outbound.method, "POST");
+        assert.equal(outbound.cache, "no-store");
+        assert.ok(reportWrite, "Unrequested report write");
+        assert.deepEqual(await outbound.json(), {
+          p_booking_id: row.request_id,
+          p_received: reportWrite.received,
+          p_expected_revision: reportWrite.expected,
+        });
+        return Response.json(rpcReport);
+      }
       if (url.pathname === updatesPath) {
         assert.equal(outbound.method, "POST");
         assert.equal(outbound.cache, "no-store");
@@ -773,17 +789,30 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     invitee_name: "private invitee",
     receipt: "private receipt",
   };
+  const callback = {
+    ...shared,
+    status: "unknown",
+    source: "phone",
+    agency_name: "Elderly Savior",
+    starts_at: tentative,
+    ends_at: "2030-02-02T18:30:00Z",
+    office_callback_pending: true,
+    family_callback_revision: 0,
+    timezone: "America/New_York",
+    window_end: "2099-02-03T00:00:00Z",
+  };
   ledgerRows.set(managedPath, [
+    callback,
     {
-      ...shared,
-      status: "unknown",
-      source: "phone",
-      agency_name: "Elderly Savior",
-      starts_at: tentative,
-      ends_at: "2030-02-02T18:30:00Z",
-      office_callback_pending: true,
-      timezone: "America/New_York",
-      window_end: "2030-02-03T00:00:00Z",
+      ...callback,
+      id: "20000000-0000-4000-8000-000000000001",
+      window_end: "2000-01-01T12:00:00Z",
+      timezone: "unknown",
+    },
+    {
+      ...callback,
+      id: "20000000-0000-4000-8000-000000000002",
+      office_callback_pending: false,
     },
   ]);
   ledgerRows.set(formsPath, [
@@ -803,6 +832,21 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   assert.equal(managed.bookings[0].status, "unknown");
   assert.equal(managed.bookings[0].starts_at, null);
   assert.equal(managed.bookings[0].ends_at, null);
+  assert.equal(managed.bookings[0].callback_window_ended, false);
+  assert.equal(managed.bookings[0].callback_revision, 0);
+  assert.equal("callback_revision" in managed.bookings[2], false);
+  assert.deepEqual(managed.bookings[0].callback_follow_up, {
+    preferred_window_ends_at: callback.window_end,
+    timezone: "America/New_York",
+  });
+  assert.equal(managed.bookings[1].callback_window_ended, true);
+  assert.deepEqual(managed.bookings[1].callback_follow_up, {
+    preferred_window_ends_at: "2000-01-01T12:00:00Z",
+    timezone: null,
+  });
+  assert.equal(managed.bookings[1].starts_at, null);
+  assert.equal(managed.bookings[1].ends_at, null);
+  assert.equal("callback_follow_up" in managed.bookings[2], false);
   assert.ok(
     forms &&
       typeof forms === "object" &&
@@ -811,6 +855,135 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   );
   assert.equal(forms.jobs[0].status, "pending");
   assert.equal(forms.jobs[0].starts_at, null);
+
+  const record = { booking_id: callback.id, received: true };
+  const reportCall = rpc("tools/call", {
+    name: recordCallback,
+    arguments: { ...record, expected_revision: 0 },
+  });
+  await assertChallenge(reportCall, undefined, 401, bookingChallenge);
+  await assertChallenge(
+    reportCall,
+    `Bearer ${token}`,
+    403,
+    `${bookingChallenge}, error="insufficient_scope"`,
+  );
+  assert.deepEqual(seen.splice(0), [liveGrantPath]);
+  for (const args of [
+    record,
+    { ...record, received: false },
+    { ...record, expected_reported_at: reportTime },
+    ...[-1, 0.5, "0", Number.MAX_SAFE_INTEGER + 1].map((expected_revision) => ({
+      ...record,
+      expected_revision,
+    })),
+    { ...record, expected_revision: 0, user_id: grant.owner },
+  ]) {
+    assert.equal(
+      (await call(recordCallback, args, bookingHeaders)).isError,
+      true,
+    );
+    assert.ok(!seen.splice(0).includes(callbackReportPath));
+  }
+  const writeReport = async (
+    received: boolean,
+    expected: number,
+    response: unknown,
+  ) => {
+    reportWrite = { received, expected };
+    rpcReport = response;
+    const result = await call(
+      recordCallback,
+      {
+        booking_id: callback.id,
+        received,
+        expected_revision: expected,
+      },
+      bookingHeaders,
+    );
+    reportWrite = undefined;
+    assert.deepEqual(seen.splice(0), [
+      liveGrantPath,
+      liveGrantPath,
+      authPath,
+      callbackReportPath,
+    ]);
+    assert.doesNotMatch(JSON.stringify(result), /private fixture detail/);
+    return result;
+  };
+  const receipt = { reported_at: reportTime, revision: 1 };
+  const recorded = await writeReport(true, 0, receipt);
+  assert.equal(recorded.isError, undefined);
+  assert.deepEqual(recorded.structuredContent, receipt);
+  assert.deepEqual(
+    (await writeReport(true, 1, receipt)).structuredContent,
+    receipt,
+  );
+  const managedRows = ledgerRows.get(managedPath)!;
+  managedRows[0] = {
+    ...callback,
+    family_reported_callback_at: reportTime,
+    family_callback_revision: 1,
+  };
+  const reported = await summary();
+  const expectedBooking = { ...managed.bookings[0] };
+  delete expectedBooking.callback_follow_up;
+  assert.deepEqual(reported.structuredContent?.managed_bookings, {
+    ...managed,
+    bookings: [
+      {
+        ...expectedBooking,
+        next_action: "family_reported_callback_received",
+        office_callback_pending: false,
+        callback_window_ended: false,
+        callback_revision: 1,
+        family_callback_report: { source: "family", reported_at: reportTime },
+        status: "unknown",
+        starts_at: null,
+        ends_at: null,
+      },
+      ...managed.bookings.slice(1),
+    ],
+  });
+  const correction = { reported_at: null, revision: 2 };
+  const cleared = await writeReport(false, 1, correction);
+  assert.equal(cleared.isError, undefined);
+  assert.deepEqual(cleared.structuredContent, correction);
+  managedRows[0] = {
+    ...callback,
+    family_reported_callback_at: null,
+    family_callback_revision: 2,
+  };
+  const corrected = await summary();
+  assert.deepEqual(corrected.structuredContent, {
+    ...pending.structuredContent,
+    managed_bookings: {
+      ...managed,
+      bookings: [
+        { ...managed.bookings[0], callback_revision: 2 },
+        ...managed.bookings.slice(1),
+      ],
+    },
+  });
+  const laterReceipt = { reported_at: "2030-01-03T10:01:00Z", revision: 3 };
+  assert.deepEqual(
+    (await writeReport(true, 0, laterReceipt)).structuredContent,
+    laterReceipt,
+  );
+  for (const [received, expected, response] of [
+    [true, 0, { reported_at: null, revision: 1 }],
+    [true, 0, { reported_at: "tomorrow", revision: 1 }],
+    [true, 0, { ...receipt, note: "private fixture detail" }],
+    [true, 0, { reported_at: reportTime }],
+    [true, 0, { ...receipt, revision: 2 }],
+    [true, 1, { ...receipt, revision: 0 }],
+    [true, 0, { ...receipt, revision: 0.5 }],
+    [false, 1, receipt],
+  ] as const) {
+    const bad = await writeReport(received, expected, response);
+    assert.equal(bad.isError, true);
+    assert.deepEqual(bad.structuredContent, { status: "unavailable" });
+  }
 
   for (const [path, channel] of [
     [updatesPath, "email"],
@@ -821,7 +994,7 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     const partial = await summary();
     assert.equal(partial.isError, undefined);
     assert.deepEqual(partial.structuredContent, {
-      ...pending.structuredContent,
+      ...corrected.structuredContent,
       [channel]: { status: "unavailable" },
     });
     failedLedgers.clear();
@@ -865,6 +1038,7 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     assert.equal(content[key].length, 20);
     assert.equal(content[key][0].timezone, "America/New_York");
     assert.equal(content[key][0].starts_at, tentative);
+    assert.equal("callback_follow_up" in content[key][0], false);
   }
   filter = "privately-managed-office";
   ledgerRows.set(managedPath, [{ ...confirmedManage, provider_id: filter }]);

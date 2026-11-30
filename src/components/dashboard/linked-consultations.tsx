@@ -13,6 +13,8 @@ type Booking = {
   callbackWindowEnded: boolean;
 };
 const actions: Record<string, string> = {
+  family_reported_callback_received:
+    "You reported that the office called. Harbor has no confirmed appointment time.",
   wait_for_office_callback:
     "The office said it would call you back. No consultation time is confirmed.",
   callback_window_ended:
@@ -145,13 +147,20 @@ function LinkedHistory({
           {result?.bookings.map((row) => (
             <article key={row.bookingId}>
               <h4>
-                {row.officeCallbackPending
-                  ? row.callbackWindowEnded
-                    ? "Callback pending when window ended"
-                    : "Office callback pending"
-                  : statuses[row.status]}
+                {row.nextAction === "family_reported_callback_received"
+                  ? "Callback received"
+                  : row.officeCallbackPending
+                    ? row.callbackWindowEnded
+                      ? "Callback pending when window ended"
+                      : "Office callback pending"
+                    : statuses[row.status]}
               </h4>
-              <p>Verified booking ledger · {sources[row.source]}</p>
+              <p>
+                {row.nextAction === "family_reported_callback_received"
+                  ? "Family update"
+                  : "Verified booking ledger"}{" "}
+                · {sources[row.source]}
+              </p>
               {!row.officeCallbackPending &&
                 ["confirmed", "past"].includes(row.status) &&
                 row.startsAt && (

@@ -868,6 +868,7 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
     "harbor_list_outreach_followups",
     "harbor_list_outreach_requests",
     "harbor_prepare_office_contact",
+    "harbor_record_callback_report",
     "harbor_record_inquiry_fact",
     "harbor_record_outreach_followup",
     "harbor_save_workspace",

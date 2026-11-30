@@ -1,3 +1,5 @@
+import { hasFamilyCallbackReport } from "./outreach-booking-state";
+
 type Availability = {
   providerId: string;
   outreachRequestId?: string;
@@ -108,12 +110,15 @@ export type Consultation = {
   provider_id: string;
   status: string;
   office_callback_pending?: boolean;
+  family_reported_callback_at?: string | null;
   window_end?: string;
   starts_at: string | null;
   ends_at: string | null;
   timezone: string;
 };
 export function bookingMessage(row: Consultation): string {
+  if (hasFamilyCallbackReport(row))
+    return "You reported that the office called. Harbor has no confirmed appointment time.";
   if (row.office_callback_pending) {
     const elapsed =
       row.status === "expired" ||
