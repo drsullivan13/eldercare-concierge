@@ -165,6 +165,23 @@ function offline(t: TestContext) {
   });
 }
 
+function assertSavedWeekReadGuidance(text: string) {
+  assert.match(text, /unstarted draft, give one actionable decision/i);
+  assert.match(
+    text,
+    /saved terms prohibit outreach or booking, offer to revise the terms with Harbor/i,
+  );
+  assert.match(
+    text,
+    /Do not send or promise outreach on a read, or imply Harbor is pursuing care without authorization\. Offer direct office contact only if the family asks\./i,
+  );
+  assert.match(
+    text,
+    /active week, use the recorded next step, owner, and review time/i,
+  );
+  assert.match(text, /never promise an unrecorded callback/i);
+}
+
 test("initialize identifies Harbor and independent requests negotiate JSON or SSE", async (t) => {
   const fetch = offline(t);
   const hello = InitializeResultSchema.parse(
@@ -184,6 +201,11 @@ test("initialize identifies Harbor and independent requests negotiate JSON or SS
     hello.instructions ?? "",
     /submission_request inline.*harbor_prepare_office_contact.*optional alternatives.*send that disclosed message and account email to the named office is explicit confirmation/,
   );
+  assert.match(
+    hello.instructions ?? "",
+    /check separate consultation channels only if the family asks about a consultation/i,
+  );
+  assertSavedWeekReadGuidance(hello.instructions ?? "");
 
   const response = await POST(
     request(JSON.stringify(rpc("tools/list", {}, 2)), {
@@ -439,6 +461,18 @@ test("OAuth first-week lifecycle actions use distinct owner permissions and exac
     /never substitute either withdrawal tool for stop-search/i,
   );
   const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
+  const readTool = tools.find(({ name }) => name === "harbor_get_first_weeks");
+  assert.ok(readTool);
+  const readDescription = readTool.description ?? "";
+  assertSavedWeekReadGuidance(readDescription);
+  assert.match(
+    readDescription,
+    /pending_office_reply\.review_at is Harbor’s reply review time/i,
+  );
+  assert.match(
+    readDescription,
+    /pending_office_reply\.review_due is true, say that Harbor owns the follow-up and no outcome is recorded/i,
+  );
   const tool = tools.find(({ name }) => name === draftTool);
   assert.ok(tool);
   assert.deepEqual(tool._meta?.securitySchemes, [
