@@ -45,6 +45,7 @@ export async function brokerRpc<Operation extends keyof BrokerInput>(
   config: BrokerConfig,
   operation: Operation,
   input: BrokerInput[NoInfer<Operation>],
+  signal?: AbortSignal,
 ): Promise<unknown> {
   try {
     const { supabase, publishableKey, brokerKey } = config;
@@ -76,6 +77,7 @@ export async function brokerRpc<Operation extends keyof BrokerInput>(
         ),
         redirect: "error",
         cache: "no-store",
+        signal,
       },
     );
     if (!response.ok) throw new Error();

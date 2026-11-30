@@ -492,6 +492,7 @@ function registerConnectionCheck(server: McpServer) {
   server.registerTool(
     connectionTool,
     {
+      title: "Check Harbor connection",
       description:
         "Check this assistant’s signed-in Harbor connection. Harbor records the time of this check so the family can see which assistant last connected. Any Harbor account permission is sufficient.",
       inputSchema: z.strictObject({}),

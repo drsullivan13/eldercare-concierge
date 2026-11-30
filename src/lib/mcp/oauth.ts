@@ -112,12 +112,18 @@ async function verifiedAccountGrant(
 export async function scopedWebsiteAccount(
   authInfo: AuthInfo | undefined,
   scope: string,
-): Promise<{ client: SupabaseClient; ownerId: string } | null> {
+): Promise<{
+  client: SupabaseClient;
+  ownerId: string;
+  recordConnection?: () => Promise<void>;
+} | null> {
   const verified = await verifiedAccountGrant(authInfo, scope);
   return verified
     ? {
         client: projectClient(verified.config, verified.accessToken),
         ownerId: verified.grant.owner,
+        recordConnection: () =>
+          rememberConnection(verified.config, verified.grant),
       }
     : null;
 }
@@ -125,8 +131,24 @@ export async function scopedWebsiteAccount(
 export async function checkAssistantConnection(authInfo: AuthInfo | undefined) {
   const verified = await verifiedAccountGrant(authInfo);
   if (!verified) return null;
-  const { config, grant } = verified;
-  const data = await brokerRpc(config, "verify_connection", { p_id: grant.id });
+  return connectionReceipt(verified.config, verified.grant);
+}
+
+type VerifiedGrant = NonNullable<
+  Awaited<ReturnType<typeof verifiedAccountGrant>>
+>["grant"];
+
+async function connectionReceipt(
+  config: OAuthConfig,
+  grant: VerifiedGrant,
+  signal?: AbortSignal,
+) {
+  const data = await brokerRpc(
+    config,
+    "verify_connection",
+    { p_id: grant.id },
+    signal,
+  );
   const receipt = z
     .strictObject({
       client_id: z.literal(grant.client),
@@ -134,4 +156,29 @@ export async function checkAssistantConnection(authInfo: AuthInfo | undefined) {
     })
     .safeParse(data);
   return receipt.success ? receipt.data : null;
+}
+
+// Bound both the number of retained keys and the frequency of passive receipts per instance.
+// The explicit check always goes to storage, including during a burst of account tool calls.
+const lastCheck = new Map<string, number>();
+async function rememberConnection(config: OAuthConfig, grant: VerifiedGrant) {
+  const key = JSON.stringify([config.supabase, grant.owner, grant.client]);
+  const started = Date.now();
+  const previous = lastCheck.get(key);
+  if (
+    previous !== undefined &&
+    started >= previous &&
+    started - previous < 60_000
+  )
+    return;
+  lastCheck.delete(key);
+  if (lastCheck.size >= 256) lastCheck.delete(lastCheck.keys().next().value!);
+  lastCheck.set(key, started);
+  try {
+    if (await connectionReceipt(config, grant, AbortSignal.timeout(1500)))
+      return;
+  } catch {
+    // A receipt outage must not change the family's underlying operation.
+  }
+  if (lastCheck.get(key) === started) lastCheck.delete(key);
 }

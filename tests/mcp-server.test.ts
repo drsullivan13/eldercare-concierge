@@ -413,6 +413,8 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     last_verified_at: "2026-11-29T22:00:00Z",
   };
   let receiptBody: object = connectionReceipt;
+  let workspaceFails = false;
+  let receiptFails = false;
   const authPath = "/auth/v1/user";
   const workspacePath = "/rest/v1/user_workspaces";
   const seen: string[] = [];
@@ -460,7 +462,7 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
         const body = await outbound.json();
         assert.deepEqual(Object.keys(body), ["p_id"]);
         assert.ok([grant.id, bookingGrant.id].includes(body.p_id));
-        return Response.json(receiptBody);
+        return Response.json(receiptBody, { status: receiptFails ? 503 : 200 });
       }
       if (url.pathname === liveGrantPath) {
         assert.equal(authorization, null);
@@ -547,7 +549,9 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
       }
       assert.equal(url.pathname, workspacePath);
       assert.equal(url.searchParams.get("user_id"), `eq.${grant.owner}`);
-      return Response.json([]);
+      return workspaceFails
+        ? Response.json({}, { status: 403 })
+        : Response.json([]);
     },
   );
   const metadata = `${accountOrigin}/.well-known/oauth-protected-resource/api/mcp`;
@@ -647,6 +651,25 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   );
   assert.deepEqual(seen.splice(0), [liveGrantPath]);
 
+  const workspaceHeaders = { authorization: `Bearer ${token}` };
+  const workspaceReads = [
+    liveGrantPath,
+    liveGrantPath,
+    authPath,
+    authPath,
+    workspacePath,
+  ];
+  workspaceFails = true;
+  assert.equal((await call(getWorkspace, {}, workspaceHeaders)).isError, true);
+  assert.deepEqual(seen.splice(0), workspaceReads);
+  workspaceFails = false;
+  receiptFails = true;
+  assert.notEqual(
+    (await call(getWorkspace, {}, workspaceHeaders)).isError,
+    true,
+  );
+  assert.deepEqual(seen.splice(0), [...workspaceReads, connectionPath]);
+  receiptFails = false;
   const workspace = await call(
     getWorkspace,
     {},
@@ -662,13 +685,12 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     workspace: null,
   });
   assert.ok(!JSON.stringify(workspace).includes(token));
-  assert.deepEqual(seen.splice(0), [
-    liveGrantPath,
-    liveGrantPath,
-    authPath,
-    authPath,
-    workspacePath,
-  ]);
+  assert.deepEqual(seen.splice(0), [...workspaceReads, connectionPath]);
+  assert.deepEqual(
+    (await call(getWorkspace, {}, workspaceHeaders)).structuredContent,
+    workspace.structuredContent,
+  );
+  assert.deepEqual(seen.splice(0), workspaceReads);
 
   const officeCall = rpc("tools/call", {
     name: prepareOffice,
@@ -1114,7 +1136,12 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
 
   const check = "harbor_check_connection";
   assert.ok(
-    tools.some((tool) => tool.name === check && tool.annotations?.readOnlyHint),
+    tools.some(
+      (tool) =>
+        tool.name === check &&
+        tool.title === "Check Harbor connection" &&
+        tool.annotations?.readOnlyHint,
+    ),
   );
   await assertChallenge(
     rpc("tools/call", { name: check, arguments: {} }),
