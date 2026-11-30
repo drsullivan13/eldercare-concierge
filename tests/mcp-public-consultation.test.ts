@@ -233,8 +233,8 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
       body: "Hello intake team,\n\nCould your office arrange an initial consultation for our family about home care in ZIP 07928? Please let us know the next steps and how to schedule.\n\nThank you.",
     },
     submission_request: {
-      subject: "Harbor: initial home care consultation request",
-      body: "Hello intake team,\n\nCould your office arrange an initial consultation for this family about home care in ZIP 07928? Please let the family know the next steps and how to schedule.\n\nThank you,\nHarbor",
+      subject: "Home care consultation for ZIP 07928",
+      body: "Hello intake team,\n\nI’m writing on behalf of a family looking for in-home care in ZIP 07928.\n\nAre you accepting new clients in this area? Please reply to the family with your earliest consultation time, your hourly rate or range, and any minimum visit length.\n\nThank you,\nHarbor",
       shares_account_email: true,
       includes_preferred_window: false,
     },
@@ -248,7 +248,10 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
     String(message),
     /shares the family’s account email for replies/,
   );
-  assert.match(String(message), /separate, explicit family confirmation/);
+  assert.match(
+    String(message),
+    /send the disclosed request and reply email to the named office counts as approval/,
+  );
   assert.match(String(message), /The Harbor review link is optional/);
   assert.match(String(message), /Nothing has been sent or booked/);
   assert.deepEqual(response.content, [
@@ -599,4 +602,31 @@ test("Madison briefing requires the exact covered branch and still-current revie
   const [other] = intake(exactOffice);
   assert.equal(other.destination, alternate);
   assert.equal(other.form_briefing, undefined);
+});
+
+test("the selected office preview carries only the family's optional plain text in the email body", async (t) => {
+  const client = await connect(t);
+  const prepare = (care_details: string) =>
+    client.callTool({
+      name: "prepare_consultation",
+      arguments: { provider_id: madison, zip, care_details },
+    });
+  const reply = await prepare(
+    "  Weekday mornings.\r\nIs meal preparation available?  ",
+  );
+  assertStructuredContent(reply.structuredContent);
+  const preview = reply.structuredContent.submission_request;
+  assertStructuredContent(preview);
+  assert.equal(preview.subject, "Home care consultation for ZIP 07928");
+  assert.equal(
+    preview.body,
+    "Hello intake team,\n\nI’m writing on behalf of a family looking for in-home care in ZIP 07928.\n\nFrom the family:\nWeekday mornings.\nIs meal preparation available?\n\nAre you accepting new clients in this area? Please reply to the family with your earliest consultation time, your hourly rate or range, and any minimum visit length.\n\nThank you,\nHarbor",
+  );
+  assert.doesNotMatch(
+    String(reply.structuredContent.consultation_review_url),
+    /Weekday/,
+  );
+  assert.equal((await prepare("🌞".repeat(700))).isError, undefined);
+  for (const invalid of [" ", "🌞".repeat(701), "notes\u0000more", "\ud800"])
+    assert.equal((await prepare(invalid)).isError, true);
 });

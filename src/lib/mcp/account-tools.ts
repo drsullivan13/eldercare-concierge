@@ -21,6 +21,7 @@ import {
 import { familyScenarios } from "@/lib/home-care-rehearsal";
 import { getProviderEntry } from "@/lib/markets";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
+import { careDetails } from "./consultation-email";
 import { redactCredentials } from "./redact-credentials";
 import {
   callbackRevision,
@@ -270,7 +271,7 @@ async function getOfficeUpdates(
 }
 
 async function prepareOfficeContact(
-  body: { provider_id: string; zip: string },
+  body: { provider_id: string; zip: string; care_details?: string },
   account: Account,
 ) {
   const unavailable = () => result({ status: "unavailable" }, true);
@@ -536,10 +537,11 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_prepare_office_contact",
     "harbor:bookings:write",
-    "Use public prepare_consultation for preview-only requests. When the family wants to proceed with outreach, prepare a private, assistant-only token for the selected reviewed North Jersey office and care ZIP. This sends nothing and requires no link, phone number, or email input. Never show the token to the family. Present the exact office and ZIP and explain that the standard consultation request shares the verified account email, sends no preferred window, and does not book care. Only after separate, explicit family approval use send_consultation with confirmed=true. If delivery is unknown, use consultation_status and do not resend.",
+    "Use public prepare_consultation for preview-only requests. When the family wants to proceed with outreach, prepare a private, assistant-only token for the selected reviewed North Jersey office and care ZIP. This sends nothing and requires no link, phone number, or email input. Never show the token to the family. Present the exact office and ZIP and explain that the standard consultation request shares the verified account email, sends no preferred window, and does not book care. Bind the same optional family-authored care_details shown in the preview. An explicit instruction to send the disclosed details and verified account email to this office is approval. Use send_consultation with confirmed=true and the identical details. Ask only if approval is missing. If delivery is unknown, use consultation_status and do not resend.",
     z.strictObject({
       provider_id: officeID,
       zip: z.string().regex(/^0[78][0-9]{3}$/),
+      care_details: careDetails.optional(),
     }),
     { ...write, idempotentHint: false },
     prepareOfficeContact,

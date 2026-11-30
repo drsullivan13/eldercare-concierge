@@ -178,7 +178,7 @@ test("initialize identifies Harbor and independent requests negotiate JSON or SS
   assert.ok(hello.capabilities.tools);
   assert.match(
     hello.instructions ?? "",
-    /submission_request inline.*harbor_prepare_office_contact.*optional alternatives.*explicit family confirmation before send_consultation/,
+    /submission_request inline.*harbor_prepare_office_contact.*optional alternatives.*send that disclosed message and account email to the named office is explicit confirmation/,
   );
 
   const response = await POST(
@@ -1139,7 +1139,11 @@ test("legacy calls use only the fixed upstream and forward credentials by tool s
     { name: "request_grant", args: grantArgs, auth: null, body: issuedGrant },
     {
       name: "send_consultation",
-      args: { ...handoffArgs, confirmed: true },
+      args: {
+        ...handoffArgs,
+        confirmed: true,
+        care_details: "Please discuss hourly rates.",
+      },
       auth: null,
       body: receipt,
     },
@@ -1231,6 +1235,7 @@ test("missing or malformed grants, invalid handoff tokens, and unconfirmed sends
     handoffArgs,
     { ...handoffArgs, confirmed: false },
     { ...handoffArgs, confirmed: "true" },
+    { ...handoffArgs, confirmed: true, care_details: "x".repeat(701) },
     { handoff_token: "invalid", confirmed: true },
   ]) {
     assert.equal(
@@ -1297,4 +1302,34 @@ test("legacy outage, redirect, and error details are isolated from native catalo
   );
   assert.equal(preparation.structuredContent?.approval_required, true);
   assert.equal(fetch.mock.callCount(), 3);
+});
+
+test("a ticket bound to different care details returns content_mismatch without another send", async (t) => {
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async (url: RequestInfo | URL, init?: RequestInit) => {
+      const { id, params } = await new Request(url, init).json();
+      assert.deepEqual(params.arguments, {
+        ...handoffArgs,
+        confirmed: true,
+        care_details: "Weekday care\nTwo mornings",
+      });
+      return Response.json({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [],
+          structuredContent: { status: "content_mismatch" },
+        },
+      });
+    },
+  );
+  const result = await call("send_consultation", {
+    ...handoffArgs,
+    confirmed: true,
+    care_details: " Weekday care\r\nTwo mornings ",
+  });
+  assert.deepEqual(result.structuredContent, { status: "content_mismatch" });
+  assert.equal(fetch.mock.callCount(), 1);
 });

@@ -121,7 +121,7 @@ export function consultationRoutes(
       next_tool: "harbor_prepare_office_contact",
       after_approval_tool: "send_consultation",
       instructions:
-        "With booking write access, check the selected office and ZIP for a private handoff, or use a matching Harbor app handoff. Sending depends on the configured delivery route. Show the exact request and verified account email sharing before asking for explicit approval.",
+        "With booking write access, check the selected office and ZIP for a private handoff, or use a matching Harbor app handoff. Sending depends on the configured delivery route. Show the exact request, including any family care details, and disclose verified account email sharing. A subsequent instruction to send to this office is sufficient approval. Use identical details for the handoff and send.",
     });
 
   const fact =

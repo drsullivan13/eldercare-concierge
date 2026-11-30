@@ -1,3 +1,4 @@
+import { careDetails } from "./consultation-email";
 import { redactCredentials } from "./redact-credentials";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -364,8 +365,14 @@ function registerFirstWeekTools(
   );
   register(
     "send_consultation",
-    "Submit the standard consultation request for the office and ZIP bound to the private handoff token from harbor_prepare_office_contact or the signed-in Harbor app. Show prepare_consultation's submission_request and wait for separate, explicit family confirmation before using confirmed=true. Shares the account email with the office. Does not book care. If delivery is unknown, check consultation_status and do not resend.",
-    z.object({ handoff_token: handoff, confirmed: z.literal(true) }).strict(),
+    "Submit the standard consultation request for the office and ZIP bound to the private handoff token from harbor_prepare_office_contact or the signed-in Harbor app. Use the same family-authored care_details as in prepare_consultation and the ticket. Set confirmed=true when the family explicitly directs you to send the disclosed request and account email to the named office; ask only if approval is missing. If content_mismatch is returned, sending did not proceed: prepare a ticket for the approved details. Shares the account email with the office. Does not book care. If delivery is unknown, check consultation_status and do not resend.",
+    z
+      .object({
+        handoff_token: handoff,
+        confirmed: z.literal(true),
+        care_details: careDetails.optional(),
+      })
+      .strict(),
     { ...write, idempotentHint: true, openWorldHint: true },
     false,
   );
@@ -567,7 +574,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
         "Use find_care for sourced ZIP matches. Keep the office the family chose. Use prepare_consultation to identify its contact routes and explain the next step in plain language.",
         "For a connected scheduler, preview openings with harbor_consultation_availability. A phone route can arrange a callback but cannot preview slots. For a supported booking form, read the current office terms with harbor_get_public_form_booking.",
         "Before contacting or booking, show the office, what will be shared, the proposed timing, and any office consent terms. Wait for the family to approve the specific action.",
-        "When the family wants a preview, use public prepare_consultation and show the standard submission_request inline immediately. A preview requires no sign-in or private handoff. It shares the account email and omits the preferred window. When the family asks to proceed with sending, verify the route with harbor_prepare_office_contact or use a matching private handoff from Harbor. Offer review and direct-contact links as optional alternatives. Obtain explicit family confirmation before send_consultation. Keep handoff tokens private.",
+        "When the family wants a preview, use public prepare_consultation and show the standard submission_request inline immediately. A preview requires no sign-in or private handoff. It shares the account email and any family-authored care_details; separate preferred-window inputs are omitted. When the family asks to proceed with sending, verify the route with harbor_prepare_office_contact or use a matching private handoff from Harbor. Offer review and direct-contact links as optional alternatives. A family instruction to send that disclosed message and account email to the named office is explicit confirmation. Use identical care_details for the handoff and send. Ask only when approval is missing. Keep handoff tokens private.",
         "After submission, check receipts before retrying any uncertain action. For a general status question, use harbor_consultation_summary in an authorized chat, even if the family does not remember the office or contact method. Use consultation_status for a matching handoff or harbor_get_office_updates for email requests. Disclose any channel the summary could not check. Report an appointment only when confirmed by the office. If the family wants it on their calendar, use harbor_get_consultation_calendar with the confirmed booking or form job ID. Check their authorized calendar for the same office and time or event UID before importing it. Report success after the calendar confirms.",
         "When asked to follow up later, use the assistant’s authorized reminder or scheduling tool. For pending callbacks, the end of the family’s preferred window is a check-in time. Check for an existing reminder before creating one. If that window has passed, check the current status and ask whether the office called directly. Report a reminder only after the scheduler confirms. Keep credentials out of reminders. When the family says the call happened, use harbor_record_callback_report to capture their update. A family report does not confirm an appointment. Only report that an external reminder was canceled after its scheduler confirms.",
         "Harbor can show a reply submitted through its private link for seven days from link issuance. If none is visible, say that. The office may have emailed the family directly. If the family has authorized an inbox check, use the assistant’s connected mail tool to look for this office’s consultation thread. Attribute its contents to the sender and ask before replying.",

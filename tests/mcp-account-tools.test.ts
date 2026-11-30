@@ -139,6 +139,7 @@ test("office-contact preparation validates both sides of the Edge request", asyn
   const token = "fixture-account-jwt";
   const scoped = projectClient(config, token);
   const args = { provider_id: providerId, zip: "07928" };
+  let expectedBody: Record<string, string> = args;
   const path = "first-week-agent/consultation-handoff";
   const name = "harbor_prepare_office_contact";
   const ticket = {
@@ -156,7 +157,7 @@ test("office-contact preparation validates both sides of the Edge request", asyn
       assert.equal(request.redirect, "error");
       assert.equal(request.cache, "no-store");
       assert.equal(request.headers.get("authorization"), `Bearer ${token}`);
-      assert.deepEqual(await request.json(), args);
+      assert.deepEqual(await request.json(), expectedBody);
       return response();
     },
   );
@@ -232,7 +233,20 @@ test("office-contact preparation validates both sides of the Edge request", asyn
   });
   response = () => Response.json({ ...ticket, ...privateDetail });
   assert.deepEqual((await prepare()).structuredContent, ticket);
-  assert.equal(fetch.mock.callCount(), cases.length + 2);
+  expectedBody = {
+    ...args,
+    care_details: "Help with meals.\nWeekday mornings.",
+  };
+  assert.deepEqual(
+    (
+      await prepare({
+        ...args,
+        care_details: " Help with meals.\r\nWeekday mornings. ",
+      })
+    ).structuredContent,
+    ticket,
+  );
+  assert.equal(fetch.mock.callCount(), cases.length + 3);
 });
 
 test("scoped tools exercise website CAS, ownership, follow-up and booking approval", async (t) => {
