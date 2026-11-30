@@ -21,6 +21,7 @@ import {
 import { familyScenarios } from "@/lib/home-care-rehearsal";
 import { getProviderEntry } from "@/lib/markets";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
+import { firstWeekDraftRequest } from "./first-week-draft-request";
 import { firstWeekReadback } from "./first-week-readback";
 import {
   authorizeBackupOffice,
@@ -45,6 +46,10 @@ const providerId = z.string().min(1).max(200);
 const workspaceId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/);
 const consultationWindow = z.iso.datetime({ offset: true });
 const officeID = z.string().regex(/^north-jersey-hp-hp[0-9]{7}$/);
+const recordedDraft = z.object({
+  id: z.uuid(),
+  revision: z.number().int().positive().max(2147483647),
+});
 const officeUpdates = z.strictObject({
   requests: z
     .array(
@@ -239,6 +244,59 @@ function result(
   };
 }
 
+async function draftFirstWeek(
+  input: z.infer<typeof firstWeekDraftRequest>,
+  account: Account,
+): Promise<CallToolResult> {
+  const unavailable = () =>
+    result(
+      {
+        status: 503,
+        error:
+          "Harbor could not verify the draft save. For an exact retry, use the same request_id and identical input.",
+      },
+      true,
+    );
+  try {
+    const { data, error } = await account.client.rpc("first_week", {
+      operation: "draft",
+      input,
+    });
+    if (error?.code === "23505") {
+      return result(
+        {
+          status: 409,
+          error:
+            "This request ID already has a different draft. Read the saved week before continuing.",
+        },
+        true,
+      );
+    }
+    if (error?.code === "22023") {
+      return result(
+        {
+          status: 400,
+          error:
+            "Review the draft details. Use a future or current New Jersey start date, requested shifts within that week and a positive weekly budget.",
+        },
+        true,
+      );
+    }
+    if (error) return unavailable();
+    const week = recordedDraft.safeParse(data);
+    if (!week.success) return unavailable();
+    // An exact replay returns the current case, which may have moved beyond draft.
+    return result({
+      case_id: week.data.id,
+      revision: week.data.revision,
+      statement:
+        "Harbor recorded the first-week draft. This action does not start the week, contact offices, or book care. This receipt does not confirm the week’s current status.",
+    });
+  } catch {
+    return unavailable();
+  }
+}
+
 async function getOfficeUpdates(
   { provider_id }: { provider_id?: string },
   account: Account,
@@ -406,6 +464,16 @@ export function registerWebsiteAccountTools(
     handler(request(path, method, query, body)).then((response) =>
       routeResult(response),
     );
+
+  register(
+    "harbor_draft_first_week",
+    "harbor:first-week:draft",
+    "Save one unsent first-week care draft at the family's request. Dates are New Jersey calendar dates. Use a stable request_id and keep every field identical for an exact retry. Does not start the week, contact an office, or book care. The receipt does not describe the week’s current status.",
+    firstWeekDraftRequest,
+    write,
+    draftFirstWeek,
+    false,
+  );
 
   register(
     "harbor_get_first_weeks",

@@ -10,6 +10,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { registerWebsiteAccountTools } from "./account-tools";
+import { firstWeekDraftRequest } from "./first-week-draft-request";
 import {
   checkAssistantConnection,
   harborOAuthAvailable,
@@ -35,8 +36,6 @@ const headers = {
 };
 
 const id = z.guid();
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const zip = z.string().regex(/^0[78][0-9]{3}$/);
 const handoff = z.string().regex(/^[a-f0-9]{64}$/);
 const words = (max: number) => z.string().min(1).max(max);
 const caseId = { case_id: id };
@@ -314,19 +313,7 @@ function registerFirstWeekTools(
   register(
     "draft",
     "Create the single draft permitted by the approved grant. Repeat with identical input to recover the draft. Dates are New Jersey calendar dates.",
-    z
-      .object({
-        request_id: id,
-        town: words(120),
-        service_zip: zip.optional(),
-        schedule: words(1000),
-        starts_on: day,
-        ...budget,
-        terms: words(4000),
-        preferred_provider_ids: z.array(words(120)).max(25),
-        shifts: z.array(z.object({ day, window: words(120) })).max(50),
-      })
-      .strict(),
+    firstWeekDraftRequest,
     { ...write, idempotentHint: true },
     true,
   );
@@ -585,7 +572,8 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
         "After submission, check receipts before retrying any uncertain action. For a general status question, use harbor_consultation_summary in an authorized chat, even if the family does not remember the office or contact method. Use consultation_status for a matching handoff or harbor_get_office_updates for email requests. Disclose any channel the summary could not check. Identify confirmed intake appointments as consultations. For a requested care visit, match the office’s commitment to the requested day and time and identify who agreed to provide care before saying it is arranged. A consultation, callback or different day leaves the requested visit unresolved. If the family wants it on their calendar, use harbor_get_consultation_calendar with the confirmed booking or form job ID. Check their authorized calendar for the same office and time or event UID before importing it. Report success after the calendar confirms.",
         "When asked to follow up later, use the assistant’s authorized reminder or scheduling tool. For pending callbacks, the end of the family’s preferred window is a check-in time. Check for an existing reminder before creating one. If that window has passed, check the current status and ask whether the office called directly. Report a reminder only after the scheduler confirms. Keep credentials out of reminders. When the family says the call happened, use harbor_record_callback_report to capture their update. A family report does not confirm an appointment. Only report that an external reminder was canceled after its scheduler confirms.",
         "Only Harbor email requests have private reply links with a seven-day window. Mention the window only for a matching email request. A web form’s creation date says nothing about an email link. If a form status is unknown, report that Harbor could not verify the outcome. The office may have emailed the family directly. If the family has authorized an inbox check, use the assistant’s connected mail tool to look for this office’s consultation thread. Attribute its contents to the sender and ask before replying.",
-        "For an existing first-week care plan, use harbor_get_first_weeks with account read consent to resume it. For case-specific access or actions, share only the approval_url from request_grant. After the family approves access, use the private grant_token as the Bearer credential. Start only the separately approved revision.",
+        "When the family says to save a first-week plan as a draft, use harbor_draft_first_week with its Harbor account permission. Ask for missing required details rather than guessing. Do not request a separate case grant for this action. It records a draft without starting the week, contacting offices, or booking care. Keep the same request_id and identical input when retrying an uncertain save. A draft receipt is not the current week status.",
+        "For an existing first-week care plan, use harbor_get_first_weeks with account read consent to resume it. For the separate case-grant tools, share only the approval_url from request_grant. After the family approves access, use the private grant_token as the Bearer credential. Start only the separately approved revision.",
         "To authorize a backup office for a saved care week, use harbor_authorize_backup_office with its separate account permission, not a case grant. A family instruction to try a named additional office authorizes that choice for the reviewed terms. Ask which office only when the choice is unclear. Authorization does not confirm delivery or a booking. Check the current care week after an uncertain outcome and keep the same request_id and identical input for an exact retry.",
       ].join(" "),
     },

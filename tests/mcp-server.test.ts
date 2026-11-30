@@ -43,6 +43,8 @@ const recordCallback = "harbor_record_callback_report";
 const consultationSummary = "harbor_consultation_summary";
 const readBookings = "harbor:bookings:read";
 const writeBookings = "harbor:bookings:write";
+const draftScope = "harbor:first-week:draft";
+const draftTool = "harbor_draft_first_week";
 
 function setEnv(values: Record<string, string | undefined>) {
   const previous = Object.keys(values).map(
@@ -316,6 +318,7 @@ test("without OAuth configuration account tools stay hidden and Harbor tickets f
   const fetch = offline(t);
   const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
   assert.ok(!tools.some(({ name }) => name === getWorkspace));
+  assert.ok(!tools.some(({ name }) => name === draftTool));
   const response = await POST(
     request(JSON.stringify(rpc("ping")), {
       authorization: "Bearer hmt1.malformed",
@@ -328,6 +331,202 @@ test("without OAuth configuration account tools stay hidden and Harbor tickets f
     'Bearer error="invalid_token"',
   );
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("OAuth first-week drafting saves and replays only the draft operation under the signed-in owner", async (t) => {
+  t.after(configureOAuth());
+  const config = oauthConfig();
+  assert.ok(config);
+  const readScope = "harbor:first-week:read";
+  const backupScope = "harbor:first-week:authorize-backup-office";
+  const grant: Grant = {
+    id: "55555555-5555-4555-8555-555555555555",
+    owner: "33333333-3333-4333-8333-333333333333",
+    session: "44444444-4444-4444-8444-444444444444",
+    client: "harbor-claude",
+    redirect: "https://claude.ai/api/mcp/auth_callback",
+    resource: config.resource,
+    scopes: [draftScope],
+    exp: Math.floor(Date.now() / 1000) + 120,
+  };
+  const claims = {
+    sub: grant.owner,
+    session_id: grant.session,
+    iss: `${project}/auth/v1`,
+    exp: grant.exp + 60,
+    aud: "authenticated",
+    role: "authenticated",
+  };
+  const accessToken = `fixture.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.fixture`;
+  const grants = new Map<string, unknown>();
+  const auth = (scope: Grant["scopes"][number]) => {
+    const scoped = { ...grant, id: crypto.randomUUID(), scopes: [scope] };
+    grants.set(scoped.id, {
+      ...scoped,
+      envelope: sealGrant(config, { ...scoped, accessToken }),
+    });
+    return { authorization: `Bearer ${sealTicket(config, scoped)}` };
+  };
+  const draftAuth = auth(draftScope);
+  const [, args] = scopedCalls[0];
+  const privateDetail = "Private synthetic draft detail";
+  const rpcCalls: unknown[] = [];
+  let week = { id: caseId, revision: 1, status: "draft" };
+  let respond = () =>
+    Response.json({
+      ...week,
+      terms: privateDetail,
+      shifts: [{ privateDetail }],
+    });
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const outbound = new Request(input, init);
+      const url = new URL(outbound.url);
+      assert.equal(url.origin, project);
+      assert.equal(outbound.headers.get("apikey"), publishableKey);
+      if (url.pathname === "/rest/v1/rpc/harbor_mcp_broker") {
+        const body = await outbound.json();
+        assert.equal(body.operation, "live_grant");
+        return Response.json(grants.get(body.input.p_id) ?? null);
+      }
+      assert.equal(
+        outbound.headers.get("authorization"),
+        `Bearer ${accessToken}`,
+      );
+      assert.equal(outbound.headers.get("x-harbor-oauth-broker"), null);
+      if (url.pathname === "/auth/v1/user")
+        return Response.json({
+          id: grant.owner,
+          email_confirmed_at: "2030-01-01T00:00:00Z",
+        });
+      assert.equal(url.pathname, "/rest/v1/rpc/first_week");
+      assert.equal(outbound.method, "POST");
+      rpcCalls.push(await outbound.json());
+      return respond();
+    },
+  );
+
+  const hello = InitializeResultSchema.parse(
+    await jsonRpc("initialize", initialize),
+  );
+  assert.match(
+    hello.instructions ?? "",
+    /save a first-week plan as a draft, use harbor_draft_first_week.*Do not request a separate case grant.*same request_id and identical input/,
+  );
+  const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
+  const tool = tools.find(({ name }) => name === draftTool);
+  assert.ok(tool);
+  assert.deepEqual(tool._meta?.securitySchemes, [
+    { type: "oauth2", scopes: [draftScope] },
+  ]);
+  assert.deepEqual(
+    tool.inputSchema,
+    tools.find(({ name }) => name === "draft")?.inputSchema,
+  );
+  assert.deepEqual(tool.annotations, {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  });
+  assert.equal(fetch.mock.callCount(), 0);
+
+  for (const [name, headers, status, scope] of [
+    [draftTool, {}, 401, draftScope],
+    [draftTool, { authorization: `Bearer ${caseGrant}` }, 401, draftScope],
+    [draftTool, auth(readScope), 403, draftScope],
+    [draftTool, auth(backupScope), 403, draftScope],
+    ["harbor_get_first_weeks", draftAuth, 403, readScope],
+    ["harbor_authorize_backup_office", draftAuth, 403, backupScope],
+  ] as const) {
+    const response = await POST(
+      request(
+        JSON.stringify(rpc("tools/call", { name, arguments: args })),
+        headers,
+      ),
+    );
+    assert.equal(response.status, status, name);
+    assert.ok(
+      response.headers.get("www-authenticate")?.includes(`scope="${scope}"`),
+    );
+  }
+
+  for (const invalid of [
+    { request_id: undefined },
+    { request_id: "not-a-uuid" },
+    { operation: "start" },
+    { case_id: caseId },
+    { confirmed: true },
+    { input: { operation: "start" } },
+  ]) {
+    assert.equal(
+      (await call(draftTool, { ...args, ...invalid }, draftAuth)).isError,
+      true,
+    );
+  }
+  for (const [name, legacyArgs] of scopedCalls) {
+    const denied = await call(name, legacyArgs, draftAuth);
+    assert.equal(denied.isError, true);
+    assert.deepEqual(denied.content, [
+      { type: "text", text: "No active grant for this operation." },
+    ]);
+  }
+  assert.deepEqual(rpcCalls, []);
+
+  const statement =
+    "Harbor recorded the first-week draft. This action does not start the week, contact offices, or book care. This receipt does not confirm the week’s current status.";
+  const expectedRPC = { operation: "draft", input: args };
+  for (const current of [week, { ...week, revision: 7, status: "searching" }]) {
+    week = current;
+    const accepted = await call(draftTool, args, draftAuth);
+    const receipt = { case_id: caseId, revision: current.revision, statement };
+    assert.equal(accepted.isError, undefined);
+    assert.deepEqual(accepted.structuredContent, receipt);
+    assert.deepEqual(accepted.content, [
+      { type: "text", text: JSON.stringify(receipt) },
+    ]);
+    assert.deepEqual(rpcCalls.splice(0), [expectedRPC]);
+  }
+
+  for (const [code, status] of [
+    ["23505", 409],
+    ["22023", 400],
+  ] as const) {
+    respond = () => Response.json({ code, message: privateDetail }, { status });
+    const rejected = await call(draftTool, args, draftAuth);
+    assert.equal(rejected.structuredContent?.status, status);
+    assert.doesNotMatch(
+      JSON.stringify(rejected),
+      /Private synthetic draft detail/,
+    );
+    assert.deepEqual(rpcCalls.splice(0), [expectedRPC]);
+  }
+
+  for (const failure of [
+    () => Response.json({ ...week, id: privateDetail }),
+    () => Response.json({ ...week, revision: 0 }),
+    () => Response.json({ ...week, revision: 1.5 }),
+    () => Response.json({ ...week, revision: 2147483648 }),
+    () => {
+      throw new Error(privateDetail);
+    },
+  ]) {
+    respond = failure;
+    const rejected = await call(draftTool, args, draftAuth);
+    assert.equal(rejected.isError, true);
+    assert.deepEqual(rejected.structuredContent, {
+      status: 503,
+      error:
+        "Harbor could not verify the draft save. For an exact retry, use the same request_id and identical input.",
+    });
+    assert.doesNotMatch(
+      JSON.stringify(rejected),
+      /Private synthetic draft detail/,
+    );
+    assert.deepEqual(rpcCalls.splice(0), [expectedRPC]);
+  }
 });
 
 test("backup office authorization uses its own OAuth grant and passes the exact confirmed selection to the owner RPC", async (t) => {

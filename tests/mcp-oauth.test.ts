@@ -28,7 +28,11 @@ const redirect = "https://claude.ai/api/mcp/auth_callback";
 const chatgpt = "https://chatgpt.com/connector/oauth/fixture";
 const read = "harbor:workspace:read";
 const write = "harbor:workspace:write";
+const firstWeekRead = "harbor:first-week:read";
 const backupOffice = "harbor:first-week:authorize-backup-office";
+const firstWeekDraft = "harbor:first-week:draft";
+const draftConsent =
+  "Save an unsent first-week care draft without starting the care week or contacting any offices.";
 const verifier = randomBytes(32).toString("base64url");
 const hash = (s: string) => createHash("sha256").update(s);
 const challenge = hash(verifier).digest("base64url");
@@ -517,34 +521,27 @@ test(
           [resource, [issuer], ["header"]],
         );
         assert.deepEqual(pr.scopes_supported, as.scopes_supported);
-        assert.ok(as.scopes_supported.includes(read));
-        assert.ok(as.scopes_supported.includes("harbor:first-week:read"));
-        assert.ok(as.scopes_supported.includes(backupOffice));
-        assert.equal(as.scopes_supported.length, 12);
-        for (const invalidScopes of [[], [...as.scopes_supported, read]]) {
-          await assert.rejects(
-            queryAs(
-              "anon",
-              brokerSql,
-              [
-                "start",
-                JSON.stringify({
-                  p_id: randomBytes(32).toString("hex"),
-                  p_browser_digest: randomBytes(32).toString("hex"),
-                  p_client: defaults.client_id,
-                  p_redirect: redirect,
-                  p_resource: resource,
-                  p_scopes: invalidScopes,
-                  p_state: state,
-                  p_challenge: challenge,
-                }),
-              ],
-              0,
-              { [brokerHeader]: config.HARBOR_MCP_BROKER_KEY },
-            ),
-            /Invalid Harbor OAuth transaction/,
-          );
-        }
+        const previousScopes = [
+          firstWeekRead,
+          backupOffice,
+          read,
+          write,
+          "harbor:bookings:read",
+          "harbor:bookings:write",
+          "harbor:outreach:read",
+          "harbor:outreach:write",
+          "harbor:followups:read",
+          "harbor:followups:write",
+          "harbor:inquiry-facts:read",
+          "harbor:inquiry-facts:write",
+        ];
+        assert.equal(as.scopes_supported.length, 13);
+        assert.deepEqual(
+          as.scopes_supported.filter(
+            (scope: string) => scope !== firstWeekDraft,
+          ),
+          previousScopes,
+        );
 
         for (const [key, value, expected] of [
           ["client_id", "attacker", null],
@@ -583,74 +580,151 @@ test(
           );
         }
         assert.equal(requests.length, 0);
-        const allScopes = await approvalPage(
-          await start(
-            new URLSearchParams({
-              ...defaults,
-              scope: as.scopes_supported.join(" "),
-            }),
+        const requestScopes = async (requested: string[]) =>
+          approvalPage(
+            await start(
+              new URLSearchParams({ ...defaults, scope: requested.join(" ") }),
+            ),
+          );
+        const approveScopes = async (
+          { form, browser }: Awaited<ReturnType<typeof approvalPage>>,
+          selected: string[],
+        ) => {
+          form.delete("scope");
+          for (const scope of selected) form.append("scope", scope);
+          const code = authorizationCode(await submit(form, browser));
+          const response = await token(exchangeForm(code));
+          assert.equal(response.status, 200);
+          const grant = await response.json();
+          assert.equal(grant.scope, selected.join(" "));
+          return grant;
+        };
+
+        const previous = await requestScopes(previousScopes);
+        assert.ok(!previous.html.includes(firstWeekDraft));
+        const previousGrant = await approveScopes(previous, previousScopes);
+
+        const startSignature =
+          "public.harbor_mcp_start(text,text,text,text,text,text[],text,text)";
+        const startAcl = async () =>
+          (
+            await db.query(
+              "select proacl from pg_proc where oid = $1::regprocedure",
+              [startSignature],
+            )
+          ).rows;
+        const previousAcl = await startAcl();
+        assert.equal(previousAcl.length, 1);
+        await db.exec(
+          readFileSync(
+            "supabase/migrations/20261130033508_first_week_draft_consent.sql",
+            "utf8",
           ),
         );
+        assert.deepEqual(await startAcl(), previousAcl);
+        const directStart =
+          "select public.harbor_mcp_start(null,null,null,null,null,null,null,null)";
+        for (const role of ["anon", "authenticated"] as const)
+          await assert.rejects(queryAs(role, directStart), { code: "42501" });
+        await assert.rejects(
+          queryAs("service_role", directStart),
+          /Invalid Harbor OAuth transaction/,
+        );
+
+        const previousInfo = await resolveHarborAuth(
+          resourceRequest(previousGrant.access_token),
+        );
+        assert.ok(previousInfo);
+        assert.deepEqual(previousInfo.scopes, previousScopes);
+        assert.equal(
+          await scopedWebsiteAccount(previousInfo, firstWeekDraft),
+          null,
+        );
+
+        for (const invalidScopes of [[], [...as.scopes_supported, read]]) {
+          await assert.rejects(
+            queryAs(
+              "anon",
+              brokerSql,
+              [
+                "start",
+                JSON.stringify({
+                  p_id: randomBytes(32).toString("hex"),
+                  p_browser_digest: randomBytes(32).toString("hex"),
+                  p_client: defaults.client_id,
+                  p_redirect: redirect,
+                  p_resource: resource,
+                  p_scopes: invalidScopes,
+                  p_state: state,
+                  p_challenge: challenge,
+                }),
+              ],
+              0,
+              { [brokerHeader]: config.HARBOR_MCP_BROKER_KEY },
+            ),
+            /Invalid Harbor OAuth transaction/,
+          );
+        }
+
+        const allScopes = await requestScopes(as.scopes_supported);
         assert.match(allScopes.html, /Read your saved first-week care plans/);
         assert.match(
           allScopes.html,
           /Let Harbor try one additional office you select and book uncovered shifts/,
         );
-        allScopes.form.delete("scope");
-        for (const scope of as.scopes_supported)
-          allScopes.form.append("scope", scope);
-        const allCode = authorizationCode(
-          await submit(allScopes.form, allScopes.browser),
+        assert.ok(
+          allScopes.html.includes(
+            `<label><input type="checkbox" name="scope" value="${firstWeekDraft}"> ${draftConsent}</label>`,
+          ),
         );
-        const allToken = await token(exchangeForm(allCode));
-        assert.equal(allToken.status, 200);
-        const allGrant = await allToken.json();
-        assert.equal(allGrant.scope, as.scopes_supported.join(" "));
+        const allGrant = await approveScopes(allScopes, as.scopes_supported);
         const allInfo = await resolveHarborAuth(
           resourceRequest(allGrant.access_token),
         );
         assert.ok(allInfo);
         assert.deepEqual(allInfo.scopes, as.scopes_supported);
 
-        const backupOnly = await approvalPage(
-          await start(
-            new URLSearchParams({ ...defaults, scope: backupOffice }),
-          ),
+        for (const [existingScope, unrequested] of [
+          [firstWeekRead, [backupOffice, firstWeekDraft]],
+          [backupOffice, [firstWeekDraft]],
+        ] as const) {
+          const existingOnly = await requestScopes([existingScope]);
+          for (const extra of unrequested) {
+            assert.ok(!existingOnly.html.includes(extra));
+            existingOnly.form.set("scope", existingScope);
+            existingOnly.form.append("scope", extra);
+            assert.deepEqual(
+              await (
+                await submit(existingOnly.form, existingOnly.browser)
+              ).json(),
+              { error: "invalid_scope" },
+            );
+          }
+          const grant = await approveScopes(existingOnly, [existingScope]);
+          const info = await resolveHarborAuth(
+            resourceRequest(grant.access_token),
+          );
+          assert.ok(info);
+          assert.deepEqual(info.scopes, [existingScope]);
+          for (const extra of unrequested)
+            assert.equal(await scopedWebsiteAccount(info, extra), null);
+        }
+
+        const draftGrant = await approveScopes(
+          await requestScopes([firstWeekRead, backupOffice, firstWeekDraft]),
+          [firstWeekDraft],
         );
-        backupOnly.form.set("scope", backupOffice);
-        const backupCode = authorizationCode(
-          await submit(backupOnly.form, backupOnly.browser),
+        const draftInfo = await resolveHarborAuth(
+          resourceRequest(draftGrant.access_token),
         );
-        const backupToken = await token(exchangeForm(backupCode));
-        assert.equal(backupToken.status, 200);
-        assert.equal((await backupToken.json()).scope, backupOffice);
-        const firstWeekRead = "harbor:first-week:read";
-        const readOnly = await approvalPage(
-          await start(
-            new URLSearchParams({ ...defaults, scope: firstWeekRead }),
-          ),
+        assert.ok(draftInfo);
+        assert.deepEqual(draftInfo.scopes, [firstWeekDraft]);
+        assert.ok(await scopedWebsiteAccount(draftInfo, firstWeekDraft));
+        assert.equal(
+          await scopedWebsiteAccount(draftInfo, firstWeekRead),
+          null,
         );
-        assert.ok(!readOnly.html.includes(backupOffice));
-        readOnly.form.set("scope", firstWeekRead);
-        readOnly.form.append("scope", backupOffice);
-        assert.deepEqual(
-          await (await submit(readOnly.form, readOnly.browser)).json(),
-          { error: "invalid_scope" },
-        );
-        readOnly.form.set("scope", firstWeekRead);
-        const readCode = authorizationCode(
-          await submit(readOnly.form, readOnly.browser),
-        );
-        const readToken = await token(exchangeForm(readCode));
-        assert.equal(readToken.status, 200);
-        const readGrant = await readToken.json();
-        assert.equal(readGrant.scope, firstWeekRead);
-        const readInfo = await resolveHarborAuth(
-          resourceRequest(readGrant.access_token),
-        );
-        assert.ok(readInfo);
-        assert.deepEqual(readInfo.scopes, [firstWeekRead]);
-        assert.equal(await scopedWebsiteAccount(readInfo, backupOffice), null);
+        assert.equal(await scopedWebsiteAccount(draftInfo, backupOffice), null);
         const allowed = await approvalPage(
           await start(
             new URLSearchParams({
