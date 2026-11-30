@@ -233,7 +233,9 @@ test("a valid fragment is consumed once and only an explicit submit sends trimme
   });
   await expect(field).toBeVisible();
   await expect(field).toHaveAttribute("maxlength", "1000");
-  await expect(page.getByRole("status")).toBeEmpty();
+  const status = page.getByRole("status", { includeHidden: true });
+  await expect(status).toBeEmpty();
+  await expect(status).toBeHidden();
   expect(network.posts).toHaveLength(0);
   await field.fill(" \n" + update + "  ");
   expect(network.posts).toHaveLength(0);

@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import reviewedData from "../../src/data/reviewed-home-care-descriptions.json";
 import regionalData from "../../src/data/regional-markets.json";
+import officeReviewData from "../../src/data/inputs/nj-home-care-first-visit.json";
 import legacyDescriptions from "../../src/data/location-descriptions.json";
 import { getMarket } from "../../src/lib/markets";
 import type { LocationDescriptionResponse } from "../../src/lib/location-description-types";
@@ -16,6 +17,22 @@ const reviewed: Record<
   string,
   { text: string; source: string; checkedAt: string }
 > = reviewedData;
+const reviewedOffices: Partial<
+  Record<
+    string,
+    {
+      name: string;
+      contact?: {
+        phone: string;
+        website?: string;
+        services?: string[];
+        sourceURL: string;
+        checkedAt: string;
+        supports: string;
+      };
+    }
+  >
+> = officeReviewData.offices;
 const rawProviders = regionalData.find(
   (market) => market.id === "north-jersey",
 )!.providers as Provider[];
@@ -213,17 +230,39 @@ test("live NJ home-care publication coverage, response shape and missing 404 fol
           });
         else expect(provider.locationDescription).toBeNull();
         const original = batch.find(({ id }) => id === provider.id)!;
-        for (const field of [
-          "address",
-          "city",
-          "state",
-          "zip",
-          "phone",
-          "website",
-          "services",
-          "sources",
-        ] as const)
-          expect(provider[field]).toEqual(original[field]);
+        expect(provider).toMatchObject({
+          address: original.address,
+          city: original.city,
+          state: original.state,
+          zip: original.zip,
+        });
+
+        // Published contacts use the branch review when present, but retain
+        // the catalog facts and citations that the review does not replace.
+        const officeReview = reviewedOffices[provider.id];
+        const contact = officeReview?.contact;
+        expect(provider.phone).toEqual(contact?.phone ?? original.phone);
+        expect(provider.website).toEqual(contact?.website ?? original.website);
+        expect(provider.services).toEqual(
+          contact?.services
+            ? [...new Set([...original.services, ...contact.services])]
+            : original.services,
+        );
+        expect(provider.sources).toEqual([
+          ...original.sources,
+          ...(officeReview && contact
+            ? [
+                {
+                  kind: "provider",
+                  title: "Local office information",
+                  publisher: officeReview.name,
+                  url: contact.sourceURL,
+                  checkedAt: contact.checkedAt,
+                  supports: contact.supports,
+                },
+              ]
+            : []),
+        ]);
       }
     }),
   );
