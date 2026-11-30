@@ -168,10 +168,14 @@ export function firstWeekReadback(
     const care = details.parse(data);
     if (care.id.toLowerCase() !== id.toLowerCase())
       throw new Error("Mismatched care week");
+    const unresolvedIds: string[] = [];
     const preferredOffices = care.preferred_provider_ids.flatMap(
       (provider_id) => {
         const row = getProviderEntry(provider_id)?.provider;
-        if (!row) return [];
+        if (!row) {
+          unresolvedIds.push(provider_id);
+          return [];
+        }
         const office = care.service_zip && coveredOffice(row, care.service_zip);
         return [
           office
@@ -186,6 +190,9 @@ export function firstWeekReadback(
         ...care,
         ...(preferredOffices.length > 0 && {
           preferred_offices: preferredOffices,
+        }),
+        ...(unresolvedIds.length > 0 && {
+          unresolved_preferred_provider_ids: unresolvedIds,
         }),
         service_timezone: serviceTimezone,
         ...(suggestions && { backup_office_suggestions: suggestions }),

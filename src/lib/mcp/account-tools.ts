@@ -479,7 +479,7 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_start_first_week",
     "harbor:first-week:start",
-    "Start the saved draft the family reviewed in chat. Use harbor_get_first_weeks to review the named offices, shifts, terms and weekly cap. If no offices are selected, review the open-directory search. Call when the family directs Harbor to contact those recipients and arrange care on those terms. A request for prices or availability authorizes only an inquiry. Account access alone does not authorize a start. Use the reviewed revision and a stable request_id for exact retries. The receipt reports current case status. Check the week for office replies and confirmed shifts.",
+    "Start the saved draft the family reviewed in chat. Use harbor_get_first_weeks to review the named offices, shifts, terms and weekly cap. Open-directory search requires an empty preferred_provider_ids list and a saved service ZIP. If the ZIP is missing, resolve it before starting. If any selected ID is unresolved, clarify that office before starting. Call when the family directs Harbor to contact those recipients and arrange care on those terms. A request for prices or availability authorizes only an inquiry. Account access alone does not authorize a start. Use the reviewed revision and a stable request_id for exact retries. The receipt reports current case status. Check the week for office replies and confirmed shifts.",
     firstWeekStartRequest,
     externalWrite,
     startFirstWeek,

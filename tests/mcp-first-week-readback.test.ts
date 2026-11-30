@@ -98,6 +98,7 @@ test("draft detail names the preferred Madison office and preserves unknown IDs"
   );
   assert.deepEqual(care.preferred_provider_ids, preferred_provider_ids);
   assert.deepEqual(care.preferred_offices, [madison]);
+  assert.deepEqual(care.unresolved_preferred_provider_ids, [unknownOffice]);
   assert.equal(care.pending_office_reply, null);
   assert.equal(care.service_zip, null);
 
@@ -169,6 +170,10 @@ test("detail omits preferred offices when no preference resolves", () => {
     );
     assert.deepEqual(care.preferred_provider_ids, preferred_provider_ids);
     assert.equal("preferred_offices" in care, false);
+    assert.deepEqual(
+      care.unresolved_preferred_provider_ids,
+      preferred_provider_ids.length ? [unknownOffice] : undefined,
+    );
     assert.equal(care.pending_office_reply?.provider_id, shift.provider_id);
     assert.equal(care.shifts[0].provider_id, shift.provider_id);
   }
