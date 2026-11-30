@@ -368,6 +368,44 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
     assert.equal(target.pathname, `/rest/v1/rpc/${rpc}`);
     rpcCalls.push(rpc!);
     switch (rpc) {
+      case "first_week": {
+        const row = {
+          id: requestId,
+          status: "active",
+          town: "Chatham",
+          starts_on: "2030-01-05",
+          revision: 1,
+          next_action: "Harbor is waiting for the office.",
+        };
+        if (args.operation === "list") {
+          assert.deepEqual(args.input, {});
+          return Response.json([{ ...row, internal_note: "hidden" }]);
+        }
+        assert.equal(args.operation, "status");
+        assert.deepEqual(args.input, { case_id: requestId });
+        return Response.json({
+          ...row,
+          schedule: "Saturday morning",
+          terms: "Companionship",
+          weekly_budget_cents: 20000,
+          preferred_provider_ids: [],
+          shifts: [
+            {
+              id: requestId,
+              day: "2030-01-05",
+              window: "Morning",
+              status: "searching",
+            },
+          ],
+          pending_office_reply: {
+            owner: "harbor",
+            provider_id: "north-jersey-hp-hp0104400",
+            shift_id: requestId,
+            review_at: revision,
+          },
+          private_key: "hidden",
+        });
+      }
       case "record_outreach_followup":
         assert.equal(args.p_due_at, "2030-01-01T15:00:00.000Z");
         return Response.json({ replayed: true });
@@ -432,6 +470,18 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
     };
   }
 
+  assert.equal((await call("get_first_weeks")).isError, true);
+  scopes.add("harbor:first-week:read");
+  const weeks = await call("get_first_weeks");
+  assert.equal(weeks.isError, undefined);
+  assert.match(JSON.stringify(weeks.structuredContent), /Chatham/);
+  assert.doesNotMatch(JSON.stringify(weeks.structuredContent), /internal_note/);
+  const resumed = await call("get_first_weeks", { case_id: requestId });
+  assert.match(
+    JSON.stringify(resumed.structuredContent),
+    /Senior Helpers Madison/,
+  );
+  assert.doesNotMatch(JSON.stringify(resumed.structuredContent), /private_key/);
   const loaded = await call("get_workspace");
   assert.deepEqual(loaded.structuredContent, {
     owner,
@@ -629,6 +679,8 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   verified = true;
   assert.deepEqual((await book()).structuredContent?.job, { status: "queued" });
   assert.deepEqual(rpcCalls, [
+    "first_week",
+    "first_week",
     "record_outreach_followup",
     "complete_outreach_followup",
     "create_outreach_request",
@@ -874,6 +926,7 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
     "harbor_create_outreach_request",
     "harbor_get_consultation_calendar",
     "harbor_get_consultations",
+    "harbor_get_first_weeks",
     "harbor_get_office_updates",
     "harbor_get_outreach_bookings",
     "harbor_get_public_form_booking",

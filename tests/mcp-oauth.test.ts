@@ -153,6 +153,7 @@ test(
     for (const file of [
       "supabase/migrations/20261129000100_harbor_mcp_oauth.sql",
       "supabase/migrations/20261129000200_harbor_mcp_storage.sql",
+      "supabase/migrations/20261130015455_first_week_read_consent.sql",
       "supabase/schema.sql",
     ])
       await db.exec(readFileSync(file, "utf8"));
@@ -515,6 +516,7 @@ test(
         );
         assert.deepEqual(pr.scopes_supported, as.scopes_supported);
         assert.ok(as.scopes_supported.includes(read));
+        assert.ok(as.scopes_supported.includes("harbor:first-week:read"));
 
         for (const [key, value, expected] of [
           ["client_id", "attacker", null],
@@ -553,6 +555,17 @@ test(
           );
         }
         assert.equal(requests.length, 0);
+        const allScopes = await start(
+          new URLSearchParams({
+            ...defaults,
+            scope: as.scopes_supported.join(" "),
+          }),
+        );
+        assert.equal(allScopes.status, 200);
+        assert.match(
+          await allScopes.text(),
+          /Read your saved first-week care plans/,
+        );
         const allowed = await approvalPage(
           await start(
             new URLSearchParams({

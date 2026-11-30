@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 export const scopeDescriptions = {
+  "harbor:first-week:read":
+    "Read your saved first-week care plans, requested shifts, budget and office replies.",
   "harbor:workspace:read": "Read your saved providers, notes, and family plan.",
   "harbor:workspace:write": "Save changes to your workspace and family plan.",
   "harbor:bookings:read":

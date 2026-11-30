@@ -21,6 +21,7 @@ import {
 import { familyScenarios } from "@/lib/home-care-rehearsal";
 import { getProviderEntry } from "@/lib/markets";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
+import { firstWeekReadback } from "./first-week-readback";
 import { careDetails } from "./consultation-email";
 import { redactCredentials } from "./redact-credentials";
 import {
@@ -399,6 +400,32 @@ export function registerWebsiteAccountTools(
     handler(request(path, method, query, body)).then((response) =>
       routeResult(response),
     );
+
+  register(
+    "harbor_get_first_weeks",
+    "harbor:first-week:read",
+    "Resume an existing first-week care request. Omit case_id to see saved weeks, then read the matching case by its ID. Use the known town and dates to match. Ask which week only if ambiguous. Report pending office replies, deadlines in New Jersey time, and the status of each requested shift. A searching or offered shift still needs an office commitment.",
+    z.strictObject({
+      case_id: z.uuid().optional(),
+      offset: z.number().int().nonnegative().optional(),
+    }),
+    read,
+    async ({ case_id, offset = 0 }, account) => {
+      if (case_id && offset)
+        return result(
+          { status: 400, error: "Use offset only when listing weeks." },
+          true,
+        );
+      const { data, error } = await account.client.rpc("first_week", {
+        operation: case_id ? "status" : "list",
+        input: case_id ? { case_id } : {},
+      });
+      if (error?.code === "P0002")
+        return result({ status: 404, error: "Care week not found." }, true);
+      if (error) throw error;
+      return result(firstWeekReadback(data, case_id, offset));
+    },
+  );
 
   register(
     "harbor_get_workspace",
