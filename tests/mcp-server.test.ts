@@ -182,6 +182,34 @@ function assertSavedWeekReadGuidance(text: string) {
   assert.match(text, /never promise an unrecorded callback/i);
 }
 
+test("initialize, week read and consultation send explain the saved week’s inquiry limits", async (t) => {
+  const restore = configureOAuth();
+  t.after(restore);
+  const fetch = offline(t);
+  const hello = InitializeResultSchema.parse(
+    await jsonRpc("initialize", initialize),
+  );
+  const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
+  const description = (name: string) =>
+    tools.find((tool) => tool.name === name)?.description ?? "";
+  for (const text of [
+    hello.instructions ?? "",
+    description("harbor_get_first_weeks"),
+    description("send_consultation"),
+  ]) {
+    assert.match(text, /revise the terms in Harbor before any inquiry/i);
+    assert.match(
+      text,
+      /if only booking is prohibited, the family may explicitly authorize an inquiry/i,
+    );
+    assert.match(
+      text,
+      /inquiry approval does not start the week or authorize booking/i,
+    );
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
 test("initialize identifies Harbor and independent requests negotiate JSON or SSE", async (t) => {
   const fetch = offline(t);
   const hello = InitializeResultSchema.parse(
