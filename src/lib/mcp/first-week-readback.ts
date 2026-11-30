@@ -164,18 +164,21 @@ export function firstWeekReadback(
     const care = details.parse(data);
     if (care.id.toLowerCase() !== id.toLowerCase())
       throw new Error("Mismatched care week");
+    const preferredOffices = care.preferred_provider_ids.flatMap(
+      (provider_id) => {
+        const office = getProviderEntry(provider_id)?.provider;
+        return office
+          ? [{ provider_id, name: publicConsultationOfficeName(office) }]
+          : [];
+      },
+    );
     const suggestions = backupOfficeSuggestions(care);
     return {
       care: {
         ...care,
-        preferred_offices: care.preferred_provider_ids.flatMap(
-          (provider_id) => {
-            const office = getProviderEntry(provider_id)?.provider;
-            return office
-              ? [{ provider_id, name: publicConsultationOfficeName(office) }]
-              : [];
-          },
-        ),
+        ...(preferredOffices.length > 0 && {
+          preferred_offices: preferredOffices,
+        }),
         service_timezone: serviceTimezone,
         ...(suggestions && { backup_office_suggestions: suggestions }),
       },

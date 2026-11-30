@@ -89,7 +89,7 @@ test("preferred offices follow raw selection order, not catalog order or ZIP cov
   assert.deepEqual(care.preferred_offices, [morrisCounty, madison]);
 });
 
-test("empty and unresolved preferences do not fall back to shift or pending reply offices", () => {
+test("detail omits preferred offices when no preference resolves", () => {
   for (const preferred_provider_ids of [[], [unknownOffice]]) {
     const care = read(
       {},
@@ -105,7 +105,7 @@ test("empty and unresolved preferences do not fall back to shift or pending repl
       },
     );
     assert.deepEqual(care.preferred_provider_ids, preferred_provider_ids);
-    assert.deepEqual(care.preferred_offices, []);
+    assert.equal("preferred_offices" in care, false);
     assert.equal(care.pending_office_reply?.provider_id, shift.provider_id);
     assert.equal(care.shifts[0].provider_id, shift.provider_id);
   }
