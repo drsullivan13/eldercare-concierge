@@ -494,7 +494,7 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_withdraw_first_week",
     "harbor:first-week:withdraw",
-    "Withdraw the entire saved week at the family's direction. Review the case and revision with harbor_get_first_weeks. This stops outreach and requests cancellation of care already booked through Harbor. A request only to stop looking, cancel a single visit, or disconnect an assistant does not authorize withdrawing the week. Use the same request_id and input on retry. Report an office cancellation only when confirmed.",
+    "Withdraw the entire saved week at the family's direction. Review the case and revision with harbor_get_first_weeks. This stops outreach and requests cancellation of care already booked through Harbor. A request only to stop looking, cancel a single visit, or disconnect an assistant does not authorize withdrawing the week. Use the same request_id and input on retry. A message already being sent may still arrive. The week status cannot verify an office cancellation. Report it only with separate office acknowledgment.",
     firstWeekWithdrawalRequest,
     { ...externalWrite, destructiveHint: true },
     withdrawFirstWeek,

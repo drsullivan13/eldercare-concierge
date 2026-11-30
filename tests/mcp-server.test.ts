@@ -596,6 +596,16 @@ test("OAuth first-week drafting saves and replays only the draft operation under
       Response.json({ id, revision, status, terms: privateDetail });
     const outcome = await call(withdrawTool, approved, withdrawAuth);
     assert.equal(outcome.structuredContent?.status, expected);
+    if (expected === "withdrawn") {
+      assert.match(
+        String(outcome.structuredContent?.statement),
+        /already being sent may still arrive/,
+      );
+      assert.match(
+        String(outcome.structuredContent?.statement),
+        /do not verify that an office has cancelled/,
+      );
+    }
     assert.doesNotMatch(
       JSON.stringify(outcome),
       /Private synthetic draft detail/,

@@ -134,7 +134,7 @@ async function changeFirstWeek(
       status: current.data.status,
       statement:
         operation === "withdraw"
-          ? "Harbor recorded the withdrawal and stopped new outreach. Check for a separate office acknowledgment before reporting that a booked visit was cancelled."
+          ? "Harbor withdrew the week and cancelled pending inquiries. A message already being sent may still arrive. This receipt and the week status do not verify that an office has cancelled a booked visit."
           : "Read harbor_get_first_weeks for office replies and confirmed shifts. This receipt reports the current week status, including on retry.",
     });
   } catch {
