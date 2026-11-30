@@ -357,6 +357,12 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
 
   const revision = "2026-01-01T00:00:00.000001Z";
   const searchStoppedAt = "2030-01-01T15:00:00.123456Z";
+  const intakeQuestion = {
+    category: "recipient_count",
+    office_id: "north-jersey-hp-hp0104400",
+    recorded_at: "2030-01-01T14:00:00Z",
+    case_revision: 1,
+  };
   const visitUpdate = {
     offer_id: "44444444-4444-4444-8444-444444444444",
     office_id: "north-jersey-hp-hp0104400",
@@ -557,6 +563,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
               day: "2030-01-05",
               window: "Morning",
               status: "searching",
+              intake_question: { ...intakeQuestion, private_key: "hidden" },
             },
             {
               id: other,
@@ -705,6 +712,13 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   assert.equal(care?.service_timezone, "America/New_York");
   assert.equal(care?.search_stopped_at, searchStoppedAt);
   assert.ok(Array.isArray(care?.shifts));
+  assert.deepEqual(care.shifts[0], {
+    id: requestId,
+    day: "2030-01-05",
+    window: "Morning",
+    status: "searching",
+    intake_question: intakeQuestion,
+  });
   assert.deepEqual(care.shifts[1], {
     id: other,
     day: "2030-01-05",
