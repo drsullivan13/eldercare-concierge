@@ -32,6 +32,13 @@ export function reviewedConsultationContact(providerId: string) {
     callbackForm: office.contact.callbackForm,
     sourceURL: office.contact.sourceURL,
     firstVisit: office.firstVisit,
+    publishedServices: office.contact.services?.length
+      ? {
+          services: office.contact.services,
+          source_url: office.contact.sourceURL,
+          checked_at: office.contact.checkedAt,
+        }
+      : undefined,
   };
 }
 

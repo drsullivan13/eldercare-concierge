@@ -42,10 +42,16 @@
         "callbackForm": "https://www.seniorhelpers.com/nj/madison/contact/",
         "sourceURL": "https://www.seniorhelpers.com/nj/madison/",
         "checkedAt": "2026-11-29",
-        "supports": "Branch-confirmed serviceArea: Chatham (07928). Local office lists phone and NJ registration HP0104400.",
+        "supports": "Branch-confirmed serviceArea: Chatham (07928). Local office lists phone and NJ registration HP0104400. Local service listings include transitional care after discharge.",
         "town": "Chatham",
         "zips": [
           "07928"
+        ],
+        "services": [
+          "Companionship",
+          "Personal care",
+          "Post-hospital transitional care",
+          "Respite care"
         ]
       }
     },
@@ -59,9 +65,15 @@
       },
       "contact": {
         "phone": "(973) 970-9250",
-        "sourceURL": "https://www.homeinstead.com/home-care/usa/nj/",
+        "sourceURL": "https://www.homeinstead.com/home-care/usa/nj/morris-county/322/",
         "checkedAt": "2026-11-29",
-        "supports": "Parsippany branch phone at 1719 New Jersey 10, suite 317."
+        "supports": "Parsippany branch phone, NJ registration HP0397500 and local home care services.",
+        "services": [
+          "Companionship",
+          "Post-hospital transitional care",
+          "Meal preparation",
+          "Personal care"
+        ]
       }
     }
   }

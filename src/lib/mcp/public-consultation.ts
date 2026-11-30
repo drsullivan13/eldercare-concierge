@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { reviewedConsultationContact } from "../reviewed-office-contact";
 import type { Provider } from "../providers";
 import {
   preferredConsultationWindow,
@@ -97,6 +98,8 @@ function coveredOffice(row: Provider, zip: string) {
     if (/phone/i.test(fact.supports)) phoneSource ??= url;
   }
   if (!registration || !coverageSource) return;
+  const reviewed = reviewedConsultationContact(row.id);
+  const firstVisit = reviewed?.firstVisit;
   const digits =
     phoneSource && row.phone && /^\+?[\d ().-]+$/.test(row.phone)
       ? row.phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "")
@@ -105,6 +108,17 @@ function coveredOffice(row: Provider, zip: string) {
     provider_id: row.id,
     name: publicConsultationOfficeName(row),
     coverage_source: coverageSource,
+    ...(reviewed?.publishedServices && {
+      published_services: reviewed.publishedServices,
+    }),
+    ...(firstVisit && {
+      first_visit: {
+        title: firstVisit.title,
+        text: firstVisit.text,
+        source_url: firstVisit.sourceURL,
+        checked_at: firstVisit.checkedAt,
+      },
+    }),
     consultation_review_url: reviewUrl(row.id, zip),
     ...(phoneSource &&
       /^[2-9]\d{2}[2-9]\d{6}$/.test(digits) && {
@@ -119,7 +133,7 @@ export function registerPublicConsultation(server: McpServer) {
     "find_care",
     {
       description:
-        "Find offices with published ZIP coverage. Optional regional_leads publish a broader service area and require confirmation for the family’s address. Keep them separate from exact ZIP matches. Use prepare_consultation for the chosen office. The optional review link shows Harbor contact options; opening it does not authorize outreach or book care. Use start only for a separately approved first-week shift plan.",
+        "Find offices with published ZIP coverage. Where reviewed, published_services and first_visit cite the local office. Confirm availability for the requested shift directly with the office. Optional regional_leads publish a broader service area and require confirmation for the family’s address. Keep them separate from exact ZIP matches. Use prepare_consultation for the chosen office. The optional review link shows Harbor contact options; opening it does not authorize outreach or book care. Use start only for a separately approved first-week shift plan.",
       inputSchema: z
         .object({
           zip: serviceZip,

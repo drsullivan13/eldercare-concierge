@@ -96,6 +96,22 @@ test("find_care uses the website ZIP search order and sourced Madison office", a
       provider_id: madison,
       name: "Senior Helpers Madison",
       coverage_source: source,
+      published_services: {
+        services: [
+          "Companionship",
+          "Personal care",
+          "Post-hospital transitional care",
+          "Respite care",
+        ],
+        source_url: source,
+        checked_at: "2026-11-29",
+      },
+      first_visit: {
+        title: "Request a callback",
+        text: firstVisitRegistry.offices[madison].firstVisit.text,
+        source_url: "https://www.seniorhelpers.com/nj/madison/contact/",
+        checked_at: "2026-11-29",
+      },
       phone: "+19733601500",
       phone_source: source,
       consultation_review_url: `${origin}/dashboard?office=${madison}&zip=${zip}`,
