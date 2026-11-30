@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { postgresInstantMicros } from "@/lib/postgres-instant";
 import { getProviderEntry } from "@/lib/markets";
-import { searchProviders } from "@/lib/search";
 import type { Provider } from "@/lib/providers";
+import { searchProviders } from "@/lib/search";
 import { coveredOffice } from "./public-consultation";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
 
@@ -102,9 +102,7 @@ const details = week.extend({
     .transform(withOffice)
     .nullish(),
 });
-function backupOffice(row: Provider, zip: string) {
-  const office = coveredOffice(row, zip);
-  if (!office) return;
+function officeProfile(office: NonNullable<ReturnType<typeof coveredOffice>>) {
   return {
     provider_id: office.provider_id,
     name: office.name,
@@ -112,8 +110,14 @@ function backupOffice(row: Provider, zip: string) {
     ...(office.published_services && {
       published_services: office.published_services,
     }),
-    availability: "unknown" as const,
+    ...(office.first_visit && { first_visit: office.first_visit }),
   };
+}
+
+function backupOffice(row: Provider, zip: string) {
+  const office = coveredOffice(row, zip);
+  if (!office) return;
+  return { ...officeProfile(office), availability: "unknown" as const };
 }
 
 function backupOfficeSuggestions(care: z.infer<typeof details>) {
@@ -166,10 +170,14 @@ export function firstWeekReadback(
       throw new Error("Mismatched care week");
     const preferredOffices = care.preferred_provider_ids.flatMap(
       (provider_id) => {
-        const office = getProviderEntry(provider_id)?.provider;
-        return office
-          ? [{ provider_id, name: publicConsultationOfficeName(office) }]
-          : [];
+        const row = getProviderEntry(provider_id)?.provider;
+        if (!row) return [];
+        const office = care.service_zip && coveredOffice(row, care.service_zip);
+        return [
+          office
+            ? officeProfile(office)
+            : { provider_id, name: publicConsultationOfficeName(row) },
+        ];
       },
     );
     const suggestions = backupOfficeSuggestions(care);

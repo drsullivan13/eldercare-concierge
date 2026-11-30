@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { firstWeekReadback } from "../src/lib/mcp/first-week-readback";
 
+import { coveredOffice } from "../src/lib/mcp/public-consultation";
+import { searchProviders } from "../src/lib/search";
+
 const id = "33333333-3333-4333-8333-333333333333";
 const week = {
   id,
@@ -51,7 +54,36 @@ const madison = {
   provider_id: shift.provider_id,
   name: "Senior Helpers Madison",
 };
+const morrisCounty = {
+  provider_id: "north-jersey-hp-hp0397500",
+  name: "Home Instead Morris County",
+};
+const morrisUnion = {
+  provider_id: "north-jersey-hp-hp0045700",
+  name: "Right at Home Morris & Union Counties",
+};
 
+// Compare with the public directory so reviewed office copy can be refreshed independently.
+const chatham = searchProviders({
+  zip: "07928",
+  category: "home-care",
+  evidence: "service-area",
+});
+function publicProfile(expected: typeof madison) {
+  const row = chatham.providers.find(
+    (candidate) => candidate.id === expected.provider_id,
+  );
+  assert.ok(row);
+  const office = coveredOffice(row, "07928");
+  assert.ok(office?.published_services && office.first_visit);
+  assert.equal(office.name, expected.name);
+  return {
+    ...expected,
+    coverage_source: office.coverage_source,
+    published_services: office.published_services,
+    first_visit: office.first_visit,
+  };
+}
 test("draft detail names the preferred Madison office and preserves unknown IDs", () => {
   const preferred_provider_ids = [shift.provider_id, unknownOffice];
   const care = read(
@@ -74,19 +106,50 @@ test("draft detail names the preferred Madison office and preserves unknown IDs"
   assert.equal("preferred_offices" in list.weeks[0], false);
 });
 
-test("preferred offices follow raw selection order, not catalog order or ZIP coverage", () => {
-  const morrisCounty = {
-    provider_id: "north-jersey-hp-hp0397500",
-    name: "Home Instead Morris County",
-  };
+test("verified preferred offices expose exact public profiles in raw selection order", () => {
   const preferred_provider_ids = [
     morrisCounty.provider_id,
     unknownOffice,
-    shift.provider_id,
+    madison.provider_id,
   ];
-  const care = read({}, { preferred_provider_ids, service_zip: "07999" });
+  const care = read({}, { preferred_provider_ids, service_zip: "07928" });
   assert.deepEqual(care.preferred_provider_ids, preferred_provider_ids);
-  assert.deepEqual(care.preferred_offices, [morrisCounty, madison]);
+  assert.deepEqual(care.preferred_offices, [
+    publicProfile(morrisCounty),
+    publicProfile(madison),
+  ]);
+});
+
+test("preferred offices retain only their identity without ZIP coverage and never substitute a sibling", () => {
+  const preferred_provider_ids = [
+    morrisUnion.provider_id,
+    unknownOffice,
+    madison.provider_id,
+  ];
+  // West Orange is covered by Right at Home Essex County, not the selected branch.
+  for (const fields of [{}, { service_zip: "07052" }]) {
+    const care = read({}, { preferred_provider_ids, ...fields });
+    assert.deepEqual(care.preferred_provider_ids, preferred_provider_ids);
+    assert.deepEqual(care.preferred_offices, [morrisUnion, madison]);
+  }
+});
+
+test("covered preferred offices omit unpublished services and first-visit details", () => {
+  const care = read(
+    {},
+    {
+      preferred_provider_ids: ["north-jersey-hp-hp0058900"],
+      service_zip: "07052",
+    },
+  );
+  assert.deepEqual(care.preferred_offices, [
+    {
+      provider_id: "north-jersey-hp-hp0058900",
+      name: "Right at Home Essex County",
+      coverage_source:
+        "https://www.rightathome.net/essex-county/about-us/areas-served",
+    },
+  ]);
 });
 
 test("detail omits preferred offices when no preference resolves", () => {
@@ -292,31 +355,17 @@ const backupFields = {
   service_zip: "07928",
 };
 
-test("Chatham backup choices include sourced alternatives to Madison and preserve the week", () => {
+test("Chatham backup choices expose only compact public profiles with unknown availability", () => {
   const care = read(uncovered, backupFields);
   const { backup_office_suggestions: choices, ...sameWeek } = care;
-  assert.ok(choices);
-  assert.deepEqual(sameWeek, { ...read(uncovered), ...backupFields });
-  assert.deepEqual(
-    choices.map((office) => office.name),
-    ["Right at Home Morris & Union Counties", "Home Instead Morris County"],
-  );
-  assert.ok(
-    choices.every(
-      (office) =>
-        office.provider_id !== shift.provider_id &&
-        office.availability === "unknown",
-    ),
-  );
-  assert.equal(
-    choices[1].coverage_source,
-    "https://www.homeinstead.com/home-care/usa/nj/morris-county/322/",
-  );
-  assert.ok(
-    choices[1].published_services?.services.includes(
-      "Post-hospital transitional care",
-    ),
-  );
+  assert.deepEqual(sameWeek, {
+    ...read(uncovered, { service_zip: backupFields.service_zip }),
+    ...backupFields,
+  });
+  assert.deepEqual(choices, [
+    { ...publicProfile(morrisUnion), availability: "unknown" },
+    { ...publicProfile(morrisCounty), availability: "unknown" },
+  ]);
 });
 
 test("backup choices require an eligible uncovered shift and an exact ZIP match", () => {
