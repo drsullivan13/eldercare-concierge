@@ -914,11 +914,14 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   const receipt = { reported_at: reportTime, revision: 1 };
   const recorded = await writeReport(true, 0, receipt);
   assert.equal(recorded.isError, undefined);
-  assert.deepEqual(recorded.structuredContent, receipt);
-  assert.deepEqual(
-    (await writeReport(true, 1, receipt)).structuredContent,
-    receipt,
-  );
+  assert.deepEqual(recorded.structuredContent, {
+    ...receipt,
+    external_reminders_changed: false,
+  });
+  assert.deepEqual((await writeReport(true, 1, receipt)).structuredContent, {
+    ...receipt,
+    external_reminders_changed: false,
+  });
   const managedRows = ledgerRows.get(managedPath)!;
   managedRows[0] = {
     ...callback,
@@ -948,7 +951,10 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   const correction = { reported_at: null, revision: 2 };
   const cleared = await writeReport(false, 1, correction);
   assert.equal(cleared.isError, undefined);
-  assert.deepEqual(cleared.structuredContent, correction);
+  assert.deepEqual(cleared.structuredContent, {
+    ...correction,
+    external_reminders_changed: false,
+  });
   managedRows[0] = {
     ...callback,
     family_reported_callback_at: null,
@@ -968,7 +974,7 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   const laterReceipt = { reported_at: "2030-01-03T10:01:00Z", revision: 3 };
   assert.deepEqual(
     (await writeReport(true, 0, laterReceipt)).structuredContent,
-    laterReceipt,
+    { ...laterReceipt, external_reminders_changed: false },
   );
   for (const [received, expected, response] of [
     [true, 0, { reported_at: null, revision: 1 }],

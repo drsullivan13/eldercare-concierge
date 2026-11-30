@@ -472,7 +472,7 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_record_callback_report",
     "harbor:bookings:write",
-    "Privately record an explicit family report that the office returned its call, or use received=false when the family explicitly corrects its report. Before either change, read the current callback_revision for this booking from harbor_consultation_summary and pass it as expected_revision. A report stops pending callback reminders. On conflict, reread the summary and reconcile the family’s latest intent before making any change. This contacts nobody and does not confirm an appointment.",
+    "Privately record an explicit family report that the office returned its call, or use received=false when the family explicitly corrects its report. Before either change, read the current callback_revision for this booking from harbor_consultation_summary and pass it as expected_revision. A report resolves the pending callback in Harbor. Any existing personal reminder remains scheduled until the family’s own scheduler changes it. On conflict, reread the summary and reconcile the family’s latest intent before making any change. This contacts nobody and does not confirm an appointment.",
     z.strictObject({
       booking_id: uuid,
       received: z.boolean(),
@@ -502,7 +502,7 @@ export function registerWebsiteAccountTools(
         report.data.revision % 2 !== Number(received)
       )
         return result({ status: "unavailable" }, true);
-      return result(report.data);
+      return result({ ...report.data, external_reminders_changed: false });
     },
   );
 
