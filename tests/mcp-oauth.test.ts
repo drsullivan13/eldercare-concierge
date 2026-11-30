@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
+import { expect } from "@playwright/test";
 import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
 import { createWorkStore } from "next/dist/server/async-storage/work-store";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
@@ -20,6 +21,7 @@ import { GET as issuerMetadata } from "../src/app/.well-known/oauth-authorizatio
 import { GET as resourceMetadata } from "../src/app/.well-known/oauth-protected-resource/api/mcp/route";
 import { resolveHarborAuth, scopedWebsiteAccount } from "../src/lib/mcp/oauth";
 import { safeRelativeRedirect } from "../src/lib/workspace";
+import { launchWorkspaceBrowser } from "./helpers/workspace-browser";
 
 const origin = "https://harbor.example.invalid";
 const project = "https://project.supabase.co";
@@ -749,16 +751,8 @@ test(
           allScopes.html,
           /Let Harbor try one additional office you select and book uncovered shifts/,
         );
-        assert.ok(
-          allScopes.html.includes(
-            `<label><input type="checkbox" name="scope" value="${firstWeekDraft}"> ${draftConsent}</label>`,
-          ),
-        );
-        assert.ok(
-          allScopes.html.includes(
-            `<label><input type="checkbox" name="scope" value="${firstWeekStopSearch}"> ${stopSearchConsent}</label>`,
-          ),
-        );
+        assert.ok(allScopes.html.includes(draftConsent));
+        assert.ok(allScopes.html.includes(stopSearchConsent));
         const allGrant = await approveScopes(allScopes, as.scopes_supported);
         const allInfo = await resolveHarborAuth(
           resourceRequest(allGrant.access_token),
@@ -845,6 +839,200 @@ test(
           }),
         );
         assert.equal(wrong.status, 400);
+      },
+    );
+
+    await t.test(
+      "mobile ChatGPT consent shows and submits only selected scopes",
+      async () => {
+        const { scopes_supported: supported }: { scopes_supported: string[] } =
+          await issuerMetadata().json();
+        const browser = await launchWorkspaceBrowser();
+        try {
+          const page = await browser.newPage({
+            viewport: { width: 390, height: 844 },
+            isMobile: true,
+            hasTouch: true,
+          });
+          const errors: string[] = [];
+          page.on("pageerror", (error) => errors.push(error.message));
+          const posts: URLSearchParams[] = [];
+          await page.route("**/*", async (route) => {
+            const request = route.request();
+            const url = new URL(request.url());
+            if (url.origin + url.pathname === `${issuer}/authorize`) {
+              const headers = await request.allHeaders();
+              const response =
+                request.method() === "GET"
+                  ? await start(url.searchParams)
+                  : await executeRoute(
+                      decide,
+                      new NextRequest(url, {
+                        method: request.method(),
+                        headers: {
+                          ...headers,
+                          cookie: `${signInCookie()}; ${headers.cookie ?? ""}`,
+                        },
+                        body: request.postData(),
+                      }),
+                    );
+              if (request.method() === "POST")
+                posts.push(new URLSearchParams(request.postData() ?? ""));
+              await route.fulfill({
+                status: response.status,
+                headers: Object.fromEntries(response.headers),
+                body: await response.text(),
+              });
+            } else if (url.origin + url.pathname === chatgpt) {
+              await route.fulfill({ status: 200, body: "Callback fixture" });
+            } else {
+              await route.abort();
+            }
+          });
+          const openConsent = (requested: string[]) =>
+            page.goto(
+              `${issuer}/authorize?${new URLSearchParams({
+                ...defaults,
+                client_id: "harbor-chatgpt",
+                redirect_uri: chatgpt,
+                scope: requested.join(" "),
+              })}`,
+            );
+          const checkboxes = page.locator(
+            'input[type="checkbox"][name="scope"]',
+          );
+          const savedWeek = page.getByRole("checkbox", {
+            name: /^Read your saved first-week care plans/,
+          });
+          const approve = page.getByRole("button", {
+            name: "Allow selected permissions",
+          });
+          const deny = page.getByRole("button", { name: "Deny" });
+          const verifyChoices = async (requested: string[]) => {
+            assert.deepEqual(
+              await checkboxes.evaluateAll((inputs) =>
+                inputs.map((input) => input.getAttribute("value")).sort(),
+              ),
+              [...requested].sort(),
+            );
+            await expect(
+              page.locator('input[name="scope"]:checked'),
+            ).toHaveCount(0);
+            await expect(approve).toHaveCount(1);
+            await expect(deny).toHaveCount(1);
+          };
+          // Put the saved-week scope last in the request to exercise promotion.
+          const requested = [
+            ...supported.filter((scope) => scope !== firstWeekRead),
+            firstWeekRead,
+          ];
+          const verifyApproval = async (selected: string[]) => {
+            await approve.click();
+            await page.waitForURL((url) => url.href.startsWith(`${chatgpt}?`));
+            const callback = new URL(page.url());
+            assert.equal(callback.searchParams.get("state"), state);
+            assert.equal(callback.searchParams.get("iss"), issuer);
+            const code = callback.searchParams.get("code");
+            assert.ok(code);
+            const grant = await token(
+              exchangeForm(code, {
+                client_id: "harbor-chatgpt",
+                redirect_uri: chatgpt,
+              }),
+            );
+            assert.equal(grant.status, 200);
+            assert.equal(
+              (await grant.json()).scope,
+              requested.filter((scope) => selected.includes(scope)).join(" "),
+            );
+            assert.equal(posts.at(-1)?.get("decision"), "approve");
+            assert.deepEqual(
+              posts.at(-1)?.getAll("scope").sort(),
+              [...selected].sort(),
+            );
+          };
+
+          await openConsent(requested);
+          await verifyChoices(requested);
+          await expect(page.locator("details:not([open])")).toHaveCount(5);
+          await expect(page.getByRole("checkbox")).toHaveCount(1);
+          await expect(savedWeek).toBeInViewport();
+          await expect(approve).toBeInViewport();
+          assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+            390,
+          );
+          for (const target of [
+            ...(await page.locator("summary").all()),
+            page.locator("label").filter({ has: savedWeek }),
+            approve,
+            deny,
+          ]) {
+            assert.ok((await target.boundingBox())!.height >= 44);
+          }
+          await savedWeek.check();
+          await verifyApproval([firstWeekRead]);
+
+          await openConsent(requested);
+          const care = page
+            .locator("summary")
+            .filter({ hasText: "Care plan actions" });
+          const consultations = page
+            .locator("summary")
+            .filter({ hasText: "Consultations" });
+          await care.focus();
+          await page.keyboard.press("Enter");
+          const draft = page.getByRole("checkbox", { name: draftConsent });
+          await expect(draft).toHaveValue(firstWeekDraft);
+          await expect(
+            page.getByRole("checkbox", { name: stopSearchConsent }),
+          ).toHaveValue(firstWeekStopSearch);
+          await draft.check();
+          await care.click();
+          await expect(draft).toBeHidden();
+          await expect(care).toContainText("1 selected");
+          await consultations.click();
+          await page
+            .getByRole("checkbox", { name: /^Read your consultation options/ })
+            .check();
+          await consultations.click();
+          await expect(consultations).toContainText("1 selected");
+          await care.click();
+          await expect(draft).toBeChecked();
+          await draft.uncheck();
+          await expect(care).toContainText("0 selected");
+          await care.click();
+          await savedWeek.check();
+          await verifyApproval([firstWeekRead, "harbor:bookings:read"]);
+
+          const withoutSavedWeek = requested.filter(
+            (scope) => scope !== firstWeekRead,
+          );
+          await openConsent(withoutSavedWeek);
+          await verifyChoices(withoutSavedWeek);
+          await expect(page.locator("details:not([open])")).toHaveCount(5);
+          await expect(page.getByRole("checkbox")).toHaveCount(0);
+
+          await openConsent([read, write]);
+          await verifyChoices([read, write]);
+          await expect(page.locator("details")).toHaveCount(0);
+          await expect(page.getByRole("checkbox")).toHaveCount(2);
+
+          await openConsent([firstWeekRead]);
+          await verifyChoices([firstWeekRead]);
+          await expect(page.locator("details")).toHaveCount(0);
+          await expect(savedWeek).toBeInViewport();
+          await deny.click();
+          await page.waitForURL(
+            (url) => url.searchParams.get("error") === "access_denied",
+          );
+          assert.equal(posts.at(-1)?.get("decision"), "deny");
+          assert.deepEqual(posts.at(-1)?.getAll("scope"), []);
+          assert.equal(posts.length, 3);
+          assert.deepEqual(errors, []);
+        } finally {
+          await browser.close();
+        }
       },
     );
 

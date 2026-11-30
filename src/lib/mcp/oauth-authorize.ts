@@ -39,6 +39,50 @@ const pendingShape = z.strictObject({
 });
 type Pending = z.infer<typeof pendingShape>;
 
+const firstWeekRead = "harbor:first-week:read";
+const compactScopeLimit = 4;
+const scopeGroupNames = new Map([
+  ["first-week", "Care plan actions"],
+  ["bookings", "Consultations"],
+  ["workspace", "Family workspace"],
+  ["outreach", "Outreach and follow-ups"],
+  ["followups", "Outreach and follow-ups"],
+  ["inquiry-facts", "Provider information"],
+]);
+
+function scopeCheckbox(scope: Pending["scopes"][number]) {
+  return `<label><input type="checkbox" name="scope" value="${scope}"><span>${scopeDescriptions[scope]}</span></label>`;
+}
+
+function consentChoices(scopes: Pending["scopes"]) {
+  if (scopes.length <= compactScopeLimit)
+    return scopes.map(scopeCheckbox).join("\n");
+
+  const groups = new Map<string, string[]>();
+  for (const scope of scopes) {
+    if (scope === firstWeekRead) continue;
+    const group =
+      scopeGroupNames.get(scope.split(":")[1]) ?? "Other permissions";
+    const choice = scopeCheckbox(scope);
+    const choices = groups.get(group);
+    if (choices) choices.push(choice);
+    else groups.set(group, [choice]);
+  }
+
+  const savedWeek = scopes.includes(firstWeekRead)
+    ? `<div class="saved-week">${scopeCheckbox(firstWeekRead)}</div>`
+    : "";
+  return (
+    savedWeek +
+    [...groups]
+      .map(
+        ([name, choices]) =>
+          `<details><summary>${name}<span class="selected-count">0 selected</span></summary>${choices.join("\n")}</details>`,
+      )
+      .join("\n")
+  );
+}
+
 function callback(
   config: OAuthConfig,
   pending: Pick<Pending, "redirect" | "state">,
@@ -139,12 +183,6 @@ function consent(
   nonce: string,
   headers: Headers,
 ) {
-  const choices = pending.scopes
-    .map(
-      (scope) =>
-        `<label><input type="checkbox" name="scope" value="${scope}"> ${scopeDescriptions[scope]}</label>`,
-    )
-    .join("\n");
   const callbackHost = new URL(pending.redirect).hostname
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -163,28 +201,56 @@ function consent(
 <meta name="referrer" content="no-referrer">
 <title>Connect to Harbor</title>
 <style>
-body{font:1rem/1.55 system-ui,sans-serif;margin:0;color:#182822;background:#f4f7f3}
-main{max-width:38rem;margin:clamp(1rem,8vh,5rem) auto;padding:1.5rem}
-h1{line-height:1.15}fieldset{border:1px solid #718479;padding:1rem}
-label{display:block;padding:.5rem 0}input{margin-right:.5rem}
-button{font:inherit;border:1px solid #214638;border-radius:.3rem;padding:.5rem 1rem;margin:.75rem .5rem 0 0;background:#fff;color:#182822}
-button[value=approve]{background:#214638;color:#fff}
+*{box-sizing:border-box}
+body{font:1rem/1.5 system-ui,sans-serif;margin:0;color:#182822;background:#f4f7f3}
+main{max-width:39rem;margin:clamp(1rem,5vh,3.5rem) auto;padding:0 clamp(1rem,4vw,1.5rem);overflow-wrap:anywhere}
+h1{font-size:clamp(1.625rem,5vw,2rem);line-height:1.2;margin:0 0 .75rem}
+p{margin:0 0 .75rem}
+fieldset{min-inline-size:0;border:1px solid #718479;border-radius:.5rem;padding:.25rem .75rem .75rem;margin:1rem 0 0}
+legend{font-weight:600;padding:0 .25rem}
+label,summary,button{min-height:44px}
+label,summary{display:flex;align-items:flex-start;gap:.625rem;padding:.625rem .5rem;cursor:pointer}
+input[type=checkbox]{flex:none;inline-size:1.125rem;block-size:1.125rem;margin:.1875rem 0 0;accent-color:#214638}
+.saved-week{background:#fff;border-radius:.3rem;margin:.25rem 0 .5rem}
+details{border-top:1px solid #718479}
+details label{padding-inline-start:1.75rem}
+summary{align-items:center;font-weight:600;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"";flex:none;width:.45rem;height:.45rem;border:solid #214638;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+details[open]>summary::before{transform:rotate(45deg)}
+.selected-count{flex:none;margin-inline-start:auto;font-size:.875rem;font-weight:400;color:#214638}
+.actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem}
+button{font:inherit;font-weight:600;border:1px solid #214638;border-radius:.3rem;padding:.5rem .75rem;background:#fff;color:#182822;cursor:pointer}
+button[value=approve]{background:#214638;color:#fff;flex:1}
+:focus-visible{outline:2px solid #214638;outline-offset:2px}
+[role=status]:not(:empty){margin-top:.75rem}
 </style>
 <main><h1>Connect ${config.clients.get(pending.client)?.name} to Harbor</h1>
 <p>Harbor will return you to <strong>${callbackHost}</strong>.</p>
-<p>Choose what to share from your signed-in Harbor account. Access lasts up to 10 minutes. You can reconnect when it expires.</p>
+<p>Access to your signed-in Harbor account lasts up to 10 minutes. You can reconnect when it expires.</p>
 <form method="post" action="/api/mcp-auth/authorize">
 <input type="hidden" name="transaction" value="${id}">
 <input type="hidden" name="csrf" value="${nonce}">
-<fieldset><legend>Allow only the permissions you select</legend>${choices}</fieldset>
+<fieldset><legend>Choose what to share</legend>${consentChoices(pending.scopes)}</fieldset>
+<div class="actions">
 <button type="submit" name="decision" value="deny" disabled>Deny</button>
 <button type="submit" name="decision" value="approve" disabled>Allow selected permissions</button>
+</div>
 <p role="status"></p><noscript>Enable JavaScript to complete this connection.</noscript>
 </form></main>
 <script nonce="${scriptNonce}">
 const form = document.querySelector("form");
 const buttons = Array.from(form.querySelectorAll("button"));
 const status = form.querySelector("[role=status]");
+for (const group of form.querySelectorAll("details")) {
+  const count = group.querySelector(".selected-count");
+  const updateCount = () => {
+    count.textContent = group.querySelectorAll("input:checked").length + " selected";
+  };
+  group.addEventListener("change", updateCount);
+  window.addEventListener("pageshow", updateCount);
+  updateCount();
+}
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const body = new URLSearchParams(new FormData(form, event.submitter));
