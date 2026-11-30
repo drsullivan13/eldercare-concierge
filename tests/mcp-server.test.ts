@@ -219,6 +219,16 @@ test("initialize, week read and consultation send explain the exact one-time dra
       /inquiry approval does not amend the draft, start the week or authorize booking or a fallback channel or office/i,
     );
   }
+  for (const text of [
+    hello.instructions ?? "",
+    description("harbor_get_first_weeks"),
+  ]) {
+    assert.match(text, /draft[^.]*does not[^.]*inquiry[^.]*sent/i);
+    assert.match(text, /Harbor preview/i);
+    assert.match(text, /inline/i);
+    assert.match(text, /personal email composer/i);
+    assert.match(text, /do not use write tools, send or book/i);
+  }
   assert.equal(fetch.mock.callCount(), 0);
 });
 
@@ -1040,6 +1050,12 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
   let listRows: unknown[] = [];
   let statusRow: typeof readback & { private_key?: string } = readback;
   let statusResponse = () => Response.json(statusRow);
+  const noInquiry = { status: "no_inquiry", case_id: caseId };
+  let inquiryResponse = () => Response.json(noInquiry);
+  const inquiryCall = {
+    rpc: "get_first_week_inquiry",
+    body: { p_case_id: caseId },
+  };
   let updatesResponse = () => Response.json({ updates: [] });
   const updatesCall = {
     rpc: "first_week_updates",
@@ -1084,6 +1100,10 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
         });
       assert.equal(outbound.method, "POST");
       const body = await outbound.json();
+      if (url.pathname === "/rest/v1/rpc/get_first_week_inquiry") {
+        rpcCalls.push({ rpc: "get_first_week_inquiry", body });
+        return inquiryResponse();
+      }
       if (url.pathname === "/rest/v1/rpc/first_week_updates") {
         rpcCalls.push({ rpc: "first_week_updates", body });
         return updatesResponse();
@@ -1151,6 +1171,7 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
   });
   assert.deepEqual(rpcCalls.splice(0), [
     { operation: "status", input: caseArgs },
+    inquiryCall,
   ]);
 
   for (const invalid of [
@@ -1304,14 +1325,24 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
       assert.equal(unique.isError, undefined);
       assert.deepEqual(unique.structuredContent, {
         care: { ...fresh, ...timezone },
+        inquiry: { status: "no_inquiry" },
         family_updates: { status: "available", updates: [], has_more: false },
       });
       assert.doesNotMatch(JSON.stringify(unique), /unpublished/);
-      assert.deepEqual(rpcCalls.splice(0), [listCall, statusCall, updatesCall]);
+      assert.deepEqual(rpcCalls.splice(0), [
+        listCall,
+        statusCall,
+        inquiryCall,
+        updatesCall,
+      ]);
 
       const byId = await lookup({ ...caseArgs, offset: 0 });
       assert.deepEqual(byId, unique);
-      assert.deepEqual(rpcCalls.splice(0), [statusCall, updatesCall]);
+      assert.deepEqual(rpcCalls.splice(0), [
+        statusCall,
+        inquiryCall,
+        updatesCall,
+      ]);
       const ordinaryList = await lookup({});
       assert.equal(ordinaryList.isError, undefined);
       assert.deepEqual(ordinaryList.structuredContent, {
@@ -1436,10 +1467,15 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
       for (const input of [caseArgs, selector]) {
         const response = await lookup({ ...input, include_updates: false });
         assert.equal(response.isError, undefined);
-        assert.deepEqual(response.structuredContent, { care });
+        assert.deepEqual(response.structuredContent, {
+          care,
+          inquiry: { status: "no_inquiry" },
+        });
         assert.deepEqual(
           rpcCalls.splice(0),
-          input === selector ? [listCall, statusCall] : [statusCall],
+          input === selector
+            ? [listCall, statusCall, inquiryCall]
+            : [statusCall, inquiryCall],
         );
       }
       for (const input of [{}, { include_updates: false }]) {
@@ -1529,6 +1565,7 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
         assert.equal(response.isError, undefined);
         assert.deepEqual(response.structuredContent, {
           care,
+          inquiry: { status: "no_inquiry" },
           family_updates: {
             status: "available",
             updates: projectedRows.slice(0, 5),
@@ -1536,7 +1573,11 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
           },
         });
         assert.ok(!JSON.stringify(response).includes(privateDetail));
-        assert.deepEqual(rpcCalls.splice(0), [statusCall, updatesCall]);
+        assert.deepEqual(rpcCalls.splice(0), [
+          statusCall,
+          inquiryCall,
+          updatesCall,
+        ]);
       }
 
       updatesResponse = () =>
@@ -1545,22 +1586,33 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
       assert.equal(townResult.isError, undefined);
       assert.deepEqual(townResult.structuredContent, {
         care,
+        inquiry: { status: "no_inquiry" },
         family_updates: {
           status: "available",
           updates: projectedRows.slice(0, 5),
           has_more: false,
         },
       });
-      assert.deepEqual(rpcCalls.splice(0), [listCall, statusCall, updatesCall]);
+      assert.deepEqual(rpcCalls.splice(0), [
+        listCall,
+        statusCall,
+        inquiryCall,
+        updatesCall,
+      ]);
 
       updatesResponse = () => Response.json({ ...inbox, updates: [] });
       const empty = await lookup(byId);
       assert.equal(empty.isError, undefined);
       assert.deepEqual(empty.structuredContent, {
         care,
+        inquiry: { status: "no_inquiry" },
         family_updates: { status: "available", updates: [], has_more: false },
       });
-      assert.deepEqual(rpcCalls.splice(0), [statusCall, updatesCall]);
+      assert.deepEqual(rpcCalls.splice(0), [
+        statusCall,
+        inquiryCall,
+        updatesCall,
+      ]);
 
       for (const failure of [
         () =>
@@ -1583,10 +1635,75 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
         assert.equal(unavailable.isError, undefined);
         assert.deepEqual(unavailable.structuredContent, {
           care,
+          inquiry: { status: "no_inquiry" },
           family_updates: { status: "unavailable" },
         });
         assert.ok(!JSON.stringify(unavailable).includes(privateDetail));
-        assert.deepEqual(rpcCalls.splice(0), [statusCall, updatesCall]);
+        assert.deepEqual(rpcCalls.splice(0), [
+          statusCall,
+          inquiryCall,
+          updatesCall,
+        ]);
+      }
+    },
+  );
+
+  await t.test(
+    "a saved draft reports the latest inquiry without contacting an office",
+    async () => {
+      const statusCall = { operation: "status", input: caseArgs };
+      const draft = { ...readback, status: "draft" };
+      statusRow = draft;
+      updatesResponse = () => Response.json({ updates: [] });
+      const receipt = {
+        case_id: caseId,
+        request_id: requestId,
+        revision: draft.revision - 1,
+        provider_id: args.provider_id,
+        service_zip: "07928",
+        message: "Any Saturday openings? Reply to family@example.invalid.",
+        carrier_id: "private-carrier-value",
+      };
+      const otherCase = "bbbb1111-2222-4333-8444-555555555555";
+      for (const [payload, expectedStatus, http = 200] of [
+        ...[
+          "sent",
+          "authorized",
+          "submitting",
+          "delivery_unknown",
+          "invalidated",
+        ].map((status) => [{ ...receipt, status }, status] as const),
+        [noInquiry, "no_inquiry"],
+        [null, "unavailable"],
+        [{ ...receipt, status: "sent", message: null }, "unavailable"],
+        [{ ...receipt, status: "sent", case_id: otherCase }, "unavailable"],
+        [{ ...noInquiry, case_id: otherCase }, "unavailable"],
+        [{ code: "42501", message: "private error" }, "unavailable", 403],
+        [{ code: "P0002", message: "private error" }, "unavailable", 404],
+      ] as const) {
+        inquiryResponse = () => Response.json(payload, { status: http });
+        const response = await call(readTool, caseArgs, auth(readGrant));
+        assert.equal(response.isError, undefined);
+        assert.deepEqual(response.structuredContent, {
+          care: { ...draft, service_timezone: "America/New_York" },
+          inquiry: ["no_inquiry", "unavailable"].includes(expectedStatus)
+            ? { status: expectedStatus }
+            : {
+                status: expectedStatus,
+                provider_id: receipt.provider_id,
+                revision: receipt.revision,
+              },
+          family_updates: { status: "available", updates: [], has_more: false },
+        });
+        assert.doesNotMatch(
+          JSON.stringify(response),
+          /family@example\.invalid|private-carrier-value|private error|bbbb1111/i,
+        );
+        assert.deepEqual(rpcCalls.splice(0), [
+          statusCall,
+          inquiryCall,
+          updatesCall,
+        ]);
       }
     },
   );

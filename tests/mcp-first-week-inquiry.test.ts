@@ -13,6 +13,7 @@ const case_id = "abcdefab-2222-4222-8222-222222222222";
 const request_id = "abcdefab-3333-4333-8333-333333333333";
 const other = "abcdefab-4444-4444-8444-444444444444";
 const selector = { case_id, request_id };
+const noInquiry = { status: "no_inquiry", case_id };
 const receipt = {
   ...selector,
   revision: 7,
@@ -131,6 +132,73 @@ test("the read selector requires only case ID and checks any supplied request ID
     400,
   );
   assert.equal(calls.length, before);
+});
+
+test("latest read reports only that Harbor has no inquiry recorded for the matching case", async (t) => {
+  const { reply, read, calls } = setup(t);
+  reply(noInquiry);
+  const input = { case_id: case_id.toUpperCase() };
+  assert.deepEqual(visible(await read(input)), {
+    ...noInquiry,
+    statement: "Harbor has no inquiry recorded for this case.",
+  });
+  assert.deepEqual(calls, [
+    ["/rest/v1/rpc/get_first_week_inquiry", { p_case_id: input.case_id }],
+  ]);
+});
+
+test("no inquiry fails closed for explicit requests and invalid RPC payloads without sending", async (t) => {
+  const { reply, read, calls } = setup(t);
+  const invalid = [
+    { ...noInquiry, case_id: other },
+    { ...noInquiry, case_id: "bad" },
+    { status: noInquiry.status },
+    { case_id },
+    { status: "NO_INQUIRY", case_id },
+    { ...noInquiry, request_id },
+    { ...noInquiry, ...extras },
+    { receipt: noInquiry },
+    [noInquiry],
+  ];
+  const unavailable = {
+    status: 503,
+    error: "Harbor could not verify the inquiry status.",
+  };
+  for (const payload of invalid) {
+    reply(payload);
+    assert.deepEqual(visible(await read({ case_id }), true), unavailable);
+  }
+  reply(noInquiry);
+  assert.deepEqual(visible(await read(selector), true), unavailable);
+
+  const notFound = {
+    status: 404,
+    error: "Care week or inquiry not found.",
+  };
+  reply({ ...noInquiry, code: "P0002" }, 404);
+  assert.deepEqual(visible(await read({ case_id }), true), notFound);
+  assert.deepEqual(visible(await read(selector), true), notFound);
+  assert.deepEqual(calls, [
+    ...Array.from({ length: invalid.length }, () => [
+      "/rest/v1/rpc/get_first_week_inquiry",
+      { p_case_id: case_id },
+    ]),
+    [
+      "/rest/v1/rpc/get_first_week_inquiry",
+      { p_case_id: case_id, p_request_id: request_id },
+    ],
+    ["/rest/v1/rpc/get_first_week_inquiry", { p_case_id: case_id }],
+    [
+      "/rest/v1/rpc/get_first_week_inquiry",
+      { p_case_id: case_id, p_request_id: request_id },
+    ],
+  ]);
+});
+
+test("send does not accept the read-only no inquiry outcome", async (t) => {
+  const { reply, send } = setup(t);
+  reply(noInquiry);
+  failClosed(await send());
 });
 
 test("send accepts only the actual flat receipts and never returns a message", async (t) => {

@@ -573,6 +573,13 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
           private_key: "hidden",
         });
       }
+      case "get_first_week_inquiry":
+        assert.equal(
+          new Headers(init?.headers).get("authorization"),
+          `Bearer ${ownerAccessToken}`,
+        );
+        assert.deepEqual(args, { p_case_id: requestId });
+        return Response.json({ status: "no_inquiry", case_id: requestId });
       case "first_week_updates":
         assert.equal(
           new Headers(init?.headers).get("authorization"),
@@ -659,6 +666,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   const weeks = await call("get_first_weeks");
   assert.equal(weeks.isError, undefined);
   assert.equal(weeks.structuredContent?.family_updates, undefined);
+  assert.equal(weeks.structuredContent?.inquiry, undefined);
   assert.match(JSON.stringify(weeks.structuredContent), /Chatham/);
   assert.doesNotMatch(JSON.stringify(weeks.structuredContent), /internal_note/);
   assert.ok(Array.isArray(weeks.structuredContent?.weeks));
@@ -671,6 +679,9 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
     searchStoppedAt,
   );
   const resumed = await call("get_first_weeks", { case_id: requestId });
+  assert.deepEqual(resumed.structuredContent?.inquiry, {
+    status: "no_inquiry",
+  });
   assert.deepEqual(resumed.structuredContent?.family_updates, {
     status: "available",
     updates: [],
@@ -957,6 +968,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   assert.deepEqual(rpcCalls, [
     "first_week",
     "first_week",
+    "get_first_week_inquiry",
     "first_week_updates",
     "record_outreach_followup",
     "complete_outreach_followup",
@@ -1250,18 +1262,23 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
   assert.ok(weekRead && inquiryRead && inquirySend);
   assert.match(
     weekRead.description ?? "",
-    /saved week is known.*catch-up.*harbor_get_first_week_inquiry with case_id alone.*latest inquiry/i,
+    /single validated week returns.*latest inquiry status/i,
+  );
+  assert.match(weekRead.description ?? "", /Use inquiry\.status/i);
+  assert.match(
+    weekRead.description ?? "",
+    /harbor_get_first_week_inquiry with the same case_id and request_id.*do not resend/i,
   );
   for (const tool of [weekRead, inquiryRead]) {
     assert.match(
       tool.description ?? "",
-      /uncertain send.*original request_id.*known/i,
-    );
-    assert.match(
-      tool.description ?? "",
-      /do not ask the family for either ID/i,
+      /do not ask the family for (?:either ID|case or request IDs)/i,
     );
   }
+  assert.match(
+    inquiryRead.description ?? "",
+    /uncertain send.*original request_id.*known/i,
+  );
   assert.match(
     inquiryRead.description ?? "",
     /read-only: do not send, resend or switch channels/i,

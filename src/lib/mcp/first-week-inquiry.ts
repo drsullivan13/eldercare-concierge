@@ -83,6 +83,10 @@ const savedReceipt = identity.extend({
   status: z.union([z.literal("authorized"), outcome]),
   message,
 });
+const noInquiry = z.strictObject({
+  status: z.literal("no_inquiry"),
+  case_id: selector.case_id,
+});
 const edgeReceipt = identity.extend({
   status: z.union([outcome, blockedStatus]),
   receipt_status: z.literal("authorized").optional(),
@@ -284,6 +288,17 @@ export async function getFirstWeekInquiry(
         default:
           return unavailable(false);
       }
+    }
+    if (request_id === undefined) {
+      const absent = noInquiry.safeParse(data);
+      if (
+        absent.success &&
+        absent.data.case_id.toLowerCase() === case_id.toLowerCase()
+      )
+        return result({
+          ...absent.data,
+          statement: "Harbor has no inquiry recorded for this case.",
+        });
     }
     const saved = savedReceipt.safeParse(data);
     return saved.success && matchesSelector(saved.data, parsed.data)
