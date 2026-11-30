@@ -89,9 +89,15 @@ async function fixture() {
     const grant = async ({
       owner = 0,
       client = "harbor-claude",
-      session = sessions[owner],
+      session,
       redeemed = true,
       expired = false,
+    }: {
+      owner?: number;
+      client?: string;
+      session?: string;
+      redeemed?: boolean;
+      expired?: boolean;
     } = {}) => {
       const id = randomUUID();
       await db.exec("reset role");
@@ -103,7 +109,7 @@ async function fixture() {
         [
           id,
           owners[owner],
-          session,
+          session ?? sessions[owner],
           client,
           redirect,
           resource,
