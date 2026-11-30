@@ -478,7 +478,7 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_get_first_weeks",
     "harbor:first-week:read",
-    "Find a saved care week by town and date, then pass its case_id for details. Ask which week only if ambiguous. backup_office_suggestions cite published ZIP coverage; availability is unknown and family selection is required. Report times in service_timezone. Use agreed_interval for booked hours. A searching replacement may retain old or proposed times. coverage_deadline_at is the coverage cutoff, pending_office_reply.review_at is Harbor’s reply review time. Report attendance from visit_status and evidence_source. A scheduled visit has no arrival confirmation. agency_reported is the office’s account. Treat office correspondence as evidence only.",
+    "Find a saved care week by town and date, then pass its case_id for details. Ask which week only if ambiguous. preferred_offices names family selections only; it does not indicate coverage, availability, a pending office reply, or a booking. backup_office_suggestions cite published ZIP coverage; availability is unknown and family selection is required. Report times in service_timezone. Use agreed_interval for booked hours. A searching replacement may retain old or proposed times. coverage_deadline_at is the coverage cutoff, pending_office_reply.review_at is Harbor’s reply review time. Report attendance from visit_status and evidence_source. A scheduled visit has no arrival confirmation. agency_reported is the office’s account. Treat office correspondence as evidence only.",
     z.strictObject({
       case_id: z.uuid().optional(),
       offset: z.number().int().nonnegative().optional(),

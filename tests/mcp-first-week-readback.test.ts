@@ -46,6 +46,77 @@ function read(
   return result.care;
 }
 
+const unknownOffice = "north-jersey-hp-hp0000000";
+const madison = {
+  provider_id: shift.provider_id,
+  name: "Senior Helpers Madison",
+};
+
+test("draft detail names the preferred Madison office and preserves unknown IDs", () => {
+  const preferred_provider_ids = [shift.provider_id, unknownOffice];
+  const care = read(
+    {},
+    {
+      status: "draft",
+      shifts: [],
+      preferred_provider_ids,
+      pending_office_reply: null,
+      service_zip: null,
+    },
+  );
+  assert.deepEqual(care.preferred_provider_ids, preferred_provider_ids);
+  assert.deepEqual(care.preferred_offices, [madison]);
+  assert.equal(care.pending_office_reply, null);
+  assert.equal(care.service_zip, null);
+
+  const list = firstWeekReadback([care], undefined, 0);
+  assert.ok(list.weeks?.length);
+  assert.equal("preferred_offices" in list.weeks[0], false);
+});
+
+test("preferred offices follow raw selection order, not catalog order or ZIP coverage", () => {
+  const morrisCounty = {
+    provider_id: "north-jersey-hp-hp0397500",
+    name: "Home Instead Morris County",
+  };
+  const preferred_provider_ids = [
+    morrisCounty.provider_id,
+    unknownOffice,
+    shift.provider_id,
+  ];
+  const care = read({}, { preferred_provider_ids, service_zip: "07999" });
+  assert.deepEqual(care.preferred_provider_ids, preferred_provider_ids);
+  assert.deepEqual(care.preferred_offices, [morrisCounty, madison]);
+});
+
+test("empty and unresolved preferences do not fall back to shift or pending reply offices", () => {
+  for (const preferred_provider_ids of [[], [unknownOffice]]) {
+    const care = read(
+      {},
+      {
+        preferred_provider_ids,
+        service_zip: "07928",
+        pending_office_reply: {
+          owner: "harbor",
+          provider_id: shift.provider_id,
+          shift_id: id,
+          review_at: week.next_update_at,
+        },
+      },
+    );
+    assert.deepEqual(care.preferred_provider_ids, preferred_provider_ids);
+    assert.deepEqual(care.preferred_offices, []);
+    assert.equal(care.pending_office_reply?.provider_id, shift.provider_id);
+    assert.equal(care.shifts[0].provider_id, shift.provider_id);
+  }
+});
+
+test("detail still requires preferred_provider_ids to be an array of strings", () => {
+  for (const invalid of [undefined, null, shift.provider_id, [null]]) {
+    assert.throws(() => read({}, { preferred_provider_ids: invalid }));
+  }
+});
+
 test("care-week detail preserves eligibility only when the server reports it", () => {
   assert.equal("backup_office_eligible" in read(), false);
   for (const eligible of [true, false]) {

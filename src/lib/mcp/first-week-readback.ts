@@ -168,6 +168,14 @@ export function firstWeekReadback(
     return {
       care: {
         ...care,
+        preferred_offices: care.preferred_provider_ids.flatMap(
+          (provider_id) => {
+            const office = getProviderEntry(provider_id)?.provider;
+            return office
+              ? [{ provider_id, name: publicConsultationOfficeName(office) }]
+              : [];
+          },
+        ),
         service_timezone: serviceTimezone,
         ...(suggestions && { backup_office_suggestions: suggestions }),
       },
