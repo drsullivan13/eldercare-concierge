@@ -607,3 +607,20 @@ test("backup choices require an eligible uncovered shift and an exact ZIP match"
   assert.ok(list.weeks?.length);
   assert.equal("backup_office_suggestions" in list.weeks[0], false);
 });
+
+test("signed readback preserves a committed booking receipt and its recorded branch", () => {
+  const pilot = {
+    provider_id: "pilot-chatham-office",
+    office_name: "Chatham Pilot Care",
+    receipt_id: id,
+  };
+  const booked = read(pilot).shifts[0];
+  assert.equal("receipt_id" in booked && booked.receipt_id, id);
+  assert.equal(
+    "office_name" in booked && booked.office_name,
+    pilot.office_name,
+  );
+  const cancelled = read({ ...pilot, status: "cancelled" }).shifts[0];
+  assert.equal("receipt_id" in cancelled, false);
+  assert.equal("office_name" in cancelled, false);
+});

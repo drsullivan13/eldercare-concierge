@@ -112,6 +112,8 @@ const details = week.extend({
         id: z.uuid(),
         status: z.string(),
         provider_id: z.string().nullish(),
+        receipt_id: z.uuid().nullish(),
+        office_name: z.string().trim().min(1).nullish(),
         cost_cents: amount.nullish(),
         coverage_deadline_at: z.string().nullish(),
         evidence: z.string().nullish(),
@@ -121,7 +123,12 @@ const details = week.extend({
         agreed_end_at: z.string().nullish(),
       })
       .transform(withAgreedInterval)
-      .transform(withOffice),
+      .transform(({ receipt_id, office_name, ...shift }) => {
+        if (shift.status !== "booked" || !receipt_id || !shift.provider_id)
+          return withOffice(shift);
+        const booked = { ...shift, receipt_id };
+        return office_name ? { ...booked, office_name } : withOffice(booked);
+      }),
   ),
   pending_office_reply: z
     .object({
