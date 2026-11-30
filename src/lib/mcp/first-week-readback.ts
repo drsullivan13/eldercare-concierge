@@ -38,6 +38,27 @@ function matchesWeek(row: WeekLookup, lookup: WeekLookup) {
 const amount = z.number().int().nonnegative();
 const serviceTimezone = "America/New_York";
 const explicitTimestamp = z.iso.datetime({ offset: true });
+const updatesFeed = z.object({
+  updates: z.array(
+    z.object({
+      title: z.string().min(1),
+      kind: z.enum(["exception", "digest"]),
+      created_at: explicitTimestamp,
+      change_count: z.number().int().positive(),
+      read_at: explicitTimestamp.nullable(),
+    }),
+  ),
+});
+
+export function firstWeekUpdatesReadback(data: unknown) {
+  const { updates } = updatesFeed.parse(data);
+  return {
+    status: "available",
+    updates: updates.slice(0, 5),
+    has_more: updates.length > 5,
+  };
+}
+
 function explicitInstant(value: string | null | undefined) {
   if (
     !value ||

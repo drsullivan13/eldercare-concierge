@@ -834,6 +834,10 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
   const rpcCalls: unknown[] = [];
   let listRows: unknown[] = [];
   let statusRow: typeof readback & { private_key?: string } = readback;
+  let statusResponse = () => Response.json(statusRow);
+  let updatesResponse = (): Response => {
+    throw new Error("Unexpected Family updates read");
+  };
   let nextWriteResponse = () =>
     Response.json({
       ...readback,
@@ -871,12 +875,16 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
           id: readGrant.owner,
           email_confirmed_at: "2030-01-01T00:00:00Z",
         });
-      assert.equal(url.pathname, "/rest/v1/rpc/first_week");
       assert.equal(outbound.method, "POST");
       const body = await outbound.json();
+      if (url.pathname === "/rest/v1/rpc/first_week_updates") {
+        rpcCalls.push({ rpc: "first_week_updates", body });
+        return updatesResponse();
+      }
+      assert.equal(url.pathname, "/rest/v1/rpc/first_week");
       rpcCalls.push(body);
       if (body.operation === "list") return Response.json(listRows);
-      if (body.operation === "status") return Response.json(statusRow);
+      if (body.operation === "status") return statusResponse();
       return nextWriteResponse();
     },
   );
@@ -1171,6 +1179,198 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
         published.description ?? "",
         /saved (?:care |first-week )?(?:plan|week)/i,
       );
+    },
+  );
+
+  await t.test(
+    "signed Family updates require a validated single care week",
+    async () => {
+      const include = { include_updates: true };
+      const byId = { ...caseArgs, ...include };
+      const selector = { town: " chATHAM ", starts_on: readback.starts_on };
+      const byTown = { ...selector, ...include };
+      const readAuth = auth(readGrant);
+      const lookup = (input: object) => call(readTool, input, readAuth);
+      const listCall = { operation: "list", input: {} };
+      const statusCall = { operation: "status", input: caseArgs };
+      const updatesCall = {
+        rpc: "first_week_updates",
+        body: { operation: "updates", input: caseArgs },
+      };
+      const care = { ...readback, service_timezone: "America/New_York" };
+      const { id, revision, status, town, starts_on, next_action } = readback;
+      const summary = { id, revision, status, town, starts_on, next_action };
+      statusRow = readback;
+      listRows = [summary];
+
+      const published = tools.find(({ name }) => name === readTool);
+      assert.ok(published);
+      assert.deepEqual(published.inputSchema.properties?.include_updates, {
+        type: "boolean",
+      });
+      assert.ok(!published.inputSchema.required?.includes("include_updates"));
+
+      await challenge(readTool, byId, {}, 401, readScope);
+      await challenge(readTool, byId, auth(writeGrant), 403, readScope);
+      await challenge(
+        readTool,
+        byId,
+        auth({ ...readGrant, id: readGrant.session }),
+        401,
+        readScope,
+      );
+      assert.deepEqual(rpcCalls, []);
+
+      for (const input of [caseArgs, { ...caseArgs, include_updates: false }]) {
+        const response = await lookup(input);
+        assert.equal(response.isError, undefined);
+        assert.deepEqual(response.structuredContent, { care });
+        assert.deepEqual(rpcCalls.splice(0), [statusCall]);
+      }
+      for (const input of [{}, { include_updates: false }]) {
+        const response = await lookup(input);
+        assert.equal(response.isError, undefined);
+        assert.deepEqual(response.structuredContent, {
+          weeks: [{ ...summary, service_timezone: care.service_timezone }],
+          next_offset: null,
+        });
+        assert.deepEqual(rpcCalls.splice(0), [listCall]);
+      }
+      for (const input of [include, { ...include, offset: 20 }]) {
+        const response = await lookup(input);
+        assert.equal(response.isError, true);
+        assert.equal(response.structuredContent?.status, 400);
+        const error = response.structuredContent?.error;
+        assert.equal(typeof error, "string");
+        assert.match(String(error), /case_id/);
+        assert.match(String(error), /town/);
+        assert.match(String(error), /starts_on/);
+        assert.deepEqual(rpcCalls.splice(0), []);
+      }
+
+      for (const rows of [[], [summary, { ...summary, id: requestId }]]) {
+        listRows = rows;
+        const response = await lookup(byTown);
+        assert.equal(response.isError, undefined);
+        assert.deepEqual(response.structuredContent, {
+          weeks: rows.map((row) => ({
+            ...row,
+            service_timezone: care.service_timezone,
+          })),
+          next_offset: null,
+        });
+        assert.deepEqual(rpcCalls.splice(0), [listCall]);
+      }
+
+      listRows = [summary];
+      const privateDetail = "private synthetic Family updates detail";
+      for (const [input, row, expectedCalls] of [
+        [byId, { ...readback, id: requestId }, [statusCall]],
+        [byId, { ...readback, shifts: null }, [statusCall]],
+        [byTown, { ...readback, town: "Madison" }, [listCall, statusCall]],
+      ] as const) {
+        statusResponse = () => Response.json({ ...row, terms: privateDetail });
+        const response = await lookup(input);
+        assert.equal(response.isError, true);
+        assert.equal(response.structuredContent?.care, undefined);
+        assert.equal(response.structuredContent?.family_updates, undefined);
+        assert.ok(!JSON.stringify(response).includes(privateDetail));
+        assert.deepEqual(rpcCalls.splice(0), expectedCalls);
+      }
+      statusResponse = () =>
+        Response.json(
+          { code: "42501", message: privateDetail },
+          { status: 403 },
+        );
+      const denied = await lookup(byId);
+      assert.equal(denied.isError, true);
+      assert.equal(denied.structuredContent?.care, undefined);
+      assert.equal(denied.structuredContent?.family_updates, undefined);
+      assert.ok(!JSON.stringify(denied).includes(privateDetail));
+      assert.deepEqual(rpcCalls.splice(0), [statusCall]);
+      statusResponse = () => Response.json(statusRow);
+
+      // A nonchronological feed verifies that Harbor keeps the RPC order.
+      const projectedRows = [6, 4, 5, 3, 2, 1].map((day, index) => ({
+        title: `Family update ${index}`,
+        kind: index % 2 === 0 ? "digest" : "exception",
+        created_at: `2030-01-0${day}T15:30:00Z`,
+        change_count: index + 1,
+        read_at: index % 2 === 0 ? null : "2030-02-01T15:30:00Z",
+      }));
+      const rows = projectedRows.map((row, index) => ({
+        ...row,
+        id: `77777777-7777-4777-8777-${String(index).padStart(12, "0")}`,
+        internal_note: privateDetail,
+      }));
+      const inbox = {
+        updates: rows,
+        preference: { internal_note: privateDetail },
+        next_digest_at: "2030-02-02T15:30:00Z",
+      };
+      updatesResponse = () => Response.json(inbox);
+      const optedIn = await lookup(byId);
+      assert.equal(optedIn.isError, undefined);
+      assert.deepEqual(optedIn.structuredContent, {
+        care,
+        family_updates: {
+          status: "available",
+          updates: projectedRows.slice(0, 5),
+          has_more: true,
+        },
+      });
+      assert.ok(!JSON.stringify(optedIn).includes(privateDetail));
+      assert.deepEqual(rpcCalls.splice(0), [statusCall, updatesCall]);
+
+      updatesResponse = () =>
+        Response.json({ ...inbox, updates: rows.slice(0, 5) });
+      const townResult = await lookup(byTown);
+      assert.equal(townResult.isError, undefined);
+      assert.deepEqual(townResult.structuredContent, {
+        care,
+        family_updates: {
+          status: "available",
+          updates: projectedRows.slice(0, 5),
+          has_more: false,
+        },
+      });
+      assert.deepEqual(rpcCalls.splice(0), [listCall, statusCall, updatesCall]);
+
+      updatesResponse = () => Response.json({ ...inbox, updates: [] });
+      const empty = await lookup(byId);
+      assert.equal(empty.isError, undefined);
+      assert.deepEqual(empty.structuredContent, {
+        care,
+        family_updates: { status: "available", updates: [], has_more: false },
+      });
+      assert.deepEqual(rpcCalls.splice(0), [statusCall, updatesCall]);
+
+      for (const failure of [
+        () =>
+          Response.json(
+            { code: "42501", message: privateDetail },
+            { status: 403 },
+          ),
+        () => Response.json({ ...inbox, updates: null }),
+        () =>
+          Response.json({
+            ...inbox,
+            updates: [rows[0], { ...rows[1], kind: privateDetail }],
+          }),
+        () => {
+          throw new Error(privateDetail);
+        },
+      ]) {
+        updatesResponse = failure;
+        const unavailable = await lookup(byId);
+        assert.equal(unavailable.isError, undefined);
+        assert.deepEqual(unavailable.structuredContent, {
+          care,
+          family_updates: { status: "unavailable" },
+        });
+        assert.ok(!JSON.stringify(unavailable).includes(privateDetail));
+        assert.deepEqual(rpcCalls.splice(0), [statusCall, updatesCall]);
+      }
     },
   );
 });

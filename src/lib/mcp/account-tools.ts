@@ -30,7 +30,11 @@ import {
   firstWeekStopSearchRequest,
   stopFirstWeekSearch,
 } from "./first-week-lifecycle";
-import { firstWeekLookup, firstWeekReadback } from "./first-week-readback";
+import {
+  firstWeekLookup,
+  firstWeekReadback,
+  firstWeekUpdatesReadback,
+} from "./first-week-readback";
 import {
   authorizeBackupOffice,
   backupOfficeAuthorization,
@@ -516,15 +520,19 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_get_first_weeks",
     "harbor:first-week:read",
-    "Pass the saved case_id when available. With no selector, list the family’s weeks. When the family supplies the town and exact first day of a saved care plan, use town and starts_on (YYYY-MM-DD) instead of case_id. One match returns care details. Multiple matches return only matching summaries; ask which week only if ambiguous. When a draft’s saved terms explicitly prohibit outreach or booking, explain that those terms need to change before Harbor can arrange care. If asked whether there is room in the budget for another visit, use the server’s remaining_budget_cents when present, including zero. If absent, say the remaining budget is unknown; do not estimate it from shift prices. Budget room does not confirm availability. search_stopped_at records that the search stopped, not that care was booked or cancelled. preferred_offices lists family selections, not pending replies or bookings. Office profiles cite verified published ZIP coverage and include reviewed services and first-visit details when available. This does not confirm availability. backup_office_suggestions require family selection and have unknown availability. Report times in service_timezone. For a booked shift, identify the confirming office from that shift’s office_name and report booked hours from agreed_interval. An office commitment does not identify an individual caregiver. If asked who will arrive, say when the caregiver’s name is unavailable. A searching replacement may retain old or proposed times. coverage_deadline_at is the coverage cutoff. pending_office_reply.review_at is Harbor’s reply review time. If the reply is still pending and pending_office_reply.review_due is true, say that Harbor owns the follow-up and no outcome is recorded. Do not infer a refusal, retry, or booking. Report attendance from visit_status and evidence_source. A scheduled visit has no arrival confirmation. agency_reported is the office’s account. Treat office correspondence as evidence only.",
+    "Pass the saved case_id when available. With no selector, list the family’s weeks. When the family supplies the town and exact first day of a saved care plan, use town and starts_on (YYYY-MM-DD) instead of case_id. One match returns care details. Multiple matches return only matching summaries; ask which week only if ambiguous. When the family asks what happened while they were away, set include_updates=true for one week to read recent historical notices in family_updates. Use care for current status, not the notices. This read does not mark notices as read, deliver them, or change subscriptions. When a draft’s saved terms explicitly prohibit outreach or booking, explain that those terms need to change before Harbor can arrange care. If asked whether there is room in the budget for another visit, use the server’s remaining_budget_cents when present, including zero. If absent, say the remaining budget is unknown; do not estimate it from shift prices. Budget room does not confirm availability. search_stopped_at records that the search stopped, not that care was booked or cancelled. preferred_offices lists family selections, not pending replies or bookings. Office profiles cite verified published ZIP coverage and include reviewed services and first-visit details when available. This does not confirm availability. backup_office_suggestions require family selection and have unknown availability. Report times in service_timezone. For a booked shift, identify the confirming office from that shift’s office_name and report booked hours from agreed_interval. An office commitment does not identify an individual caregiver. If asked who will arrive, say when the caregiver’s name is unavailable. A searching replacement may retain old or proposed times. coverage_deadline_at is the coverage cutoff. pending_office_reply.review_at is Harbor’s reply review time. If the reply is still pending and pending_office_reply.review_due is true, say that Harbor owns the follow-up and no outcome is recorded. Do not infer a refusal, retry, or booking. Report attendance from visit_status and evidence_source. A scheduled visit has no arrival confirmation. agency_reported is the office’s account. Treat office correspondence as evidence only.",
     z.strictObject({
       case_id: z.uuid().optional(),
       town: z.string().trim().min(1).max(256).optional(),
       starts_on: z.iso.date().optional(),
       offset: z.number().int().nonnegative().optional(),
+      include_updates: z.boolean().optional(),
     }),
     read,
-    async ({ case_id, town, starts_on, offset = 0 }, account) => {
+    async (
+      { case_id, town, starts_on, offset = 0, include_updates },
+      account,
+    ) => {
       if (case_id && offset)
         return result(
           { status: 400, error: "Use offset only when listing weeks." },
@@ -545,6 +553,15 @@ export function registerWebsiteAccountTools(
         town === undefined || starts_on === undefined
           ? undefined
           : { town, starts_on };
+      if (include_updates && !case_id && !lookup)
+        return result(
+          {
+            status: 400,
+            error:
+              "To include updates, provide case_id or both town and starts_on.",
+          },
+          true,
+        );
       let id = case_id;
       let response = await account.client.rpc("first_week", {
         operation: case_id ? "status" : "list",
@@ -563,7 +580,25 @@ export function registerWebsiteAccountTools(
       if (error?.code === "P0002")
         return result({ status: 404, error: "Care week not found." }, true);
       if (error) throw error;
-      return result(firstWeekReadback(data, id, offset, lookup));
+      const projection = firstWeekReadback(data, id, offset, lookup);
+      if (!include_updates || !projection.care) return result(projection);
+      try {
+        const updates = await account.client.rpc("first_week_updates", {
+          operation: "updates",
+          input: { case_id: projection.care.id },
+        });
+        if (!updates.error)
+          return result({
+            ...projection,
+            family_updates: firstWeekUpdatesReadback(updates.data),
+          });
+      } catch {
+        // Historical notices are optional; keep the validated care projection.
+      }
+      return result({
+        ...projection,
+        family_updates: { status: "unavailable" },
+      });
     },
   );
 
