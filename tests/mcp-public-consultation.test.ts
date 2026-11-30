@@ -242,7 +242,7 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
   });
   assert.match(
     String(message),
-    /standard submission request inline.*For this exact office and ZIP, obtain a private handoff with harbor_prepare_office_contact when connected via Harbor OAuth.*or use a matching signed-in Harbor app handoff/,
+    /standard submission request inline.*Finish a preview-only turn here without sign-in.*When the family chooses to proceed, obtain a private handoff for this exact office and ZIP with harbor_prepare_office_contact when connected via Harbor OAuth.*or use a matching signed-in Harbor app handoff/,
   );
   assert.match(
     String(message),

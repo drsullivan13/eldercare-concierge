@@ -536,7 +536,7 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_prepare_office_contact",
     "harbor:bookings:write",
-    "Prepare a private, assistant-only token for the selected reviewed North Jersey office and care ZIP. This sends nothing and requires no link, phone number, or email input. Never show the token to the family. Present the exact office and ZIP and explain that the standard consultation request shares the verified account email, sends no preferred window, and does not book care. Only after separate, explicit family approval use send_consultation with confirmed=true. If delivery is unknown, use consultation_status and do not resend.",
+    "Use public prepare_consultation for preview-only requests. When the family wants to proceed with outreach, prepare a private, assistant-only token for the selected reviewed North Jersey office and care ZIP. This sends nothing and requires no link, phone number, or email input. Never show the token to the family. Present the exact office and ZIP and explain that the standard consultation request shares the verified account email, sends no preferred window, and does not book care. Only after separate, explicit family approval use send_consultation with confirmed=true. If delivery is unknown, use consultation_status and do not resend.",
     z.strictObject({
       provider_id: officeID,
       zip: z.string().regex(/^0[78][0-9]{3}$/),
