@@ -852,7 +852,7 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_complete_outreach_followup",
     "harbor:followups:write",
-    "Mark your follow-up complete without contacting an office.",
+    "Mark your follow-up reminder complete without contacting an office. This leaves first-week outreach running. To stop the first-week search while keeping booked visits, use harbor_stop_first_week_search.",
     z.strictObject({ followupId: uuid }),
     write,
     (body) =>

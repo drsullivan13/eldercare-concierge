@@ -16,7 +16,11 @@ import {
   harborOAuthAvailable,
   resolveHarborAuth,
 } from "./oauth";
-import { oauthConfig, type OAuthConfig } from "./oauth-config";
+import {
+  oauthConfig,
+  scopeDescriptions,
+  type OAuthConfig,
+} from "./oauth-config";
 import { registerPublicConsultation } from "./public-consultation";
 import { registerWebsiteTools } from "./website-tools";
 
@@ -453,21 +457,50 @@ function oauthChallenge(
 
 const connectionTool = "harbor_check_connection";
 
-function registerConnectionCheck(server: McpServer) {
+function registerConnectionCheck(
+  server: McpServer,
+  accountScopes: ReadonlyMap<string, keyof typeof scopeDescriptions>,
+) {
   server.registerTool(
     connectionTool,
     {
       title: "Check Harbor connection",
       _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
       description:
-        "Check this assistant’s signed-in Harbor connection. Harbor records the time of this check so the family can see which assistant last connected. Any Harbor account permission is sufficient.",
-      inputSchema: z.strictObject({}),
+        "Check this assistant’s signed-in Harbor connection. Harbor records the time of this check so the family can see which assistant last connected. Any Harbor account permission is sufficient. If a signed account action is missing from your tools, pass its exact name as account_action to check whether Harbor offers it and this connection grants its permission. This does not run the action or verify that your client has discovered it.",
+      inputSchema: z.strictObject({
+        account_action: z
+          .string()
+          .min(1)
+          .max(128)
+          .regex(/^[A-Za-z0-9._-]+$/)
+          .optional(),
+      }),
       annotations: { ...readOnly, idempotentHint: false },
     },
-    async (_input, { authInfo }) => {
+    async ({ account_action: name }, { authInfo }) => {
       try {
         const receipt = await checkAssistantConnection(authInfo);
-        if (receipt) return toolResult(receipt);
+        if (receipt) {
+          if (name === undefined) return toolResult(receipt);
+          const scope = accountScopes.get(name);
+          if (!scope)
+            return toolResult({
+              ...receipt,
+              account_action: { name, status: "unknown" },
+            });
+          const granted = authInfo?.scopes.includes(scope);
+          return toolResult({
+            ...receipt,
+            account_action: {
+              name,
+              status: granted ? "granted" : "denied",
+              recovery: granted
+                ? "If the action is missing in your client, refresh its tools list or reconnect to Harbor."
+                : `Reconnect to Harbor and reauthorize with the required permission: “${scopeDescriptions[scope]}” If the action is still missing in your client, refresh its tools list.`,
+            },
+          });
+        }
       } catch {
         // Keep private upstream details out of the MCP response.
       }
@@ -627,7 +660,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
       return oauthChallenge(config, scope, "insufficient_scope");
     }
 
-    if (config) registerConnectionCheck(server);
+    if (accountScopes) registerConnectionCheck(server, accountScopes);
     registerWebsiteTools(server);
     registerPublicConsultation(server, async (provider_id, zip, signal) => {
       const preview = await callFirstWeek(

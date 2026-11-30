@@ -44,8 +44,21 @@ Revocation affects only the ticket's backing OAuth grant. It prevents subsequent
 
 Apply `20261130003905_mcp_connection_history.sql` after the broker migrations.
 A family can ask its assistant to check its Harbor connection.
-The client calls `harbor_check_connection` with an empty object. Harbor verifies
-the grant and records the registered client ID and server time for that account.
+The client calls `harbor_check_connection` with an empty object for the original
+receipt. Harbor verifies the grant and records the registered client ID and
+server time for that account.
+
+To diagnose a missing signed account tool, pass its exact name as `account_action`
+(1–128 ASCII letters, digits, `.`, `_`, or `-`). After successful verification,
+the receipt adds `account_action: { name, status, recovery? }`. `unknown` means
+the name does not match a signed action with a dedicated account permission and
+has no recovery advice. `denied` means Harbor offers the action but the grant
+lacks its permission; reconnect and reauthorize with the required permission.
+`granted` means Harbor offers the action and the grant has its permission. If a
+supported action is missing locally, refresh the client's tools list or reconnect.
+The check does not run the action, change a case, disclose scope strings, or
+verify that the client has installed or discovered the tool.
+
 A signed-in app reads `harbor_mcp_connection_history()` using its account JWT.
 Opening the provider app does not create a receipt. History remains available
 after a grant expires and does not certify that the provider still has the connector installed.

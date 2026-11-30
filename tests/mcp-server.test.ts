@@ -1041,7 +1041,7 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   const bookingGrant: Grant = {
     ...grant,
     id: "44444444-4444-4444-8444-444444444444",
-    scopes: [readBookings, writeBookings],
+    scopes: [readBookings, writeBookings, stopSearchScope],
   };
   const bookingToken = sealTicket(config, bookingGrant);
   const bookingStored = {
@@ -1817,6 +1817,8 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   }
 
   const check = "harbor_check_connection";
+  const actionArgs = { account_action: stopSearchTool };
+  const receiptPaths = [liveGrantPath, liveGrantPath, authPath, connectionPath];
   assert.ok(
     tools.some(
       (tool) =>
@@ -1837,13 +1839,94 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
       {},
       { authorization: `Bearer ${oauth}` },
     );
+    assert.equal(verified.isError, undefined);
     assert.deepEqual(verified.structuredContent, connectionReceipt);
-    assert.deepEqual(seen.splice(0), [
-      liveGrantPath,
-      liveGrantPath,
-      authPath,
-      connectionPath,
+    assert.deepEqual(verified.content, [
+      { type: "text", text: JSON.stringify(connectionReceipt) },
     ]);
+    assert.deepEqual(seen.splice(0), receiptPaths);
+  }
+  const actionCheck = rpc("tools/call", { name: check, arguments: actionArgs });
+  await assertChallenge(actionCheck, undefined, 401, baseChallenge);
+  await assertChallenge(
+    actionCheck,
+    `Bearer ${caseGrant}`,
+    401,
+    `${baseChallenge}, error="invalid_token"`,
+  );
+  assert.deepEqual(seen.splice(0), []);
+
+  for (const [name, oauth, status] of [
+    [stopSearchTool, token, "denied"],
+    [stopSearchTool, bookingToken, "granted"],
+    [stopSearchTool, token, "denied"],
+    ["harbor_search", bookingToken, "unknown"],
+    ["withdraw", bookingToken, "unknown"],
+    ["A", bookingToken, "unknown"],
+    ["A1._-".padEnd(128, "z"), bookingToken, "unknown"],
+  ] as const) {
+    const verified = await call(
+      check,
+      { account_action: name },
+      { authorization: `Bearer ${oauth}` },
+    );
+    assert.equal(verified.isError, undefined, name);
+    const action = verified.structuredContent?.account_action;
+    assert.ok(action && typeof action === "object" && !Array.isArray(action));
+    const recovery = "recovery" in action ? action.recovery : undefined;
+    if (status !== "unknown") {
+      assert.ok(typeof recovery === "string");
+      assert.match(
+        recovery,
+        /\bif\b[^.]*\b(?:missing|not found|not visible)\b/i,
+      );
+      assert.match(recovery, /refresh\b.*\btool|reconnect/i);
+      if (status === "denied") {
+        assert.match(recovery, /re-?authoriz/i);
+        assert.match(recovery, /required permission/i);
+        assert.match(recovery, /Stop looking for more care for this week/);
+      }
+    }
+    assert.deepEqual(verified.structuredContent, {
+      ...connectionReceipt,
+      account_action: {
+        name,
+        status,
+        ...(status !== "unknown" && { recovery }),
+      },
+    });
+    assert.equal(verified.content.length, 1);
+    const [content] = verified.content;
+    assert.ok(content.type === "text");
+    assert.deepEqual(JSON.parse(content.text), verified.structuredContent);
+    const serialized = JSON.stringify(verified);
+    for (const privateValue of [
+      token,
+      bookingToken,
+      accessToken,
+      brokerKey,
+      ...grant.scopes,
+      ...bookingGrant.scopes,
+    ]) {
+      assert.ok(!serialized.includes(privateValue), "Leaked connection data");
+    }
+    assert.deepEqual(seen.splice(0), receiptPaths, name);
+  }
+
+  for (const account_action of [
+    "",
+    "a".repeat(129),
+    ` ${stopSearchTool}`,
+    `${stopSearchTool}\n`,
+    "harbor stop",
+    "harbor/stop",
+    "harbor_é",
+    false,
+    null,
+  ]) {
+    const invalid = await call(check, { account_action }, bookingHeaders);
+    assert.equal(invalid.isError, true, JSON.stringify(account_action));
+    assert.deepEqual(seen.splice(0), [liveGrantPath]);
   }
   const spoof = await call(
     check,
@@ -1853,15 +1936,24 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   assert.equal(spoof.isError, true);
   assert.deepEqual(seen.splice(0), [liveGrantPath]);
   receiptBody = { ...connectionReceipt, client_id: "harbor-chatgpt" };
-  const mismatch = await call(check, {}, bookingHeaders);
-  assert.equal(mismatch.isError, true);
-  assert.doesNotMatch(JSON.stringify(mismatch), /harbor-chatgpt/);
-  assert.deepEqual(seen.splice(0), [
-    liveGrantPath,
-    liveGrantPath,
-    authPath,
-    connectionPath,
-  ]);
+  for (const args of [{}, actionArgs]) {
+    const mismatch = await call(check, args, bookingHeaders);
+    assert.equal(mismatch.isError, true);
+    assert.equal(mismatch.structuredContent?.account_action, undefined);
+    assert.doesNotMatch(JSON.stringify(mismatch), /harbor-chatgpt/);
+    assert.deepEqual(seen.splice(0), receiptPaths);
+  }
+  const followup = tools.find(
+    ({ name }) => name === "harbor_complete_outreach_followup",
+  );
+  assert.match(
+    followup?.description ?? "",
+    /(?:leaves? first-week outreach running|(?:does not|will not) stop first-week outreach)/i,
+  );
+  assert.match(
+    followup?.description ?? "",
+    /use harbor_stop_first_week_search/i,
+  );
   const legacy = await call("get", caseArgs, {
     authorization: `Bearer ${token}`,
   });
