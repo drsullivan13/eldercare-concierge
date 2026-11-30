@@ -358,19 +358,21 @@ async function draftFirstWeek(
   }
 }
 
-const inquirySummaryReceipt = z.object({
-  provider_id: z.string().optional(),
-  revision: z.number().int().positive().optional(),
-  case_id: z.uuid(),
-  status: z.enum([
-    "sent",
-    "authorized",
-    "submitting",
-    "delivery_unknown",
-    "invalidated",
-    "no_inquiry",
-  ]),
-});
+const inquirySummaryReceipt = z.discriminatedUnion("status", [
+  z.object({ case_id: z.uuid(), status: z.literal("no_inquiry") }),
+  z.object({
+    case_id: z.uuid(),
+    status: z.enum([
+      "sent",
+      "authorized",
+      "submitting",
+      "delivery_unknown",
+      "invalidated",
+    ]),
+    provider_id: officeID,
+    revision: z.number().int().positive(),
+  }),
+]);
 
 async function firstWeekInquirySummary(case_id: string, account: Account) {
   try {
@@ -381,8 +383,9 @@ async function firstWeekInquirySummary(case_id: string, account: Account) {
       parsed.success &&
       parsed.data.case_id.toLowerCase() === case_id.toLowerCase()
     ) {
-      const { case_id: _, ...summary } = parsed.data;
-      return summary;
+      if (parsed.data.status === "no_inquiry") return { status: "no_inquiry" };
+      const { status, provider_id, revision } = parsed.data;
+      return { status, provider_id, revision };
     }
   } catch {
     // Keep the validated care projection if the receipt cannot be read.
