@@ -9,13 +9,18 @@ import {
 } from "../src/lib/public-location-research";
 
 const asOf = "2026-11-29";
+const madison = "north-jersey-hp-hp0104400";
 
 const reviewed = {
   "north-jersey-hp-hp0045700": {
     sourceURL: "https://www.rightathome.net/morris-union/resources/faqs",
   },
-  "north-jersey-hp-hp0104400": {
-    sourceURL: "https://www.seniorhelpers.com/nj/madison/contact/",
+  [madison]: {
+    title: "Before the first care shift",
+    text: "A consultant visits your parent at home for a free assessment. The Madison team then works with your family on a care plan and matches a caregiver to the agreed schedule.",
+    sourceURL:
+      "https://www.seniorhelpers.com/nj/madison/resources/frequently-asked-questions/",
+    checkedAt: asOf,
   },
   "north-jersey-hp-hp0397500": {
     sourceURL:
@@ -36,7 +41,7 @@ test("publicLocationResearch attaches firstVisit to each exact provider ID", () 
       detail.firstVisit,
       {
         ...registry.offices[id as keyof typeof registry.offices].firstVisit,
-        sourceURL: expected.sourceURL,
+        ...expected,
       },
       id,
     );
@@ -69,7 +74,7 @@ test("the research API publishes firstVisit for the reviewed offices only", asyn
       body.firstVisit,
       {
         ...registry.offices[id as keyof typeof registry.offices].firstVisit,
-        sourceURL: expected.sourceURL,
+        ...expected,
       },
       id,
     );
@@ -79,6 +84,13 @@ test("the research API publishes firstVisit for the reviewed offices only", asyn
   );
   assert.equal(response.status, 200);
   assert.equal(Object.hasOwn(await response.json(), "firstVisit"), false);
+});
+
+test("Madison retains its separate callback form", () => {
+  assert.equal(
+    registry.offices[madison].contact.callbackForm,
+    "https://www.seniorhelpers.com/nj/madison/contact/",
+  );
 });
 
 test("Chatham families can reach each local intake office from a coverage search", async () => {

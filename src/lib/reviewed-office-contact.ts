@@ -5,6 +5,7 @@ import type { Provider } from "./providers";
 type Contact = {
   phone: string;
   callbackForm?: string;
+  callbackFormCheckedAt?: string;
   sourceURL: string;
   checkedAt: string;
   supports: string;
@@ -30,6 +31,7 @@ export function reviewedConsultationContact(providerId: string) {
     name: office.name,
     phone: office.contact.phone,
     callbackForm: office.contact.callbackForm,
+    callbackFormCheckedAt: office.contact.callbackFormCheckedAt,
     sourceURL: office.contact.sourceURL,
     firstVisit: office.firstVisit,
     publishedServices: office.contact.services?.length

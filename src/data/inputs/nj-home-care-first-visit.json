@@ -32,14 +32,15 @@
     "north-jersey-hp-hp0104400": {
       "name": "Senior Helpers, Madison",
       "firstVisit": {
-        "title": "Request a callback",
-        "text": "Choose “Seeking Care” on the Madison office’s form. Enter the ZIP where your parent needs care and a phone number or email for the reply.",
-        "sourceURL": "https://www.seniorhelpers.com/nj/madison/contact/",
+        "title": "Before the first care shift",
+        "text": "A consultant visits your parent at home for a free assessment. The Madison team then works with your family on a care plan and matches a caregiver to the agreed schedule.",
+        "sourceURL": "https://www.seniorhelpers.com/nj/madison/resources/frequently-asked-questions/",
         "checkedAt": "2026-11-29"
       },
       "contact": {
         "phone": "(973) 360-1500",
         "callbackForm": "https://www.seniorhelpers.com/nj/madison/contact/",
+        "callbackFormCheckedAt": "2026-11-29",
         "sourceURL": "https://www.seniorhelpers.com/nj/madison/",
         "checkedAt": "2026-11-29",
         "supports": "Branch-confirmed serviceArea: Chatham (07928). Local office lists phone and NJ registration HP0104400. Local service listings include transitional care after discharge.",

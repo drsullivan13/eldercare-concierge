@@ -137,18 +137,13 @@ export function publicOfficeEvidence(
       });
     }
   }
-  // The first-visit review can independently verify the exact local callback form.
-  const contact = reviewedConsultationContact(provider.id);
-  const visit = contact?.firstVisit;
-  if (
-    visit &&
-    visit.sourceURL === contact?.callbackForm &&
-    safeUrl(visit.sourceURL)
-  ) {
+  const { callbackForm, callbackFormCheckedAt } =
+    reviewedConsultationContact(provider.id) ?? {};
+  if (callbackForm && callbackFormCheckedAt && safeUrl(callbackForm)) {
     claims.intake.push({
-      value: visit.sourceURL,
-      url: visit.sourceURL,
-      checkedAt: visit.checkedAt,
+      value: callbackForm,
+      url: callbackForm,
+      checkedAt: callbackFormCheckedAt,
     });
   }
   if (provider.serviceAreaZips?.length) {

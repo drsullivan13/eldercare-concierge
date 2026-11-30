@@ -19,6 +19,13 @@ const elderlySavior = "north-jersey-hp-hp0265900";
 const zip = "07928";
 const source = "https://www.seniorhelpers.com/nj/madison/";
 const origin = "https://eldercare-concierge-one.vercel.app";
+const madisonFirstVisit = {
+  title: "Before the first care shift",
+  text: "A consultant visits your parent at home for a free assessment. The Madison team then works with your family on a care plan and matches a caregiver to the agreed schedule.",
+  source_url:
+    "https://www.seniorhelpers.com/nj/madison/resources/frequently-asked-questions/",
+  checked_at: "2026-11-29",
+};
 
 function assertStructuredContent(
   value: unknown,
@@ -106,12 +113,7 @@ test("find_care uses the website ZIP search order and sourced Madison office", a
         source_url: source,
         checked_at: "2026-11-29",
       },
-      first_visit: {
-        title: "Request a callback",
-        text: firstVisitRegistry.offices[madison].firstVisit.text,
-        source_url: "https://www.seniorhelpers.com/nj/madison/contact/",
-        checked_at: "2026-11-29",
-      },
+      first_visit: madisonFirstVisit,
       phone: "+19733601500",
       phone_source: source,
       consultation_review_url: `${origin}/dashboard?office=${madison}&zip=${zip}`,
@@ -185,7 +187,8 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
   });
   const data = response.structuredContent;
   assertStructuredContent(data);
-  const { message, routes, ...details } = data;
+  const { first_visit, message, routes, ...details } = data;
+  assert.deepEqual(first_visit, madisonFirstVisit);
   assert.ok(Array.isArray(routes));
   assert.deepEqual(
     routes.map(({ channel, state }) => [channel, state]),
@@ -198,6 +201,11 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
   assert.equal(routes[0].after_approval_tool, "send_consultation");
   assert.equal(routes[1].phone, "+19733601500");
   assert.equal(routes[1].phone_source, source);
+  assert.ok(
+    Array.isArray(routes[1].intake),
+    "Expected the separate contact form route",
+  );
+  assert.equal(routes[1].intake.length, 1);
   const [{ form_briefing: briefing, ...form }] = routes[1].intake;
   assert.equal(briefing.inquiry_type, "Seeking Care");
   assert.deepEqual(briefing.contact_fields, [
@@ -306,6 +314,13 @@ test("both public tools use reviewed branch names and retain an unmapped registr
         [office?.name, prepared.structuredContent.name],
         [name, name],
       );
+      assert.deepEqual(
+        prepared.structuredContent.first_visit,
+        office?.first_visit,
+      );
+      if (name === "Ayooni Health") {
+        assert.ok(!Object.hasOwn(prepared.structuredContent, "first_visit"));
+      }
     });
   }
 });
@@ -609,14 +624,19 @@ test("Madison briefing requires the exact covered branch and still-current revie
   const record = firstVisitRegistry.offices[madison];
   const alternate = "https://www.seniorhelpers.com/nj/madison/other-form/";
   const original = record.contact.callbackForm;
+  const checkedAt = record.contact.callbackFormCheckedAt;
   t.after(() => {
     record.contact.callbackForm = original;
-    record.firstVisit.sourceURL = original;
+    record.contact.callbackFormCheckedAt = checkedAt;
   });
+  record.contact.callbackFormCheckedAt = "";
+  assert.deepEqual(intake(exactOffice), []);
+  record.contact.callbackFormCheckedAt = checkedAt;
   record.contact.callbackForm = alternate;
-  record.firstVisit.sourceURL = alternate;
-  const [other] = intake(exactOffice);
-  assert.equal(other.destination, alternate);
+  const other = intake(exactOffice).find(
+    (route) => route.destination === alternate,
+  );
+  assert.ok(other);
   assert.equal(other.form_briefing, undefined);
 });
 

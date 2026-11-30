@@ -264,6 +264,7 @@ export function registerPublicConsultation(server: McpServer) {
         name: pilot?.agencyName ?? office?.name,
         coverage: office ? "published" : "unverified",
         ...(office && { zip, coverage_source: office.coverage_source }),
+        ...(office?.first_visit && { first_visit: office.first_visit }),
         window_status: !window
           ? "not_provided"
           : pilot
