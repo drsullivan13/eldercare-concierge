@@ -29,13 +29,13 @@ npm run build
 PLAYWRIGHT_START_SERVER=1 npm run test:e2e
 ```
 
-Stop any server using `.next` before rebuilding it. Playwright uses system Chromium when available; otherwise install its browser with `bunx --no-install playwright install chromium`. CI runs the same checks on Node 24.
+Stop any server using `.next` before rebuilding it. Playwright uses system Chromium when available; otherwise install its browser with `bunx --no-install playwright install chromium`. Use Node 24 for these local checks.
 
 Run focused tests while changing a module, then the complete relevant checks at integration. Tests should exercise behavior through a module's interface: search results, score exclusions, exported plans, request recovery and actual user actions. Avoid tests that merely repeat implementation details.
 
 ## Vercel deployments
 
-The Vercel Git integration owns routine previews and production releases. After pushing a branch or merging to main, inspect the deployment attached to that commit. Running `vercel deploy` or `vercel --prod` alongside the Git deployment starts a second build. Reserve CLI deployments for an intentional recovery or a separately requested release.
+Vercel builds production from `main`. Push to a `preview/<name>` branch when a hosted preview is needed. Use local checks on ordinary feature branches. After a deployment starts, inspect the Vercel result attached to the commit. Running `vercel deploy` or `vercel --prod` alongside the Git deployment starts a second build. Reserve CLI deployments for an intentional recovery or a separately requested release.
 
 ## Code organization
 
