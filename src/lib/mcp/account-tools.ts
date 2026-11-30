@@ -363,9 +363,11 @@ export function registerWebsiteAccountTools(
               },
               true,
             );
-          return await withWebsiteAccountClient(account.client, () =>
+          const response = await withWebsiteAccountClient(account.client, () =>
             invoke(input, account),
           );
+          if (!response.isError) await account.recordConnection?.();
+          return response;
         } catch {
           return result(
             {
