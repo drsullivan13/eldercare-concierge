@@ -1,5 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { postgresInstantMicros } from "@/lib/postgres-instant";
 import { z } from "zod";
 
 export const firstWeekStartRequest = z.strictObject({
@@ -30,9 +31,28 @@ export const firstWeekWithdrawalRequest = firstWeekStartRequest.extend({
     ),
 });
 
-const receipt = z.object({
+export const firstWeekStopSearchRequest = firstWeekStartRequest.extend({
+  confirmed: z
+    .literal(true)
+    .describe(
+      "The family explicitly directed Harbor to stop searching for this reviewed week without cancelling booked visits.",
+    ),
+});
+
+export const searchStoppedAt = z.iso
+  .datetime({ offset: true })
+  .refine(
+    (value) =>
+      !value.endsWith("-00:00") && postgresInstantMicros(value) !== null,
+  );
+const caseReceipt = z.object({
   id: z.uuid(),
   revision: z.number().int().positive().max(2147483647),
+});
+const stopSearchReceipt = caseReceipt.extend({
+  search_stopped_at: searchStoppedAt,
+});
+const receipt = caseReceipt.extend({
   status: z.enum(["active", "fulfilled", "needs_attention", "withdrawn"]),
 });
 
@@ -62,6 +82,11 @@ const failures: Record<string, { status: number; error: string }> = {
     error:
       "The week changed. Read its current details and obtain authorization for the exact revision before continuing.",
   },
+  "55000": {
+    status: 409,
+    error:
+      "This change is unavailable in the current care week. Read its current details before continuing.",
+  },
   "23505": {
     status: 409,
     error:
@@ -88,8 +113,21 @@ export function withdrawFirstWeek(
   return changeFirstWeek("withdraw", input, account);
 }
 
+export function stopFirstWeekSearch(
+  input: z.infer<typeof firstWeekStopSearchRequest>,
+  account: { client: SupabaseClient },
+) {
+  return changeFirstWeek("stop_search", input, account);
+}
+
+const requests = {
+  start: firstWeekStartRequest,
+  withdraw: firstWeekWithdrawalRequest,
+  stop_search: firstWeekStopSearchRequest,
+};
+
 async function changeFirstWeek(
-  operation: "start" | "withdraw",
+  operation: keyof typeof requests,
   input: z.infer<typeof firstWeekStartRequest>,
   account: { client: SupabaseClient },
 ): Promise<CallToolResult> {
@@ -97,15 +135,14 @@ async function changeFirstWeek(
     result(
       {
         status: 503,
-        error: `Harbor could not verify the ${operation} outcome. Read the current care week with harbor_get_first_weeks before taking further action. For an exact retry, keep the same request_id and identical input. Do not claim the week was newly started, outreach was sent, or care was booked or cancelled.`,
+        error:
+          operation === "stop_search"
+            ? "Harbor could not verify that the search stopped. Read the current care week with harbor_get_first_weeks before taking further action. For an exact retry, keep the same request_id and identical input. Do not withdraw the week as a fallback."
+            : `Harbor could not verify the ${operation} outcome. Read the current care week with harbor_get_first_weeks before taking further action. For an exact retry, keep the same request_id and identical input. Do not claim the week was newly started, outreach was sent, or care was booked or cancelled.`,
       },
       true,
     );
-  const schema =
-    operation === "withdraw"
-      ? firstWeekWithdrawalRequest
-      : firstWeekStartRequest;
-  const parsed = schema.safeParse(input);
+  const parsed = requests[operation].safeParse(input);
   if (!parsed.success) return result(failures["22023"], true);
   try {
     const { case_id, revision, request_id } = parsed.data;
@@ -119,13 +156,24 @@ async function changeFirstWeek(
         : undefined;
       return failure ? result(failure, true) : unavailable();
     }
-    const current = receipt.safeParse(data);
+    const current = (
+      operation === "stop_search" ? stopSearchReceipt : receipt
+    ).safeParse(data);
     if (
       !current.success ||
       current.data.id.toLowerCase() !== case_id.toLowerCase() ||
-      current.data.revision < revision ||
-      (operation === "withdraw" && current.data.status !== "withdrawn")
+      current.data.revision < revision
     )
+      return unavailable();
+    if ("search_stopped_at" in current.data)
+      return result({
+        case_id: current.data.id,
+        revision: current.data.revision,
+        search_stopped_at: current.data.search_stopped_at,
+        statement:
+          "Harbor stopped searching for this week and cancelled queued inquiries. An inquiry already being sent may still arrive. This action does not book or cancel visits.",
+      });
+    if (operation === "withdraw" && current.data.status !== "withdrawn")
       return unavailable();
     // Exact replays return current state, even after changes or withdrawal.
     return result({

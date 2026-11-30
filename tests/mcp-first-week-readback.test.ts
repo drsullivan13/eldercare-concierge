@@ -196,6 +196,33 @@ test("care-week detail preserves eligibility only when the server reports it", (
   assert.throws(() => read({}, { backup_office_eligible: "true" }));
 });
 
+test("search stop readback exposes only a valid timestamp and leaves booked care intact", () => {
+  const timestamp = "2030-01-05T16:20:30.123456+00:00";
+  for (const search_stopped_at of [
+    timestamp,
+    undefined,
+    null,
+    "2030-01-05T16:20:30",
+    "2030-02-30T16:20:30Z",
+    123,
+  ]) {
+    const fields = { search_stopped_at };
+    const care = read({}, fields);
+    const list = firstWeekReadback([{ ...week, ...fields }], undefined, 0);
+    assert.ok(list.weeks?.length);
+    for (const row of [care, list.weeks[0]]) {
+      assert.equal(row.status, "active");
+      if (search_stopped_at === timestamp) {
+        assert.equal(row.search_stopped_at, timestamp);
+      } else {
+        assert.equal("search_stopped_at" in row, false);
+      }
+    }
+    assert.equal(care.shifts[0].status, "booked");
+    assert.equal(care.shifts[0].visit_status, "scheduled");
+  }
+});
+
 test("booked overnight readback preserves raw fields and separates attendance", () => {
   const care = read();
   assert.equal(care.service_timezone, "America/New_York");

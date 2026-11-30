@@ -45,6 +45,8 @@ const readBookings = "harbor:bookings:read";
 const writeBookings = "harbor:bookings:write";
 const draftScope = "harbor:first-week:draft";
 const draftTool = "harbor_draft_first_week";
+const stopSearchScope = "harbor:first-week:stop-search";
+const stopSearchTool = "harbor_stop_first_week_search";
 
 function setEnv(values: Record<string, string | undefined>) {
   const previous = Object.keys(values).map(
@@ -319,6 +321,7 @@ test("without OAuth configuration account tools stay hidden and Harbor tickets f
   const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
   assert.ok(!tools.some(({ name }) => name === getWorkspace));
   assert.ok(!tools.some(({ name }) => name === draftTool));
+  assert.ok(!tools.some(({ name }) => name === stopSearchTool));
   const response = await POST(
     request(JSON.stringify(rpc("ping")), {
       authorization: "Bearer hmt1.malformed",
@@ -333,7 +336,7 @@ test("without OAuth configuration account tools stay hidden and Harbor tickets f
   assert.equal(fetch.mock.callCount(), 0);
 });
 
-test("OAuth first-week drafting saves and replays only the draft operation under the signed-in owner", async (t) => {
+test("OAuth first-week lifecycle actions use distinct owner permissions and exact reviewed inputs", async (t) => {
   t.after(configureOAuth());
   const config = oauthConfig();
   assert.ok(config);
@@ -372,6 +375,10 @@ test("OAuth first-week drafting saves and replays only the draft operation under
   const startTool = "harbor_start_first_week";
   const startScope = "harbor:first-week:start";
   const draftAuth = auth(draftScope);
+  const stopSearchAuth = auth(stopSearchScope);
+  const caseGrantAuth = { authorization: `Bearer ${caseGrant}` };
+  const stopInput = { case_id: caseId, revision: 7, request_id: requestId };
+  const stopApproved = { ...stopInput, confirmed: true };
   const [, args] = scopedCalls[0];
   const privateDetail = "Private synthetic draft detail";
   const rpcCalls: unknown[] = [];
@@ -419,6 +426,18 @@ test("OAuth first-week drafting saves and replays only the draft operation under
     hello.instructions ?? "",
     /save a first-week plan as a draft, use harbor_draft_first_week.*Do not request a separate case grant.*same request_id and identical input/,
   );
+  assert.match(
+    hello.instructions ?? "",
+    /stop searching .*keep any booked visits, use harbor_stop_first_week_search/,
+  );
+  assert.match(
+    hello.instructions ?? "",
+    /stop-search receipt is not evidence of a booking or cancellation/i,
+  );
+  assert.match(
+    hello.instructions ?? "",
+    /never substitute either withdrawal tool for stop-search/i,
+  );
   const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
   const tool = tools.find(({ name }) => name === draftTool);
   assert.ok(tool);
@@ -435,9 +454,25 @@ test("OAuth first-week drafting saves and replays only the draft operation under
     idempotentHint: true,
     openWorldHint: false,
   });
+  const stopSearch = tools.find(({ name }) => name === stopSearchTool);
+  assert.ok(stopSearch);
+  assert.deepEqual(stopSearch._meta?.securitySchemes, [
+    { type: "oauth2", scopes: [stopSearchScope] },
+  ]);
+  assert.equal(stopSearch.annotations?.readOnlyHint, false);
+  assert.equal(stopSearch.annotations?.idempotentHint, true);
+  assert.ok(!tools.some(({ name }) => name === "stop_search"));
   assert.equal(fetch.mock.callCount(), 0);
 
-  for (const [name, headers, status, scope] of [
+  for (const [name, headers, status, scope, challengeArgs] of [
+    [stopSearchTool, {}, 401, stopSearchScope, stopApproved],
+    [stopSearchTool, caseGrantAuth, 401, stopSearchScope, stopApproved],
+    [stopSearchTool, auth(readScope), 403, stopSearchScope, stopApproved],
+    [stopSearchTool, auth(startScope), 403, stopSearchScope, stopApproved],
+    [stopSearchTool, auth(withdrawScope), 403, stopSearchScope, stopApproved],
+    ["harbor_get_first_weeks", stopSearchAuth, 403, readScope, caseArgs],
+    [startTool, stopSearchAuth, 403, startScope, stopApproved],
+    [withdrawTool, stopSearchAuth, 403, withdrawScope, stopApproved],
     [withdrawTool, {}, 401, withdrawScope],
     [withdrawTool, auth(startScope), 403, withdrawScope],
     [withdrawTool, auth(readScope), 403, withdrawScope],
@@ -454,7 +489,9 @@ test("OAuth first-week drafting saves and replays only the draft operation under
   ] as const) {
     const response = await POST(
       request(
-        JSON.stringify(rpc("tools/call", { name, arguments: args })),
+        JSON.stringify(
+          rpc("tools/call", { name, arguments: challengeArgs ?? args }),
+        ),
         headers,
       ),
     );
@@ -463,6 +500,21 @@ test("OAuth first-week drafting saves and replays only the draft operation under
       response.headers.get("www-authenticate")?.includes(`scope="${scope}"`),
     );
   }
+  const callsBeforeCaseGrantChecks = fetch.mock.callCount();
+  assert.equal(
+    (await call("stop_search", stopApproved, caseGrantAuth)).isError,
+    true,
+  );
+  assert.equal(
+    (await call("request_grant", { ...caseArgs, scopes: ["stop_search"] }))
+      .isError,
+    true,
+  );
+  assert.equal(fetch.mock.callCount(), callsBeforeCaseGrantChecks);
+  const genericWithdraw = await call("withdraw", caseArgs, stopSearchAuth);
+  assert.equal(genericWithdraw.isError, true);
+  assert.match(JSON.stringify(genericWithdraw.content), /no active grant/i);
+  assert.deepEqual(rpcCalls, []);
 
   for (const invalid of [
     { request_id: undefined },
@@ -619,6 +671,102 @@ test("OAuth first-week drafting saves and replays only the draft operation under
       ?.status,
     409,
   );
+  assert.deepEqual(rpcCalls.splice(0), [{ operation: "withdraw", input }]);
+
+  for (const invalid of [
+    { case_id: undefined },
+    { case_id: "not-a-uuid" },
+    { revision: undefined },
+    { revision: 0 },
+    { revision: 1.5 },
+    { revision: 2147483648 },
+    { revision: "7" },
+    { request_id: undefined },
+    { request_id: "not-a-uuid" },
+    { confirmed: undefined },
+    { confirmed: false },
+    { confirmed: "true" },
+    { operation: "withdraw" },
+  ]) {
+    const rejected = await call(
+      stopSearchTool,
+      { ...stopApproved, ...invalid },
+      stopSearchAuth,
+    );
+    assert.equal(rejected.isError, true, JSON.stringify(invalid));
+  }
+  assert.deepEqual(rpcCalls, []);
+
+  const expectedStopRPC = { operation: "stop_search", input: stopInput };
+  respond = () =>
+    Response.json({ code: "40001", message: privateDetail }, { status: 409 });
+  const stale = await call(stopSearchTool, stopApproved, stopSearchAuth);
+  assert.equal(stale.isError, true);
+  assert.equal(stale.structuredContent?.status, 409);
+  assert.match(String(stale.structuredContent?.error), /current|changed/i);
+  assert.match(String(stale.structuredContent?.error), /revision/i);
+  assert.doesNotMatch(JSON.stringify(stale), /Private synthetic draft detail/);
+  assert.deepEqual(rpcCalls.splice(0), [expectedStopRPC]);
+
+  respond = () =>
+    Response.json({ code: "55000", message: privateDetail }, { status: 400 });
+  const inactive = await call(stopSearchTool, stopApproved, stopSearchAuth);
+  assert.equal(inactive.structuredContent?.status, 409);
+  assert.deepEqual(rpcCalls.splice(0), [expectedStopRPC]);
+
+  const search_stopped_at = "2030-01-05T16:20:30.123456+00:00";
+  const stopped = {
+    id: caseId,
+    revision: stopInput.revision + 1,
+    status: "active",
+    search_stopped_at,
+    terms: privateDetail,
+    shifts: [{ status: "booked", evidence: privateDetail }],
+  };
+  respond = () => Response.json(stopped);
+  const firstStop = await call(stopSearchTool, stopApproved, stopSearchAuth);
+  const replay = await call(stopSearchTool, stopApproved, stopSearchAuth);
+  assert.equal(firstStop.isError, undefined);
+  assert.deepEqual(replay, firstStop);
+  const { statement: stopStatement, ...fields } =
+    firstStop.structuredContent ?? {};
+  assert.deepEqual(fields, {
+    case_id: caseId,
+    revision: stopped.revision,
+    search_stopped_at,
+  });
+  assert.match(
+    String(stopStatement),
+    /already.*(?:sending|being sent|in flight).*may still/i,
+  );
+  assert.match(String(stopStatement), /does not book or cancel visits/i);
+  assert.deepEqual(firstStop.content, [
+    { type: "text", text: JSON.stringify(firstStop.structuredContent) },
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(firstStop),
+    /Private synthetic draft detail/,
+  );
+  assert.deepEqual(rpcCalls.splice(0), [expectedStopRPC, expectedStopRPC]);
+
+  for (const malformed of [
+    { id: crypto.randomUUID() },
+    { revision: stopInput.revision - 1 },
+    { search_stopped_at: undefined },
+    { search_stopped_at: null },
+    { search_stopped_at: "2030-01-05T16:20:30" },
+    { search_stopped_at: "2030-02-30T16:20:30Z" },
+  ]) {
+    respond = () => Response.json({ ...stopped, ...malformed });
+    const rejected = await call(stopSearchTool, stopApproved, stopSearchAuth);
+    assert.equal(rejected.isError, true);
+    assert.equal(rejected.structuredContent?.status, 503);
+    assert.doesNotMatch(
+      JSON.stringify(rejected),
+      /Private synthetic draft detail/,
+    );
+    assert.deepEqual(rpcCalls.splice(0), [expectedStopRPC]);
+  }
 });
 
 test("backup office authorization uses its own OAuth grant and passes the exact confirmed selection to the owner RPC", async (t) => {

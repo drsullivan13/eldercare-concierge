@@ -3,6 +3,7 @@ import { postgresInstantMicros } from "@/lib/postgres-instant";
 import { getProviderEntry } from "@/lib/markets";
 import type { Provider } from "@/lib/providers";
 import { searchProviders } from "@/lib/search";
+import { searchStoppedAt } from "./first-week-lifecycle";
 import { coveredOffice } from "./public-consultation";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
 
@@ -17,6 +18,7 @@ const week = z.object({
   next_update_at: z.string().nullish(),
   backup_shift_ids: z.array(z.uuid()).optional(),
   backup_office_eligible: z.boolean().optional(),
+  search_stopped_at: searchStoppedAt.optional().catch(undefined),
 });
 const summary = week.extend({ next_shift: window.nullish() });
 const amount = z.number().int().nonnegative();
@@ -130,6 +132,7 @@ function backupOfficeSuggestions(care: z.infer<typeof details>) {
       .map((shift) => shift.id.toLowerCase()),
   );
   if (
+    care.search_stopped_at ||
     care.backup_office_eligible !== true ||
     !care.backup_shift_ids?.length ||
     care.backup_shift_ids.some((id) => !uncovered.has(id.toLowerCase())) ||
@@ -157,6 +160,17 @@ function backupOfficeSuggestions(care: z.infer<typeof details>) {
     return;
   }
   return offices.length ? offices : undefined;
+}
+
+function projectWeek<T extends { search_stopped_at?: string }>({
+  search_stopped_at,
+  ...care
+}: T) {
+  return {
+    ...care,
+    service_timezone: serviceTimezone,
+    ...(search_stopped_at && { search_stopped_at }),
+  };
 }
 
 export function firstWeekReadback(
@@ -187,14 +201,13 @@ export function firstWeekReadback(
     const suggestions = backupOfficeSuggestions(care);
     return {
       care: {
-        ...care,
+        ...projectWeek(care),
         ...(preferredOffices.length > 0 && {
           preferred_offices: preferredOffices,
         }),
         ...(unresolvedIds.length > 0 && {
           unresolved_preferred_provider_ids: unresolvedIds,
         }),
-        service_timezone: serviceTimezone,
         ...(suggestions && { backup_office_suggestions: suggestions }),
       },
     };
@@ -202,10 +215,7 @@ export function firstWeekReadback(
   const weeks = z.array(summary).parse(data);
   const end = offset + 20;
   return {
-    weeks: weeks.slice(offset, end).map((care) => ({
-      ...care,
-      service_timezone: serviceTimezone,
-    })),
+    weeks: weeks.slice(offset, end).map(projectWeek),
     next_offset: end < weeks.length ? end : null,
   };
 }

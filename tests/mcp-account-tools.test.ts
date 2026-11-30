@@ -276,6 +276,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   });
 
   const revision = "2026-01-01T00:00:00.000001Z";
+  const searchStoppedAt = "2030-01-01T15:00:00.123456Z";
   const editable = {
     profile: { name: "", relationship: "", zip: "", careTypes: [] },
     savedProviderIds: [providerId],
@@ -372,6 +373,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
         const row = {
           id: requestId,
           status: "active",
+          search_stopped_at: searchStoppedAt,
           town: "Chatham",
           starts_on: "2030-01-05",
           revision: 1,
@@ -494,6 +496,10 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
     structuredFields(weeks.structuredContent.weeks[0])?.service_timezone,
     "America/New_York",
   );
+  assert.equal(
+    structuredFields(weeks.structuredContent.weeks[0])?.search_stopped_at,
+    searchStoppedAt,
+  );
   const resumed = await call("get_first_weeks", { case_id: requestId });
   assert.match(
     JSON.stringify(resumed.structuredContent),
@@ -502,6 +508,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   assert.doesNotMatch(JSON.stringify(resumed.structuredContent), /private_key/);
   const care = structuredFields(resumed.structuredContent?.care);
   assert.equal(care?.service_timezone, "America/New_York");
+  assert.equal(care?.search_stopped_at, searchStoppedAt);
   assert.ok(Array.isArray(care?.shifts));
   assert.deepEqual(care.shifts[1], {
     id: other,
@@ -979,6 +986,7 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
     "harbor_save_workspace",
     "harbor_send_consultation_invite",
     "harbor_start_first_week",
+    "harbor_stop_first_week_search",
     "harbor_withdraw_first_week",
   ]);
 

@@ -36,6 +36,7 @@ test("the broker scopes storage access without changing consent or PKCE roles", 
       "20261130055137_first_week_start_consent.sql",
       "20261130071225_first_week_withdraw_consent.sql",
       "20261130035827_harbor_mcp_revocation.sql",
+      "20261130071226_first_week_stop_search_consent.sql",
     ]) {
       await db.exec(
         readFileSync(

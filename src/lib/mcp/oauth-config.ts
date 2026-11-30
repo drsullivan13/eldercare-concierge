@@ -26,6 +26,8 @@ export const scopeDescriptions = {
     "Read private information your family recorded about providers.",
   "harbor:inquiry-facts:write":
     "Record information your family reports about providers.",
+  "harbor:first-week:stop-search":
+    "Stop looking for more care for this week at your direction, without requesting cancellation of any care already booked.",
 } as const;
 
 export const scopes = Object.keys(

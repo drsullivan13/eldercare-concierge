@@ -23,6 +23,12 @@ Authorization codes expire after 60 seconds and are stored only as SHA-256 diges
 
 The MCP transport uses `resolveHarborAuth` to validate Harbor tickets and `scopedWebsiteAccount` to authorize individual account tool calls. Public discovery and the separate consultation/first-week credentials remain independent.
 
+## Stop a first-week search
+
+`harbor_stop_first_week_search` requires the signed account permission `harbor:first-week:stop-search`. A connector with an older grant must reconnect and authorize this scope. The family must also explicitly direct Harbor to stop looking for that saved week without cancelling booked visits. Use the exact `case_id` and `revision` reviewed with `harbor_get_first_weeks`, send `confirmed: true`, and keep the same `request_id` and identical arguments for an exact retry.
+
+The account tool calls the owner-scoped `first_week` RPC with operation `stop_search`. Deploy the RPC and OAuth scope migrations before enabling the tool. It stops queued inquiries; a message already being sent may still arrive. The receipt and signed readback's `search_stopped_at` do not establish that any visit was booked or cancelled. Read the week if the outcome is uncertain. Do not use either the signed `harbor_withdraw_first_week` or the case-grant `withdraw` as a fallback. Whole-week withdrawal requests cancellation of booked visits and requires separate authorization.
+
 ## Revocation
 
 Apply `20261130033600_harbor_mcp_revocation.sql` before serving the revocation endpoint. It uses the existing broker configuration.

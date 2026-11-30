@@ -34,8 +34,11 @@ const backupOffice = "harbor:first-week:authorize-backup-office";
 const firstWeekWithdraw = "harbor:first-week:withdraw";
 const firstWeekStart = "harbor:first-week:start";
 const firstWeekDraft = "harbor:first-week:draft";
+const firstWeekStopSearch = "harbor:first-week:stop-search";
 const draftConsent =
   "Save an unsent first-week care draft without starting the care week or contacting any offices.";
+const stopSearchConsent =
+  "Stop looking for more care for this week at your direction, without requesting cancellation of any care already booked.";
 const verifier = randomBytes(32).toString("base64url");
 const hash = (s: string) => createHash("sha256").update(s);
 const challenge = hash(verifier).digest("base64url");
@@ -552,13 +555,15 @@ test(
           "harbor:inquiry-facts:read",
           "harbor:inquiry-facts:write",
         ];
-        assert.equal(as.scopes_supported.length, 15);
+        assert.equal(as.scopes_supported.length, 16);
+        assert.ok(as.scopes_supported.includes(firstWeekStopSearch));
         assert.deepEqual(
           as.scopes_supported.filter(
             (scope: string) =>
               scope !== firstWeekDraft &&
               scope !== firstWeekStart &&
-              scope !== firstWeekWithdraw,
+              scope !== firstWeekWithdraw &&
+              scope !== firstWeekStopSearch,
           ),
           previousScopes,
         );
@@ -641,7 +646,10 @@ test(
             "utf8",
           ),
         );
-        const priorScopes = as.scopes_supported.filter(
+        const fifteen = as.scopes_supported.filter(
+          (scope: string) => scope !== firstWeekStopSearch,
+        );
+        const priorScopes = fifteen.filter(
           (scope: string) =>
             scope !== firstWeekStart && scope !== firstWeekWithdraw,
         );
@@ -655,7 +663,7 @@ test(
             "utf8",
           ),
         );
-        const fourteen = as.scopes_supported.filter(
+        const fourteen = fifteen.filter(
           (scope: string) => scope !== firstWeekWithdraw,
         );
         const fourteenGrant = await approveScopes(
@@ -668,22 +676,38 @@ test(
             "utf8",
           ),
         );
-        const fourteenInfo = await resolveHarborAuth(
-          resourceRequest(fourteenGrant.access_token),
+        const fifteenGrant = await approveScopes(
+          await requestScopes(fifteen),
+          fifteen,
         );
-        assert.ok(fourteenInfo);
-        assert.equal(
-          await scopedWebsiteAccount(fourteenInfo, firstWeekWithdraw),
-          null,
+        const beforeMigration = await start(
+          new URLSearchParams({
+            ...defaults,
+            scope: as.scopes_supported.join(" "),
+          }),
         );
-        const priorInfo = await resolveHarborAuth(
-          resourceRequest(priorGrant.access_token),
+        assert.equal(beforeMigration.status, 503);
+        assert.equal(requests.at(-1)?.operation, "start");
+        await db.exec(
+          readFileSync(
+            "supabase/migrations/20261130071226_first_week_stop_search_consent.sql",
+            "utf8",
+          ),
         );
-        assert.ok(priorInfo);
-        assert.equal(
-          await scopedWebsiteAccount(priorInfo, firstWeekStart),
-          null,
-        );
+        for (const [grant, originalScopes, addedScope] of [
+          [previousGrant, previousScopes, firstWeekDraft],
+          [priorGrant, priorScopes, firstWeekStart],
+          [fourteenGrant, fourteen, firstWeekWithdraw],
+          [fifteenGrant, fifteen, firstWeekStopSearch],
+        ] as const) {
+          const info = await resolveHarborAuth(
+            resourceRequest(grant.access_token),
+          );
+          assert.ok(info);
+          assert.deepEqual(info.scopes, originalScopes);
+          for (const scope of new Set([addedScope, firstWeekStopSearch]))
+            assert.equal(await scopedWebsiteAccount(info, scope), null);
+        }
         assert.deepEqual(await startAcl(), previousAcl);
         const directStart =
           "select public.harbor_mcp_start(null,null,null,null,null,null,null,null)";
@@ -692,16 +716,6 @@ test(
         await assert.rejects(
           queryAs("service_role", directStart),
           /Invalid Harbor OAuth transaction/,
-        );
-
-        const previousInfo = await resolveHarborAuth(
-          resourceRequest(previousGrant.access_token),
-        );
-        assert.ok(previousInfo);
-        assert.deepEqual(previousInfo.scopes, previousScopes);
-        assert.equal(
-          await scopedWebsiteAccount(previousInfo, firstWeekDraft),
-          null,
         );
 
         for (const invalidScopes of [[], [...as.scopes_supported, read]]) {
@@ -740,17 +754,24 @@ test(
             `<label><input type="checkbox" name="scope" value="${firstWeekDraft}"> ${draftConsent}</label>`,
           ),
         );
+        assert.ok(
+          allScopes.html.includes(
+            `<label><input type="checkbox" name="scope" value="${firstWeekStopSearch}"> ${stopSearchConsent}</label>`,
+          ),
+        );
         const allGrant = await approveScopes(allScopes, as.scopes_supported);
         const allInfo = await resolveHarborAuth(
           resourceRequest(allGrant.access_token),
         );
         assert.ok(allInfo);
         assert.deepEqual(allInfo.scopes, as.scopes_supported);
+        assert.ok(await scopedWebsiteAccount(allInfo, firstWeekStopSearch));
 
         for (const [existingScope, unrequested] of [
           [firstWeekRead, [backupOffice, firstWeekDraft, firstWeekStart]],
           [backupOffice, [firstWeekDraft, firstWeekStart]],
-          [firstWeekStart, [firstWeekWithdraw]],
+          [firstWeekStart, [firstWeekWithdraw, firstWeekStopSearch]],
+          [firstWeekWithdraw, [firstWeekStopSearch]],
         ] as const) {
           const existingOnly = await requestScopes([existingScope]);
           for (const extra of unrequested) {
@@ -789,6 +810,22 @@ test(
           null,
         );
         assert.equal(await scopedWebsiteAccount(draftInfo, backupOffice), null);
+
+        const stopSearchGrant = await approveScopes(
+          await requestScopes(as.scopes_supported),
+          [firstWeekStopSearch],
+        );
+        const stopSearchInfo = await resolveHarborAuth(
+          resourceRequest(stopSearchGrant.access_token),
+        );
+        assert.ok(stopSearchInfo);
+        assert.deepEqual(stopSearchInfo.scopes, [firstWeekStopSearch]);
+        assert.ok(
+          await scopedWebsiteAccount(stopSearchInfo, firstWeekStopSearch),
+        );
+        for (const scope of fifteen)
+          assert.equal(await scopedWebsiteAccount(stopSearchInfo, scope), null);
+
         const allowed = await approvalPage(
           await start(
             new URLSearchParams({
