@@ -15,10 +15,21 @@ values (true, decode($1, 'hex'))
 on conflict (singleton) do update set digest = excluded.digest;
 ```
 
-Only the `start`, `pending`, and `live_grant` operations use the broker, over the pinned Supabase origin with the publishable credential and the server-only broker header. Consent decisions use the verified user's credential, and account operations run under that user's RLS. The token endpoint redeems authorization codes as `anon` without the broker header. User verification and account operations never carry that header either.
+The `start`, `pending`, and `live_grant` operations and the connection verification RPC use the broker, over the pinned Supabase origin with the publishable credential and the server-only broker header. Consent decisions use the verified user's credential, and account operations run under that user's RLS. The token endpoint redeems authorization codes as `anon` without the broker header. User verification and account operations never carry that header either.
 
 Discovery routes are `/.well-known/oauth-authorization-server/api/mcp-auth` and `/.well-known/oauth-protected-resource/api/mcp`. The authorization and token endpoints are `/api/mcp-auth/authorize` and `/api/mcp-auth/token`. `/mcp-consent` is the existing login's same-origin return target, carrying only a cookie-bound transaction reference. The existing login sanitizer intentionally rejects API paths as return targets.
 
 Authorization codes expire after 60 seconds and are stored only as SHA-256 digests. An encrypted grant lives at most ten minutes and never outlives the snapshotted access token or the underlying session's deadline at issue. Deleting the backing Supabase session or grant invalidates the ticket at its next use. The raw access token is not part of the ticket, callback, or MCP `AuthInfo`. Harbor uses it only on the pinned Supabase project for Auth verification and user-scoped database operations under RLS. No refresh credential enters the grant.
 
 The MCP transport uses `resolveHarborAuth` to validate Harbor tickets and `scopedWebsiteAccount` to authorize individual account tool calls. Public discovery and the separate consultation/first-week credentials remain independent.
+
+
+## Connection history
+
+Apply `20261130003905_mcp_connection_history.sql` after the broker migrations.
+A family can ask its assistant to check its Harbor connection.
+The client calls `harbor_check_connection` with an empty object. Harbor verifies
+the grant and records the registered client ID and server time for that account.
+A signed-in app reads `harbor_mcp_connection_history()` using its account JWT.
+Opening the provider app does not create a receipt. History remains available
+after a grant expires and does not certify that the provider still has the connector installed.
