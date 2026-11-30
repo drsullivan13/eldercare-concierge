@@ -80,6 +80,7 @@ function projectManaged(raw: unknown) {
     throw new Error("Inconsistent booking evidence");
   const office = getProviderEntry(row.provider_id)?.provider;
   return {
+    appointment_kind: "intake_consultation",
     booking_id: row.id,
     provider_id: row.provider_id,
     ...(office && { office_name: publicConsultationOfficeName(office) }),
@@ -116,6 +117,7 @@ function projectForm(raw: unknown) {
   if (!office || (row.status === "confirmed" && !row.start_time))
     throw new Error("Invalid form booking");
   return {
+    appointment_kind: "intake_consultation",
     job_id: row.id,
     provider_id: row.provider_id,
     office_name: office.agencyName,

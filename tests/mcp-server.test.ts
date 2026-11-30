@@ -1088,6 +1088,7 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     assert.equal(content[key].length, 20);
     assert.equal(content[key][0].timezone, "America/New_York");
     assert.equal(content[key][0].starts_at, tentative);
+    assert.equal(content[key][0].appointment_kind, "intake_consultation");
     assert.equal("callback_follow_up" in content[key][0], false);
   }
   filter = "privately-managed-office";
