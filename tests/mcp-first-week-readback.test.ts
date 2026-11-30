@@ -423,6 +423,56 @@ test("booked overnight readback preserves raw fields and separates attendance", 
   );
 });
 
+const arrival = {
+  offer_id: "44444444-4444-4444-8444-444444444444",
+  office_id: shift.provider_id,
+  outcome: "arrived",
+  source: "agency",
+  reported_at: "2030-01-05T22:05:00-05:00",
+  recorded_at: "2030-01-06T03:06:00.123456Z",
+};
+
+test("booked arrival adds the agency update without changing booking or attendance", () => {
+  const booking = { receipt_id: "66666666-6666-4666-8666-666666666666" };
+  const legacy = read(booking).shifts[0];
+  assert.equal("visit_update" in legacy, false);
+  assert.equal(legacy.visit_status, "scheduled");
+  assert.deepEqual(
+    read({
+      ...booking,
+      visit_update: { ...arrival, internal_note: "hidden" },
+    }).shifts[0],
+    { ...legacy, visit_update: arrival },
+  );
+});
+
+test("an agency cancellation remains visible after the booking is cleared", () => {
+  const visit_update = { ...arrival, outcome: "cancelled" };
+  const cleared = {
+    status: "searching",
+    visit_status: "recovery_pending",
+    provider_id: null,
+    receipt_id: null,
+  };
+  const result = read({ ...cleared, visit_update }).shifts[0];
+  assert.deepEqual(result, { ...read(cleared).shifts[0], visit_update });
+  assert.equal("receipt_id" in result, false);
+  assert.equal("agreed_interval" in result, false);
+});
+
+test("visit updates require a valid offer, office, outcome, source and timestamps", () => {
+  for (const patch of [
+    { offer_id: "invalid" },
+    { office_id: 42 },
+    { outcome: "attended" },
+    { source: "parent" },
+    { reported_at: "2030-01-05T22:05:00" },
+    { recorded_at: "2030-01-06T03:06Z" },
+  ]) {
+    assert.throws(() => read({ visit_update: { ...arrival, ...patch } }));
+  }
+});
+
 test("missing agreed endpoints never derive a requested-window interval", () => {
   for (const patch of [
     { agreed_start_at: undefined, agreed_end_at: undefined },

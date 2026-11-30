@@ -357,6 +357,14 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
 
   const revision = "2026-01-01T00:00:00.000001Z";
   const searchStoppedAt = "2030-01-01T15:00:00.123456Z";
+  const visitUpdate = {
+    offer_id: "44444444-4444-4444-8444-444444444444",
+    office_id: "north-jersey-hp-hp0104400",
+    outcome: "arrived",
+    source: "agency",
+    reported_at: "2030-01-05T22:05:00-05:00",
+    recorded_at: "2030-01-06T03:06:00Z",
+  };
   const ownerAccessToken = "fixture-owner-access";
   const editable = {
     profile: { name: "", relationship: "", zip: "", careTypes: [] },
@@ -558,6 +566,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
               agreed_start_at: "2030-01-05T22:00:00-05:00",
               agreed_end_at: "2030-01-06T06:00:00-05:00",
               visit_status: "agency_reported",
+              visit_update: visitUpdate,
               evidence_source: "agency",
               evidence:
                 "  Office reports arrival.\r\nFamily has not confirmed.  ",
@@ -704,6 +713,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
     agreed_start_at: "2030-01-05T22:00:00-05:00",
     agreed_end_at: "2030-01-06T06:00:00-05:00",
     visit_status: "agency_reported",
+    visit_update: visitUpdate,
     evidence_source: "agency",
     evidence: "  Office reports arrival.\r\nFamily has not confirmed.  ",
     agreed_interval: {
@@ -1265,6 +1275,10 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
     /single validated week returns.*latest inquiry status/i,
   );
   assert.match(weekRead.description ?? "", /Use inquiry\.status/i);
+  assert.match(
+    weekRead.description ?? "",
+    /visit_update is a separate agency report.*not completed attendance.*not the whole week/,
+  );
   assert.match(
     weekRead.description ?? "",
     /harbor_get_first_week_inquiry with the same case_id and request_id.*do not resend/i,

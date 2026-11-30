@@ -38,6 +38,15 @@ function matchesWeek(row: WeekLookup, lookup: WeekLookup) {
 const amount = z.number().int().nonnegative();
 const serviceTimezone = "America/New_York";
 const explicitTimestamp = z.iso.datetime({ offset: true });
+const visitUpdateTimestamp = explicitTimestamp.regex(/T\d{2}:\d{2}:\d{2}/);
+const visitUpdate = z.object({
+  offer_id: z.uuid(),
+  office_id: z.string(),
+  outcome: z.enum(["arrived", "cancelled"]),
+  source: z.literal("agency"),
+  reported_at: visitUpdateTimestamp,
+  recorded_at: visitUpdateTimestamp,
+});
 const updatesFeed = z.object({
   updates: z.array(
     z.object({
@@ -118,6 +127,7 @@ const details = week.extend({
         coverage_deadline_at: z.string().nullish(),
         evidence: z.string().nullish(),
         visit_status: z.string().nullish(),
+        visit_update: visitUpdate.optional(),
         evidence_source: z.enum(["agency", "parent", "independent"]).nullish(),
         agreed_start_at: z.string().nullish(),
         agreed_end_at: z.string().nullish(),
