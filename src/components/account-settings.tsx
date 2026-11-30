@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
 import Link from "next/link";
 import styles from "./account-settings.module.css";
+import { FamilyAssistantAccess } from "./family-assistant-access";
 
 type Submission =
   | { state: "idle" }
@@ -92,6 +93,7 @@ export function AccountSettings({
       <span className="eyebrow">YOUR ACCOUNT</span>
       <h1>Account settings</h1>
       <p>Signed in as {email || "your verified account"}.</p>
+      <FamilyAssistantAccess key={userId} userId={userId} disabled={busy} />
       <form
         onSubmit={(event) => submit(event, "email")}
         aria-label="Change email"

@@ -15,12 +15,16 @@ export const harborOAuthAvailable = oauthConfig() !== null;
 
 async function liveGrant(config: OAuthConfig, token: string) {
   const ticket = openTicket(config, token);
-  if (!ticket) return null;
+  return ticket ? matchingLiveGrant(config, ticket) : null;
+}
+
+async function matchingLiveGrant(
+  config: OAuthConfig,
+  ticket: NonNullable<ReturnType<typeof openTicket>>,
+) {
   const stored = parseStoredGrant(
     config,
-    await brokerRpc(config, "live_grant", {
-      p_id: ticket.id,
-    }),
+    await brokerRpc(config, "live_grant", { p_id: ticket.id }),
   );
   if (!stored) return null;
   const { grant } = stored;
@@ -34,6 +38,27 @@ async function liveGrant(config: OAuthConfig, token: string) {
   )
     return null;
   return stored;
+}
+
+export async function revokeHarborGrant(
+  config: OAuthConfig,
+  token: string,
+  client: string | null,
+) {
+  if (client !== null && !config.clients.has(client)) return "invalid_client";
+  const ticket = openTicket(config, token);
+  if (!ticket) return;
+  if (client !== null && client !== ticket.client) return "invalid_grant";
+  const stored = await matchingLiveGrant(config, ticket);
+  if (!stored) return;
+  const { grant } = stored;
+  const deleted = await brokerRpc(config, "revoke_grant", {
+    p_id: grant.id,
+    p_owner: grant.owner,
+    p_client: grant.client,
+  });
+  if (typeof deleted !== "boolean")
+    throw new Error("Invalid Harbor OAuth storage response");
 }
 
 export async function resolveHarborAuth(

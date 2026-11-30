@@ -15,7 +15,7 @@ values (true, decode($1, 'hex'))
 on conflict (singleton) do update set digest = excluded.digest;
 ```
 
-The `start`, `pending`, and `live_grant` operations and the connection verification RPC use the broker, over the pinned Supabase origin with the publishable credential and the server-only broker header. Consent decisions use the verified user's credential, and account operations run under that user's RLS. The token endpoint redeems authorization codes as `anon` without the broker header. User verification and account operations never carry that header either.
+The `start`, `pending`, `live_grant`, and `revoke_grant` operations and the connection verification RPC use the broker, over the pinned Supabase origin with the publishable credential and the server-only broker header. Consent decisions use the verified user's credential, and account operations run under that user's RLS. The token endpoint redeems authorization codes as `anon` without the broker header. User verification and account operations never carry that header either.
 
 Discovery routes are `/.well-known/oauth-authorization-server/api/mcp-auth` and `/.well-known/oauth-protected-resource/api/mcp`. The authorization and token endpoints are `/api/mcp-auth/authorize` and `/api/mcp-auth/token`. `/mcp-consent` is the existing login's same-origin return target, carrying only a cookie-bound transaction reference. The existing login sanitizer intentionally rejects API paths as return targets.
 
@@ -23,6 +23,16 @@ Authorization codes expire after 60 seconds and are stored only as SHA-256 diges
 
 The MCP transport uses `resolveHarborAuth` to validate Harbor tickets and `scopedWebsiteAccount` to authorize individual account tool calls. Public discovery and the separate consultation/first-week credentials remain independent.
 
+## Revocation
+
+Apply `20261130033600_harbor_mcp_revocation.sql` before serving the revocation endpoint. It uses the existing broker configuration.
+The authorization server metadata advertises `POST /api/mcp-auth/revoke` over HTTPS.
+Send `token` in an `application/x-www-form-urlencoded` body, optionally with `client_id` and `token_type_hint`.
+If `client_id` is omitted, Harbor uses the client bound to the sealed ticket. A supplied client ID must match.
+Harbor issues only access tickets, so the hint does not change which tokens it checks.
+An invalid or already revoked ticket returns an empty `200`; a `503` means the client must not assume revocation succeeded and can retry.
+
+Revocation affects only the ticket's backing OAuth grant. It prevents subsequent MCP authorization but does not cancel work already authorized or erase care cases, outreach, or connection receipts.
 
 ## Connection history
 

@@ -13,6 +13,7 @@ import {
   GET as authorize,
   POST as decide,
 } from "../src/app/api/mcp-auth/authorize/route";
+import { POST as revoke } from "../src/app/api/mcp-auth/revoke/route";
 import { POST as exchange } from "../src/app/api/mcp-auth/token/route";
 import { GET as resume } from "../src/app/mcp-consent/route";
 import { GET as issuerMetadata } from "../src/app/.well-known/oauth-authorization-server/api/mcp-auth/route";
@@ -53,6 +54,7 @@ const brokerArgs = {
   ],
   pending: ["p_id", "p_browser_digest", "p_owner", "p_session"],
   live_grant: ["p_id"],
+  revoke_grant: ["p_id", "p_owner", "p_client"],
 } as const;
 const rpcArgs = {
   harbor_mcp_decide: [
@@ -160,6 +162,7 @@ test(
       "supabase/migrations/20261129000200_harbor_mcp_storage.sql",
       "supabase/migrations/20261130015455_first_week_read_consent.sql",
       "supabase/migrations/20261130025726_first_week_backup_office_consent.sql",
+      "supabase/migrations/20261130035827_harbor_mcp_revocation.sql",
       "supabase/schema.sql",
     ])
       await db.exec(readFileSync(file, "utf8"));
@@ -231,6 +234,9 @@ test(
 
     const requests: { path: string; auth: string; operation?: string }[] = [];
     let authOverride: string | undefined;
+    let brokerOverride:
+      | { operation: keyof typeof brokerArgs; response: () => Response }
+      | undefined;
     t.mock.method(
       globalThis,
       "fetch",
@@ -250,6 +256,7 @@ test(
         assert.ok(!body.includes(config.HARBOR_MCP_BROKER_KEY));
         for (const token of tokens) assert.ok(!body.includes(token));
         if (url.pathname === brokerPath) {
+          assert.ok(!body.includes("hmt1."));
           assert.equal(init?.method, "POST");
           assert.equal(headers.get("content-type"), "application/json");
           assert.equal(headers.get(brokerHeader), config.HARBOR_MCP_BROKER_KEY);
@@ -266,6 +273,8 @@ test(
             [...brokerArgs[operation]].sort(),
           );
           requests.push({ path: url.pathname, auth, operation });
+          if (brokerOverride?.operation === operation)
+            return brokerOverride.response();
           const { rows } = await queryAs(
             "anon",
             brokerSql,
@@ -425,10 +434,10 @@ test(
         new Request(`${issuer}/token`, { method: "POST", body, headers }),
       );
     }
-    function authorizationCode(response: Response) {
+    function authorizationCode(response: Response, callback = redirect) {
       assert.equal(response.status, 303);
       const url = new URL(response.headers.get("location") ?? "");
-      assert.equal(url.origin + url.pathname, redirect);
+      assert.equal(url.origin + url.pathname, callback);
       assert.equal(url.searchParams.get("state"), state);
       assert.equal(url.searchParams.get("iss"), issuer);
       assert.ok(!url.href.includes(tokens[0]));
@@ -515,12 +524,18 @@ test(
         assert.deepEqual(as.grant_types_supported, ["authorization_code"]);
         assert.deepEqual(as.code_challenge_methods_supported, ["S256"]);
         assert.deepEqual(as.token_endpoint_auth_methods_supported, ["none"]);
+        assert.equal(as.revocation_endpoint, `${issuer}/revoke`);
+        assert.deepEqual(as.revocation_endpoint_auth_methods_supported, [
+          "none",
+        ]);
         assert.equal("registration_endpoint" in as, false);
         assert.deepEqual(
           [pr.resource, pr.authorization_servers, pr.bearer_methods_supported],
           [resource, [issuer], ["header"]],
         );
         assert.deepEqual(pr.scopes_supported, as.scopes_supported);
+        assert.equal("revocation_endpoint" in pr, false);
+        assert.equal("revocation_endpoint_auth_methods_supported" in pr, false);
         const previousScopes = [
           firstWeekRead,
           backupOffice,
@@ -744,6 +759,196 @@ test(
           }),
         );
         assert.equal(wrong.status, 400);
+      },
+    );
+
+    await t.test(
+      "revocation ends only the presented sealed ticket's grant",
+      async () => {
+        const issue = async (client: string, callback: string) => {
+          const { form, browser } = await approvalPage(
+            await start(
+              new URLSearchParams({
+                ...defaults,
+                client_id: client,
+                redirect_uri: callback,
+              }),
+            ),
+          );
+          const code = authorizationCode(await submit(form, browser), callback);
+          const exchanged = await token(
+            exchangeForm(code, { client_id: client, redirect_uri: callback }),
+          );
+          assert.equal(exchanged.status, 200);
+          const result: { access_token: string } = await exchanged.json();
+          return result.access_token;
+        };
+        const claudeClient = defaults.client_id;
+        const chatgptClient = "harbor-chatgpt";
+        const ticket = await issue(claudeClient, redirect);
+        const sibling = await issue(claudeClient, redirect);
+        const foreign = await issue(chatgptClient, chatgpt);
+        const lookup = (value: string) =>
+          resolveHarborAuth(resourceRequest(value));
+        const auth = await lookup(ticket);
+        assert.equal(auth?.clientId, claudeClient);
+        assert.equal((await lookup(sibling))?.clientId, claudeClient);
+        assert.equal((await lookup(foreign))?.clientId, chatgptClient);
+
+        const attempt = (
+          body: URLSearchParams | string,
+          headers?: HeadersInit,
+          url = `${issuer}/revoke`,
+        ) => revoke(new Request(url, { method: "POST", body, headers }));
+        const form = (value: string, extra = {}) =>
+          new URLSearchParams({ token: value, ...extra });
+        const assertResult = async (
+          response: Response,
+          status: number,
+          error?: string,
+        ) => {
+          assert.equal(response.status, status);
+          assert.equal(response.headers.get("cache-control"), "no-store");
+          assert.equal(response.headers.has("location"), false);
+          assert.equal(
+            await response.text(),
+            error ? JSON.stringify({ error }) : "",
+          );
+        };
+        const beforeInvalid = requests.length;
+        for (const body of [
+          new URLSearchParams({ client_id: claudeClient }),
+          form(""),
+          form(ticket, { client_secret: "unsupported" }),
+          ...["token", "token_type_hint", "client_id"].map((name) => {
+            const twice = form(ticket, {
+              token_type_hint: "access_token",
+              client_id: claudeClient,
+            });
+            twice.append(name, "duplicate");
+            return twice;
+          }),
+        ]) {
+          await assertResult(await attempt(body), 400, "invalid_request");
+        }
+        await assertResult(
+          await attempt(JSON.stringify({ token: ticket }), {
+            "content-type": "application/json",
+          }),
+          400,
+          "invalid_request",
+        );
+        for (const body of ["token=%??", `token=${"a".repeat(8192)}`]) {
+          await assertResult(
+            await attempt(body, {
+              "content-type": "application/x-www-form-urlencoded",
+            }),
+            400,
+            "invalid_request",
+          );
+        }
+        await assertResult(
+          await attempt(form(ticket), { authorization: "Basic Zm9vOmJhcg==" }),
+          400,
+          "invalid_request",
+        );
+        await assertResult(
+          await attempt(
+            form(ticket),
+            undefined,
+            `${issuer}/revoke?token=ignored`,
+          ),
+          400,
+          "invalid_request",
+        );
+        await assertResult(
+          await attempt(
+            form(ticket),
+            { "x-forwarded-proto": "https" },
+            `${issuer.replace("https:", "http:")}/revoke`,
+          ),
+          400,
+          "invalid_request",
+        );
+        await assertResult(
+          await attempt(form(ticket, { client_id: "not-registered" })),
+          400,
+          "invalid_client",
+        );
+        for (const [value, client_id] of [
+          [ticket, chatgptClient],
+          [foreign, claudeClient],
+        ]) {
+          await assertResult(
+            await attempt(form(value, { client_id })),
+            400,
+            "invalid_grant",
+          );
+        }
+        const [prefix, sealed] = ticket.split(".");
+        const tampered = `${prefix}.${sealed[0] === "a" ? "b" : "a"}${sealed.slice(1)}`;
+        for (const value of ["unknown-token", tampered, tokens[0]]) {
+          await assertResult(await attempt(form(value)), 200);
+        }
+        const expired = t.mock.method(Date, "now", () => (deadline + 1) * 1000);
+        try {
+          await assertResult(await attempt(form(ticket)), 200);
+        } finally {
+          expired.mock.restore();
+        }
+        assert.equal(requests.length, beforeInvalid);
+
+        try {
+          for (const operation of ["live_grant", "revoke_grant"] as const) {
+            for (const response of [
+              () => new Response(ticket, { status: 500 }),
+              () => Response.json({ secret: ticket }),
+            ]) {
+              brokerOverride = { operation, response };
+              await assertResult(
+                await attempt(form(ticket)),
+                503,
+                "temporarily_unavailable",
+              );
+            }
+          }
+        } finally {
+          brokerOverride = undefined;
+        }
+        assert.ok(await lookup(ticket));
+        const startRevocation = requests.length;
+        await assertResult(
+          await attempt(
+            form(ticket, {
+              token_type_hint: "refresh_token",
+              client_id: claudeClient,
+            }),
+          ),
+          200,
+        );
+        assert.deepEqual(requests.slice(startRevocation), [
+          { path: brokerPath, auth: "", operation: "live_grant" },
+          { path: brokerPath, auth: "", operation: "revoke_grant" },
+        ]);
+        assert.equal(await lookup(ticket), undefined);
+        assert.equal(await scopedWebsiteAccount(auth, read), null);
+        await assertResult(await attempt(form(ticket)), 200);
+        assert.equal((await lookup(sibling))?.clientId, claudeClient);
+        assert.equal((await lookup(foreign))?.clientId, chatgptClient);
+        await assertResult(
+          await attempt(
+            form(foreign, { token_type_hint: "unrecognized_hint" }),
+          ),
+          200,
+        );
+        assert.equal(await lookup(foreign), undefined);
+        assert.equal((await lookup(sibling))?.clientId, claudeClient);
+        const account = await scopedWebsiteAccount(await lookup(sibling), read);
+        assert.deepEqual(
+          (await account?.client.from("user_workspaces").select("user_id"))
+            ?.data,
+          [{ user_id: users[0] }],
+        );
       },
     );
 

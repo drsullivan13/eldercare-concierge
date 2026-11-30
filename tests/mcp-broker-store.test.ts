@@ -32,6 +32,8 @@ test("the broker scopes storage access without changing consent or PKCE roles", 
       "20261129000100_harbor_mcp_oauth.sql",
       "20261129000200_harbor_mcp_storage.sql",
       "20261130003905_mcp_connection_history.sql",
+      "20261130033508_first_week_draft_consent.sql",
+      "20261130035827_harbor_mcp_revocation.sql",
     ]) {
       await db.exec(
         readFileSync(
@@ -62,6 +64,8 @@ test("the broker scopes storage access without changing consent or PKCE roles", 
     const owner = randomUUID();
     const session = randomUUID();
     const grant = randomUUID();
+    const code = randomBytes(32).toString("hex");
+    const verifier = newKey();
     const expires = Math.floor(Date.now() / 1000) + 300;
     const transaction = {
       p_id: randomBytes(32).toString("hex"),
@@ -71,7 +75,7 @@ test("the broker scopes storage access without changing consent or PKCE roles", 
       p_resource: "https://harbor.example/api/mcp",
       p_scopes: ["harbor:workspace:read"],
       p_state: "fixture-state",
-      p_challenge: hash(newKey()).digest("base64url"),
+      p_challenge: hash(verifier).digest("base64url"),
     };
     const pending = {
       p_id: transaction.p_id,
@@ -162,7 +166,7 @@ test("the broker scopes storage access without changing consent or PKCE roles", 
         transaction.p_scopes,
         grant,
         expires,
-        hash(newKey()).digest("hex"),
+        hash(code).digest("hex"),
         "hmg1.fixture",
       ],
     );
@@ -173,11 +177,18 @@ test("the broker scopes storage access without changing consent or PKCE roles", 
     await headers("");
     assert.deepEqual((await db.query(invalidRedeem)).rows, [{ result: null }]);
 
-    await db.exec("reset role");
-    await db.query(
-      "update harbor_mcp_oauth.grants set redeemed = true where id = $1",
-      [grant],
+    const { rows: redeemed } = await db.query<{ result: { id: string } }>(
+      "select public.harbor_mcp_redeem($1,$2,$3,$4,$5) as result",
+      [
+        code,
+        verifier,
+        transaction.p_client,
+        transaction.p_redirect,
+        transaction.p_resource,
+      ],
     );
+    assert.equal(redeemed[0].result?.id, grant);
+    await db.exec("reset role");
     const nextKey = newKey();
     await rotate(nextKey);
     await db.exec("set role anon");
@@ -240,10 +251,109 @@ test("the broker scopes storage access without changing consent or PKCE roles", 
       JSON.stringify({ sub: owner, is_anonymous: true }),
     ]);
     await assert.rejects(history(), denied);
+
+    const secondGrant = randomUUID();
+    const unredeemedGrant = randomUUID();
     await db.exec("reset role");
+    await db.query(
+      `insert into harbor_mcp_oauth.grants
+        (id, owner_id, session_id, client_id, redirect_uri, resource, scopes, expires_at, envelope, redeemed)
+      select fixture.id, g.owner_id, g.session_id, g.client_id, g.redirect_uri,
+        g.resource, g.scopes, g.expires_at, g.envelope, fixture.redeemed
+      from harbor_mcp_oauth.grants g
+      cross join (values ($1::uuid, true), ($2::uuid, false)) fixture(id, redeemed)
+      where g.id = $3`,
+      [secondGrant, unredeemedGrant, grant],
+    );
+    const target = {
+      p_id: grant,
+      p_owner: owner,
+      p_client: transaction.p_client,
+    };
+    for (const role of ["authenticated", "service_role"]) {
+      await db.exec(`set role ${role}`);
+      await assert.rejects(call("revoke_grant", target), denied);
+      await db.exec("reset role");
+    }
+
+    await db.exec("set role anon");
+    for (const value of [{}, { [brokerHeader]: firstKey }]) {
+      await headers(value);
+      await assert.rejects(call("revoke_grant", target), denied);
+    }
+    await headers({ [brokerHeader]: nextKey });
+    for (const input of [
+      { ...target, p_owner: randomUUID() },
+      { ...target, p_client: "harbor-chatgpt" },
+      { ...target, p_id: unredeemedGrant },
+    ]) {
+      assert.equal(await call("revoke_grant", input), false);
+    }
+    for (const field of ["p_id", "p_owner", "p_client"]) {
+      await assert.rejects(call("revoke_grant", { ...target, [field]: null }), {
+        code: "22023",
+      });
+    }
+    await assert.rejects(call("revoke_grant", { ...target, p_client: true }), {
+      code: "22023",
+    });
+    for (const field of ["p_id", "p_owner"]) {
+      await assert.rejects(
+        call("revoke_grant", { ...target, [field]: "invalid" }),
+        {
+          code: "22P02",
+        },
+      );
+    }
+    assert.deepEqual(await call("live_grant", live), redeemed[0].result);
+    assert.deepEqual(await call("live_grant", { p_id: secondGrant }), {
+      ...redeemed[0].result,
+      id: secondGrant,
+    });
+
+    await db.exec(`
+      reset role;
+      create function harbor_mcp_oauth.reject_fixture_delete() returns trigger
+      language plpgsql as $$
+      begin
+        raise exception 'fixture storage error' using errcode = '23514';
+      end;
+      $$;
+      create trigger reject_fixture_delete after delete on harbor_mcp_oauth.grants
+      for each row execute function harbor_mcp_oauth.reject_fixture_delete();
+      set role anon;
+    `);
+    await assert.rejects(call("revoke_grant", target), { code: "23514" });
+    assert.deepEqual(await call("live_grant", live), redeemed[0].result);
+    await db.exec(`
+      reset role;
+      drop trigger reject_fixture_delete on harbor_mcp_oauth.grants;
+      set role anon;
+    `);
+
+    assert.equal(await call("revoke_grant", target), true);
+    assert.equal(await call("revoke_grant", target), false);
+    assert.equal(await call("live_grant", live), null);
+    assert.equal(await verify(grant), null);
+    assert.deepEqual(await call("live_grant", { p_id: secondGrant }), {
+      ...redeemed[0].result,
+      id: secondGrant,
+    });
+    await db.exec("reset role");
+    assert.deepEqual(
+      (
+        await db.query(
+          "select id, redeemed from harbor_mcp_oauth.grants order by redeemed desc",
+        )
+      ).rows,
+      [
+        { id: secondGrant, redeemed: true },
+        { id: unredeemedGrant, redeemed: false },
+      ],
+    );
     await db.query("delete from auth.sessions where id=$1", [session]);
     await db.exec("set role anon");
-    assert.equal(await verify(grant), null);
+    assert.equal(await verify(secondGrant), null);
     await db.exec("reset role; set role authenticated");
     await db.query("select set_config('request.jwt.claims', $1, false)", [
       JSON.stringify({ sub: owner }),

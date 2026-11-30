@@ -24,6 +24,7 @@ type BrokerInput = {
     p_session: string | null;
   };
   live_grant: { p_id: string };
+  revoke_grant: { p_id: string; p_owner: string; p_client: string };
   verify_connection: { p_id: string };
 };
 

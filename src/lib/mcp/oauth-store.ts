@@ -97,8 +97,10 @@ export async function verifiedUser(
 const redeemedGrant = grantShape.extend({ envelope: z.string().max(16384) });
 
 export function parseStoredGrant(config: OAuthConfig, value: unknown) {
+  if (value === null) return null;
   const parsed = redeemedGrant.safeParse(value);
-  if (!parsed.success || !activeGrant(config, parsed.data)) return null;
+  if (!parsed.success) throw new Error("Invalid Harbor OAuth storage response");
+  if (!activeGrant(config, parsed.data)) return null;
   const { envelope, ...grant } = parsed.data;
   return { envelope, grant };
 }
