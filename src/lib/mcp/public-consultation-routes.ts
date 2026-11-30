@@ -8,7 +8,35 @@ import type { PublicFormProvider } from "../public-form-providers";
 import { publicOfficeEvidence } from "../public-office-evidence";
 import type { Provider } from "../providers";
 
-type CoveredOffice = { phone?: string; phone_source?: string };
+const madisonForm = {
+  url: "https://www.seniorhelpers.com/nj/madison/contact/",
+  checkedAt: "2026-11-29",
+  briefing: {
+    inquiry_type: "Seeking Care",
+    contact_fields: [
+      "First name",
+      "Last name",
+      "Phone or email",
+      "ZIP where care is needed",
+    ],
+    contact_method_note:
+      "Both contact fields are marked required. The validation message asks for at least one. Phone-only submission has not been verified.",
+    comments:
+      "Keep health details and other private information out of the notes.",
+    email_consent:
+      "Submitting gives Senior Helpers franchisees and corporate store service providers permission to email the contact.",
+    sms_consent: { optional: true, checked_by_default: false },
+    response_goal: { hours_from_receipt: 24, guaranteed: false },
+    outcome:
+      "A request for the Madison office to follow up. An appointment still needs office confirmation.",
+  },
+};
+
+type CoveredOffice = {
+  provider_id?: string;
+  phone?: string;
+  phone_source?: string;
+};
 type Route = {
   channel: "scheduler" | "phone" | "public_form" | "email" | "direct";
   state:
@@ -28,6 +56,7 @@ type Route = {
     source_url: string;
     checked_at: string;
     expires_at: string;
+    form_briefing?: typeof madisonForm.briefing;
   }>;
 };
 
@@ -112,6 +141,13 @@ export function consultationRoutes(
             source_url: source.url,
             checked_at: source.checkedAt,
             expires_at: source.expiresAt,
+            ...(id === "north-jersey-hp-hp0104400" &&
+              office?.provider_id === id &&
+              source.destination === madisonForm.url &&
+              source.url === madisonForm.url &&
+              source.checkedAt === madisonForm.checkedAt && {
+                form_briefing: madisonForm.briefing,
+              }),
           },
         ]
       : [],

@@ -3,6 +3,7 @@ import test, { type TestContext } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import firstVisitRegistry from "../src/data/inputs/nj-home-care-first-visit.json";
 import { GET as searchGET } from "../src/app/api/search/route";
 import { registerPublicConsultation } from "../src/lib/mcp/public-consultation";
 import { getProvidersByIds } from "../src/lib/search";
@@ -181,15 +182,43 @@ test("prepare_consultation keeps Madison and previews the exact conditional stan
   assert.equal(routes[0].after_approval_tool, "send_consultation");
   assert.equal(routes[1].phone, "+19733601500");
   assert.equal(routes[1].phone_source, source);
-  assert.deepEqual(routes[1].intake, [
-    {
-      kind: "form",
-      destination: "https://www.seniorhelpers.com/nj/madison/contact/",
-      source_url: "https://www.seniorhelpers.com/nj/madison/contact/",
-      checked_at: "2026-11-29",
-      expires_at: "2026-12-29",
-    },
+  const [{ form_briefing: briefing, ...form }] = routes[1].intake;
+  assert.equal(briefing.inquiry_type, "Seeking Care");
+  assert.deepEqual(briefing.contact_fields, [
+    "First name",
+    "Last name",
+    "Phone or email",
+    "ZIP where care is needed",
   ]);
+  assert.match(
+    briefing.contact_method_note,
+    /at least one.*Phone-only submission has not been verified/,
+  );
+  assert.match(
+    briefing.comments,
+    /health details and other private information/,
+  );
+  assert.match(
+    briefing.email_consent,
+    /franchisees and corporate store service providers/,
+  );
+  assert.deepEqual(briefing.sms_consent, {
+    optional: true,
+    checked_by_default: false,
+  });
+  assert.deepEqual(briefing.response_goal, {
+    hours_from_receipt: 24,
+    guaranteed: false,
+  });
+  assert.match(briefing.outcome, /appointment still needs office confirmation/);
+  assert.equal(routes[1].after_approval_tool, undefined);
+  assert.deepEqual(form, {
+    kind: "form",
+    destination: "https://www.seniorhelpers.com/nj/madison/contact/",
+    source_url: "https://www.seniorhelpers.com/nj/madison/contact/",
+    checked_at: "2026-11-29",
+    expires_at: "2026-12-29",
+  });
   assert.deepEqual(details, {
     status: "ready_for_family_review",
     provider_id: madison,
@@ -541,4 +570,33 @@ test("office intake routes carry their own evidence dates and never imply covere
       [],
     );
   }
+});
+
+test("Madison briefing requires the exact covered branch and still-current reviewed form", (t) => {
+  const [provider] = getProvidersByIds([madison]);
+  const exactOffice = { provider_id: madison };
+  function intake(office: typeof exactOffice | undefined, at = "2026-11-29") {
+    return (
+      consultationRoutes(madison, office, undefined, provider, at).find(
+        (route) => route.channel === "direct",
+      )?.intake ?? []
+    );
+  }
+  assert.equal(intake(undefined)[0]?.form_briefing, undefined);
+  assert.equal(intake({ provider_id: wellCare })[0]?.form_briefing, undefined);
+  assert.deepEqual(intake(exactOffice, "2026-12-29"), []);
+  assert.deepEqual(intake(exactOffice, "2026-11-28"), []);
+
+  const record = firstVisitRegistry.offices[madison];
+  const alternate = "https://www.seniorhelpers.com/nj/madison/other-form/";
+  const original = record.contact.callbackForm;
+  t.after(() => {
+    record.contact.callbackForm = original;
+    record.firstVisit.sourceURL = original;
+  });
+  record.contact.callbackForm = alternate;
+  record.firstVisit.sourceURL = alternate;
+  const [other] = intake(exactOffice);
+  assert.equal(other.destination, alternate);
+  assert.equal(other.form_briefing, undefined);
 });
