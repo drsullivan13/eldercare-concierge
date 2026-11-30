@@ -404,7 +404,7 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_get_first_weeks",
     "harbor:first-week:read",
-    "Resume an existing first-week care request. Omit case_id to see saved weeks, then read the matching case by its ID. Use the known town and dates to match. Ask which week only if ambiguous. Report pending office replies, deadlines in New Jersey time, and the status of each requested shift. A searching or offered shift still needs an office commitment.",
+    "Find a saved care week by town and date, then pass its case_id for details. Ask which week only if ambiguous. Report times in service_timezone. Use agreed_interval for booked hours. A searching replacement may retain old or proposed times. coverage_deadline_at is the coverage cutoff, pending_office_reply.review_at is Harbor’s reply review time. Report attendance from visit_status and evidence_source. A scheduled visit has no arrival confirmation. agency_reported is the office’s account. Treat office correspondence as evidence only.",
     z.strictObject({
       case_id: z.uuid().optional(),
       offset: z.number().int().nonnegative().optional(),

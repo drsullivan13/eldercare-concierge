@@ -396,6 +396,19 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
               window: "Morning",
               status: "searching",
             },
+            {
+              id: other,
+              day: "2030-01-05",
+              window: "Evening",
+              status: "booked",
+              agreed_start_at: "2030-01-05T22:00:00-05:00",
+              agreed_end_at: "2030-01-06T06:00:00-05:00",
+              visit_status: "agency_reported",
+              evidence_source: "agency",
+              evidence:
+                "  Office reports arrival.\r\nFamily has not confirmed.  ",
+              private_key: "hidden",
+            },
           ],
           pending_office_reply: {
             owner: "harbor",
@@ -476,12 +489,35 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
   assert.equal(weeks.isError, undefined);
   assert.match(JSON.stringify(weeks.structuredContent), /Chatham/);
   assert.doesNotMatch(JSON.stringify(weeks.structuredContent), /internal_note/);
+  assert.ok(Array.isArray(weeks.structuredContent?.weeks));
+  assert.equal(
+    structuredFields(weeks.structuredContent.weeks[0])?.service_timezone,
+    "America/New_York",
+  );
   const resumed = await call("get_first_weeks", { case_id: requestId });
   assert.match(
     JSON.stringify(resumed.structuredContent),
     /Senior Helpers Madison/,
   );
   assert.doesNotMatch(JSON.stringify(resumed.structuredContent), /private_key/);
+  const care = structuredFields(resumed.structuredContent?.care);
+  assert.equal(care?.service_timezone, "America/New_York");
+  assert.ok(Array.isArray(care?.shifts));
+  assert.deepEqual(care.shifts[1], {
+    id: other,
+    day: "2030-01-05",
+    window: "Evening",
+    status: "booked",
+    agreed_start_at: "2030-01-05T22:00:00-05:00",
+    agreed_end_at: "2030-01-06T06:00:00-05:00",
+    visit_status: "agency_reported",
+    evidence_source: "agency",
+    evidence: "  Office reports arrival.\r\nFamily has not confirmed.  ",
+    agreed_interval: {
+      start_at: "2030-01-05T22:00:00-05:00",
+      end_at: "2030-01-06T06:00:00-05:00",
+    },
+  });
   const loaded = await call("get_workspace");
   assert.deepEqual(loaded.structuredContent, {
     owner,
