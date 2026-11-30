@@ -38,6 +38,26 @@ function matchesWeek(row: WeekLookup, lookup: WeekLookup) {
 const amount = z.number().int().nonnegative();
 const serviceTimezone = "America/New_York";
 const explicitTimestamp = z.iso.datetime({ offset: true });
+const intakeQuestion = z.object({
+  category: z.enum([
+    "recipient_count",
+    "home_access",
+    "requested_services",
+    "other",
+  ]),
+  recorded_at: explicitTimestamp,
+  office_id: z.string().regex(/\S/),
+  case_revision: z.number().int().positive(),
+});
+const visitUpdateTimestamp = explicitTimestamp.regex(/T\d{2}:\d{2}:\d{2}/);
+const visitUpdate = z.object({
+  offer_id: z.uuid(),
+  office_id: z.string(),
+  outcome: z.enum(["arrived", "cancelled"]),
+  source: z.literal("agency"),
+  reported_at: visitUpdateTimestamp,
+  recorded_at: visitUpdateTimestamp,
+});
 const updatesFeed = z.object({
   updates: z.array(
     z.object({
@@ -112,16 +132,26 @@ const details = week.extend({
         id: z.uuid(),
         status: z.string(),
         provider_id: z.string().nullish(),
+        receipt_id: z.uuid().nullish(),
+        office_name: z.string().trim().min(1).nullish(),
         cost_cents: amount.nullish(),
         coverage_deadline_at: z.string().nullish(),
         evidence: z.string().nullish(),
+        intake_question: intakeQuestion.optional().catch(undefined),
         visit_status: z.string().nullish(),
+        visit_update: visitUpdate.optional(),
         evidence_source: z.enum(["agency", "parent", "independent"]).nullish(),
         agreed_start_at: z.string().nullish(),
         agreed_end_at: z.string().nullish(),
       })
       .transform(withAgreedInterval)
-      .transform(withOffice),
+      .transform(({ receipt_id, office_name, intake_question, ...row }) => {
+        const shift = { ...row, ...(intake_question && { intake_question }) };
+        if (shift.status !== "booked" || !receipt_id || !shift.provider_id)
+          return withOffice(shift);
+        const booked = { ...shift, receipt_id };
+        return office_name ? { ...booked, office_name } : withOffice(booked);
+      }),
   ),
   pending_office_reply: z
     .object({

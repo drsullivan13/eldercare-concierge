@@ -69,6 +69,64 @@ const mixedWeek = {
   ],
 };
 
+const intakeQuestion = {
+  category: "home_access",
+  recorded_at: "2030-01-04T15:30:00.123456-05:00",
+  office_id: "north-jersey-hp-hp0397500",
+  case_revision: 2,
+};
+
+test("a shift reads back only canonical intake-question fields without changing shift state", () => {
+  const unconfirmed = {
+    ...mixedWeek.shifts[1],
+    evidence: "The office asked for more details.",
+  };
+  for (const category of [
+    "recipient_count",
+    "home_access",
+    "requested_services",
+    "other",
+  ]) {
+    const question = { ...intakeQuestion, category };
+    const care = read(
+      {},
+      {
+        revision: 3,
+        shifts: [
+          { ...unconfirmed, intake_question: { ...question, reply: "hidden" } },
+          shift,
+        ],
+      },
+    );
+    const baseline = read({}, { revision: 3, shifts: [unconfirmed, shift] });
+    assert.deepEqual(care, {
+      ...baseline,
+      shifts: [
+        { ...baseline.shifts[0], intake_question: question },
+        baseline.shifts[1],
+      ],
+    });
+  }
+});
+
+test("missing or invalid intake questions do not break or change shift readback", () => {
+  const baseline = read();
+  for (const value of [
+    undefined,
+    null,
+    [],
+    {},
+    { ...intakeQuestion, category: "callback" },
+    { ...intakeQuestion, recorded_at: "2030-01-04T15:30:00" },
+    { ...intakeQuestion, recorded_at: "2030-02-30T15:30:00Z" },
+    { ...intakeQuestion, office_id: " " },
+    { ...intakeQuestion, case_revision: 0 },
+    { ...intakeQuestion, case_revision: "2" },
+  ]) {
+    assert.deepEqual(read({ intake_question: value }), baseline);
+  }
+});
+
 test("mixed care-week detail preserves exact server budget totals", () => {
   const care = read(
     {},
@@ -423,6 +481,56 @@ test("booked overnight readback preserves raw fields and separates attendance", 
   );
 });
 
+const arrival = {
+  offer_id: "44444444-4444-4444-8444-444444444444",
+  office_id: shift.provider_id,
+  outcome: "arrived",
+  source: "agency",
+  reported_at: "2030-01-05T22:05:00-05:00",
+  recorded_at: "2030-01-06T03:06:00.123456Z",
+};
+
+test("booked arrival adds the agency update without changing booking or attendance", () => {
+  const booking = { receipt_id: "66666666-6666-4666-8666-666666666666" };
+  const legacy = read(booking).shifts[0];
+  assert.equal("visit_update" in legacy, false);
+  assert.equal(legacy.visit_status, "scheduled");
+  assert.deepEqual(
+    read({
+      ...booking,
+      visit_update: { ...arrival, internal_note: "hidden" },
+    }).shifts[0],
+    { ...legacy, visit_update: arrival },
+  );
+});
+
+test("an agency cancellation remains visible after the booking is cleared", () => {
+  const visit_update = { ...arrival, outcome: "cancelled" };
+  const cleared = {
+    status: "searching",
+    visit_status: "recovery_pending",
+    provider_id: null,
+    receipt_id: null,
+  };
+  const result = read({ ...cleared, visit_update }).shifts[0];
+  assert.deepEqual(result, { ...read(cleared).shifts[0], visit_update });
+  assert.equal("receipt_id" in result, false);
+  assert.equal("agreed_interval" in result, false);
+});
+
+test("visit updates require a valid offer, office, outcome, source and timestamps", () => {
+  for (const patch of [
+    { offer_id: "invalid" },
+    { office_id: 42 },
+    { outcome: "attended" },
+    { source: "parent" },
+    { reported_at: "2030-01-05T22:05:00" },
+    { recorded_at: "2030-01-06T03:06Z" },
+  ]) {
+    assert.throws(() => read({ visit_update: { ...arrival, ...patch } }));
+  }
+});
+
 test("missing agreed endpoints never derive a requested-window interval", () => {
   for (const patch of [
     { agreed_start_at: undefined, agreed_end_at: undefined },
@@ -606,4 +714,21 @@ test("backup choices require an eligible uncovered shift and an exact ZIP match"
   const list = firstWeekReadback([fixture], undefined, 0);
   assert.ok(list.weeks?.length);
   assert.equal("backup_office_suggestions" in list.weeks[0], false);
+});
+
+test("signed readback preserves a committed booking receipt and its recorded branch", () => {
+  const pilot = {
+    provider_id: "pilot-chatham-office",
+    office_name: "Chatham Pilot Care",
+    receipt_id: id,
+  };
+  const booked = read(pilot).shifts[0];
+  assert.equal("receipt_id" in booked && booked.receipt_id, id);
+  assert.equal(
+    "office_name" in booked && booked.office_name,
+    pilot.office_name,
+  );
+  const cancelled = read({ ...pilot, status: "cancelled" }).shifts[0];
+  assert.equal("receipt_id" in cancelled, false);
+  assert.equal("office_name" in cancelled, false);
 });

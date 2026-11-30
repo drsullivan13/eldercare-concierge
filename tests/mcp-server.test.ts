@@ -232,6 +232,54 @@ test("initialize, week read and consultation send explain the exact one-time dra
   assert.equal(fetch.mock.callCount(), 0);
 });
 
+test("intake-question guidance points to the case-grant proposal or Harbor on iPhone", async (t) => {
+  t.after(configureOAuth());
+  const fetch = offline(t);
+  const hello = InitializeResultSchema.parse(
+    await jsonRpc("initialize", initialize),
+  );
+  const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
+  const proposal = tools.find(({ name }) => name === "propose_change");
+  const weekRead = tools.find(({ name }) => name === "harbor_get_first_weeks");
+  assert.ok(proposal && weekRead);
+  assert.deepEqual(proposal.inputSchema.required, [
+    "case_id",
+    "revision",
+    "terms",
+    "weekly_budget_cents",
+  ]);
+  for (const text of [hello.instructions ?? "", weekRead.description ?? ""]) {
+    const guidance = text.slice(text.indexOf("intake_question"));
+    assert.match(guidance, /still unconfirmed, say so/);
+    assert.match(guidance, /how many people need care \(recipient_count\)/);
+    assert.match(
+      guidance,
+      /enter the home without sharing access codes in chat \(home_access\)/,
+    );
+    assert.match(
+      guidance,
+      /which care services are needed \(requested_services\)/,
+    );
+    assert.match(guidance, /For other, state only what is recorded/);
+    assert.match(
+      guidance,
+      /Use propose_change only if the family asks.*approved propose_change case grant/,
+    );
+    assert.match(
+      guidance,
+      /current reviewed revision, not the question’s recorded case_revision/,
+    );
+    assert.match(guidance, /does not replace the terms without family action/);
+    assert.match(guidance, /Harbor on iPhone to revise and review its terms/);
+    assert.match(
+      guidance,
+      /not authorization to send a reply, change terms, start outreach, or book care/,
+    );
+    assert.match(guidance, /Do not promise a callback/);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
 test("initialize identifies Harbor and independent requests negotiate JSON or SSE", async (t) => {
   const fetch = offline(t);
   const hello = InitializeResultSchema.parse(

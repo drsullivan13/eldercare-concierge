@@ -14,7 +14,9 @@ export const firstWeekDraftRequest = z
     schedule: words(1000),
     starts_on: day,
     weekly_budget_cents: z.number().int().min(0).max(2147483647),
-    terms: words(4000),
+    terms: words(4000).describe(
+      "Family-reviewed details Harbor may share with the office. Include known care recipient count, requested tasks, relevant home or entry details, and limits. Ask for missing details that matter to this visit. Omit names, street addresses, access codes and medical details.",
+    ),
     preferred_provider_ids: z.array(words(120)).max(25),
     shifts: z.array(z.object({ day, window: words(120) })).max(50),
   })
