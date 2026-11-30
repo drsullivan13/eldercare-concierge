@@ -9,9 +9,7 @@ export const firstWeekStartRequest = z.strictObject({
     .int()
     .positive()
     .max(2147483647)
-    .describe(
-      "The exact saved draft revision reviewed and authorized in chat.",
-    ),
+    .describe("The exact saved week revision reviewed and authorized in chat."),
   request_id: z
     .uuid()
     .describe(
@@ -21,6 +19,14 @@ export const firstWeekStartRequest = z.strictObject({
     .literal(true)
     .describe(
       "Set true only after explicit natural chat authorization to contact the reviewed named offices (or the open directory if no offices are selected) and arrange or book the requested shifts within the reviewed terms and weekly cap. Inquiry-only consent and account permission are insufficient.",
+    ),
+});
+
+export const firstWeekWithdrawalRequest = firstWeekStartRequest.extend({
+  confirmed: z
+    .literal(true)
+    .describe(
+      "The family directed Harbor to withdraw this entire week, including requesting cancellation of its booked visits.",
     ),
 });
 
@@ -48,13 +54,13 @@ const failures: Record<string, { status: number; error: string }> = {
   },
   "42501": {
     status: 403,
-    error: "This account cannot start the care week.",
+    error: "This account cannot change the care week.",
   },
   P0002: { status: 404, error: "Care week not found." },
   "40001": {
     status: 409,
     error:
-      "The week changed. Read its current draft and obtain authorization for the exact revision before continuing.",
+      "The week changed. Read its current details and obtain authorization for the exact revision before continuing.",
   },
   "23505": {
     status: 409,
@@ -64,11 +70,26 @@ const failures: Record<string, { status: number; error: string }> = {
   P0001: {
     status: 409,
     error:
-      "The care week cannot be started in its current state. Read the current week before continuing.",
+      "The care week cannot be changed in its current state. Read the current week before continuing.",
   },
 };
 
-export async function startFirstWeek(
+export function startFirstWeek(
+  input: z.infer<typeof firstWeekStartRequest>,
+  account: { client: SupabaseClient },
+) {
+  return changeFirstWeek("start", input, account);
+}
+
+export function withdrawFirstWeek(
+  input: z.infer<typeof firstWeekWithdrawalRequest>,
+  account: { client: SupabaseClient },
+) {
+  return changeFirstWeek("withdraw", input, account);
+}
+
+async function changeFirstWeek(
+  operation: "start" | "withdraw",
   input: z.infer<typeof firstWeekStartRequest>,
   account: { client: SupabaseClient },
 ): Promise<CallToolResult> {
@@ -76,17 +97,20 @@ export async function startFirstWeek(
     result(
       {
         status: 503,
-        error:
-          "Harbor could not verify the start outcome. Read the current care week with harbor_get_first_weeks before taking further action. For an exact retry, keep the same request_id and identical input. Do not claim the week was newly started, outreach was sent, or care was booked.",
+        error: `Harbor could not verify the ${operation} outcome. Read the current care week with harbor_get_first_weeks before taking further action. For an exact retry, keep the same request_id and identical input. Do not claim the week was newly started, outreach was sent, or care was booked or cancelled.`,
       },
       true,
     );
-  const parsed = firstWeekStartRequest.safeParse(input);
+  const schema =
+    operation === "withdraw"
+      ? firstWeekWithdrawalRequest
+      : firstWeekStartRequest;
+  const parsed = schema.safeParse(input);
   if (!parsed.success) return result(failures["22023"], true);
   try {
     const { case_id, revision, request_id } = parsed.data;
     const { data, error } = await account.client.rpc("first_week", {
-      operation: "start",
+      operation,
       input: { case_id, revision, request_id },
     });
     if (error) {
@@ -99,7 +123,8 @@ export async function startFirstWeek(
     if (
       !current.success ||
       current.data.id.toLowerCase() !== case_id.toLowerCase() ||
-      current.data.revision < revision
+      current.data.revision < revision ||
+      (operation === "withdraw" && current.data.status !== "withdrawn")
     )
       return unavailable();
     // Exact replays return current state, even after changes or withdrawal.
@@ -108,7 +133,9 @@ export async function startFirstWeek(
       revision: current.data.revision,
       status: current.data.status,
       statement:
-        "Read harbor_get_first_weeks for office replies and confirmed shifts. This receipt reports the current week status, including on retry.",
+        operation === "withdraw"
+          ? "Harbor recorded the withdrawal and stopped new outreach. Check for a separate office acknowledgment before reporting that a booked visit was cancelled."
+          : "Read harbor_get_first_weeks for office replies and confirmed shifts. This receipt reports the current week status, including on retry.",
     });
   } catch {
     return unavailable();

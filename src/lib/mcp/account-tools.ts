@@ -22,7 +22,12 @@ import { familyScenarios } from "@/lib/home-care-rehearsal";
 import { getProviderEntry } from "@/lib/markets";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
 import { firstWeekDraftRequest } from "./first-week-draft-request";
-import { firstWeekStartRequest, startFirstWeek } from "./first-week-start";
+import {
+  firstWeekStartRequest,
+  startFirstWeek,
+  firstWeekWithdrawalRequest,
+  withdrawFirstWeek,
+} from "./first-week-lifecycle";
 import { firstWeekReadback } from "./first-week-readback";
 import {
   authorizeBackupOffice,
@@ -483,6 +488,16 @@ export function registerWebsiteAccountTools(
     firstWeekStartRequest,
     externalWrite,
     startFirstWeek,
+    false,
+  );
+
+  register(
+    "harbor_withdraw_first_week",
+    "harbor:first-week:withdraw",
+    "Withdraw the entire saved week at the family's direction. Review the case and revision with harbor_get_first_weeks. This stops outreach and requests cancellation of care already booked through Harbor. A request only to stop looking, cancel a single visit, or disconnect an assistant does not authorize withdrawing the week. Use the same request_id and input on retry. Report an office cancellation only when confirmed.",
+    firstWeekWithdrawalRequest,
+    { ...externalWrite, destructiveHint: true },
+    withdrawFirstWeek,
     false,
   );
 

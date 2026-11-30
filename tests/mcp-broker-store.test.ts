@@ -34,6 +34,7 @@ test("the broker scopes storage access without changing consent or PKCE roles", 
       "20261130003905_mcp_connection_history.sql",
       "20261130033508_first_week_draft_consent.sql",
       "20261130055137_first_week_start_consent.sql",
+      "20261130071225_first_week_withdraw_consent.sql",
       "20261130035827_harbor_mcp_revocation.sql",
     ]) {
       await db.exec(

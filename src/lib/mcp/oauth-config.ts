@@ -9,6 +9,8 @@ export const scopeDescriptions = {
     "Save an unsent first-week care draft without starting the care week or contacting any offices.",
   "harbor:first-week:start":
     "Let Harbor contact the reviewed offices (or an explicitly authorized open directory) and arrange or book requested first-week care within the reviewed terms and weekly cap, only after explicit chat authorization.",
+  "harbor:first-week:withdraw":
+    "Withdraw a whole care week at your direction, stop outreach and request cancellation of any care booked through Harbor for that week.",
   "harbor:workspace:read": "Read your saved providers, notes, and family plan.",
   "harbor:workspace:write": "Save changes to your workspace and family plan.",
   "harbor:bookings:read":

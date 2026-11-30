@@ -367,6 +367,8 @@ test("OAuth first-week drafting saves and replays only the draft operation under
     });
     return { authorization: `Bearer ${sealTicket(config, scoped)}` };
   };
+  const withdrawTool = "harbor_withdraw_first_week";
+  const withdrawScope = "harbor:first-week:withdraw";
   const startTool = "harbor_start_first_week";
   const startScope = "harbor:first-week:start";
   const draftAuth = auth(draftScope);
@@ -436,6 +438,10 @@ test("OAuth first-week drafting saves and replays only the draft operation under
   assert.equal(fetch.mock.callCount(), 0);
 
   for (const [name, headers, status, scope] of [
+    [withdrawTool, {}, 401, withdrawScope],
+    [withdrawTool, auth(startScope), 403, withdrawScope],
+    [withdrawTool, auth(readScope), 403, withdrawScope],
+    [startTool, auth(withdrawScope), 403, startScope],
     [startTool, {}, 401, startScope],
     [startTool, draftAuth, 403, startScope],
     [startTool, auth(readScope), 403, startScope],
@@ -567,6 +573,41 @@ test("OAuth first-week drafting saves and replays only the draft operation under
   assert.equal(
     (await call(startTool, approved, startAuth)).structuredContent?.status,
     503,
+  );
+  const withdrawAuth = auth(withdrawScope);
+  assert.equal(
+    tools.find(({ name }) => name === withdrawTool)?.annotations
+      ?.destructiveHint,
+    true,
+  );
+  rpcCalls.length = 0;
+  assert.equal(
+    (await call(withdrawTool, { ...approved, confirmed: false }, withdrawAuth))
+      .isError,
+    true,
+  );
+  assert.deepEqual(rpcCalls, []);
+  for (const [id, revision, status, expected] of [
+    [caseId, 2, "withdrawn", "withdrawn"],
+    [caseId, 2, "active", 503],
+    [crypto.randomUUID(), 2, "withdrawn", 503],
+  ] as const) {
+    respond = () =>
+      Response.json({ id, revision, status, terms: privateDetail });
+    const outcome = await call(withdrawTool, approved, withdrawAuth);
+    assert.equal(outcome.structuredContent?.status, expected);
+    assert.doesNotMatch(
+      JSON.stringify(outcome),
+      /Private synthetic draft detail/,
+    );
+    assert.deepEqual(rpcCalls.splice(0), [{ operation: "withdraw", input }]);
+  }
+  respond = () =>
+    Response.json({ code: "40001", message: privateDetail }, { status: 409 });
+  assert.equal(
+    (await call(withdrawTool, approved, withdrawAuth)).structuredContent
+      ?.status,
+    409,
   );
 });
 

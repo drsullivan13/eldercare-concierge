@@ -31,6 +31,7 @@ const read = "harbor:workspace:read";
 const write = "harbor:workspace:write";
 const firstWeekRead = "harbor:first-week:read";
 const backupOffice = "harbor:first-week:authorize-backup-office";
+const firstWeekWithdraw = "harbor:first-week:withdraw";
 const firstWeekStart = "harbor:first-week:start";
 const firstWeekDraft = "harbor:first-week:draft";
 const draftConsent =
@@ -551,11 +552,13 @@ test(
           "harbor:inquiry-facts:read",
           "harbor:inquiry-facts:write",
         ];
-        assert.equal(as.scopes_supported.length, 14);
+        assert.equal(as.scopes_supported.length, 15);
         assert.deepEqual(
           as.scopes_supported.filter(
             (scope: string) =>
-              scope !== firstWeekDraft && scope !== firstWeekStart,
+              scope !== firstWeekDraft &&
+              scope !== firstWeekStart &&
+              scope !== firstWeekWithdraw,
           ),
           previousScopes,
         );
@@ -639,7 +642,8 @@ test(
           ),
         );
         const priorScopes = as.scopes_supported.filter(
-          (scope: string) => scope !== firstWeekStart,
+          (scope: string) =>
+            scope !== firstWeekStart && scope !== firstWeekWithdraw,
         );
         const priorGrant = await approveScopes(
           await requestScopes(priorScopes),
@@ -650,6 +654,27 @@ test(
             "supabase/migrations/20261130055137_first_week_start_consent.sql",
             "utf8",
           ),
+        );
+        const fourteen = as.scopes_supported.filter(
+          (scope: string) => scope !== firstWeekWithdraw,
+        );
+        const fourteenGrant = await approveScopes(
+          await requestScopes(fourteen),
+          fourteen,
+        );
+        await db.exec(
+          readFileSync(
+            "supabase/migrations/20261130071225_first_week_withdraw_consent.sql",
+            "utf8",
+          ),
+        );
+        const fourteenInfo = await resolveHarborAuth(
+          resourceRequest(fourteenGrant.access_token),
+        );
+        assert.ok(fourteenInfo);
+        assert.equal(
+          await scopedWebsiteAccount(fourteenInfo, firstWeekWithdraw),
+          null,
         );
         const priorInfo = await resolveHarborAuth(
           resourceRequest(priorGrant.access_token),
@@ -725,6 +750,7 @@ test(
         for (const [existingScope, unrequested] of [
           [firstWeekRead, [backupOffice, firstWeekDraft, firstWeekStart]],
           [backupOffice, [firstWeekDraft, firstWeekStart]],
+          [firstWeekStart, [firstWeekWithdraw]],
         ] as const) {
           const existingOnly = await requestScopes([existingScope]);
           for (const extra of unrequested) {
