@@ -69,6 +69,64 @@ const mixedWeek = {
   ],
 };
 
+const intakeQuestion = {
+  category: "home_access",
+  recorded_at: "2030-01-04T15:30:00.123456-05:00",
+  office_id: "north-jersey-hp-hp0397500",
+  case_revision: 2,
+};
+
+test("a shift reads back only canonical intake-question fields without changing shift state", () => {
+  const unconfirmed = {
+    ...mixedWeek.shifts[1],
+    evidence: "The office asked for more details.",
+  };
+  for (const category of [
+    "recipient_count",
+    "home_access",
+    "requested_services",
+    "other",
+  ]) {
+    const question = { ...intakeQuestion, category };
+    const care = read(
+      {},
+      {
+        revision: 3,
+        shifts: [
+          { ...unconfirmed, intake_question: { ...question, reply: "hidden" } },
+          shift,
+        ],
+      },
+    );
+    const baseline = read({}, { revision: 3, shifts: [unconfirmed, shift] });
+    assert.deepEqual(care, {
+      ...baseline,
+      shifts: [
+        { ...baseline.shifts[0], intake_question: question },
+        baseline.shifts[1],
+      ],
+    });
+  }
+});
+
+test("missing or invalid intake questions do not break or change shift readback", () => {
+  const baseline = read();
+  for (const value of [
+    undefined,
+    null,
+    [],
+    {},
+    { ...intakeQuestion, category: "callback" },
+    { ...intakeQuestion, recorded_at: "2030-01-04T15:30:00" },
+    { ...intakeQuestion, recorded_at: "2030-02-30T15:30:00Z" },
+    { ...intakeQuestion, office_id: " " },
+    { ...intakeQuestion, case_revision: 0 },
+    { ...intakeQuestion, case_revision: "2" },
+  ]) {
+    assert.deepEqual(read({ intake_question: value }), baseline);
+  }
+});
+
 test("mixed care-week detail preserves exact server budget totals", () => {
   const care = read(
     {},

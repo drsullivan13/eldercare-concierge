@@ -38,6 +38,17 @@ function matchesWeek(row: WeekLookup, lookup: WeekLookup) {
 const amount = z.number().int().nonnegative();
 const serviceTimezone = "America/New_York";
 const explicitTimestamp = z.iso.datetime({ offset: true });
+const intakeQuestion = z.object({
+  category: z.enum([
+    "recipient_count",
+    "home_access",
+    "requested_services",
+    "other",
+  ]),
+  recorded_at: explicitTimestamp,
+  office_id: z.string().regex(/\S/),
+  case_revision: z.number().int().positive(),
+});
 const visitUpdateTimestamp = explicitTimestamp.regex(/T\d{2}:\d{2}:\d{2}/);
 const visitUpdate = z.object({
   offer_id: z.uuid(),
@@ -126,6 +137,7 @@ const details = week.extend({
         cost_cents: amount.nullish(),
         coverage_deadline_at: z.string().nullish(),
         evidence: z.string().nullish(),
+        intake_question: intakeQuestion.optional().catch(undefined),
         visit_status: z.string().nullish(),
         visit_update: visitUpdate.optional(),
         evidence_source: z.enum(["agency", "parent", "independent"]).nullish(),
@@ -133,7 +145,8 @@ const details = week.extend({
         agreed_end_at: z.string().nullish(),
       })
       .transform(withAgreedInterval)
-      .transform(({ receipt_id, office_name, ...shift }) => {
+      .transform(({ receipt_id, office_name, intake_question, ...row }) => {
+        const shift = { ...row, ...(intake_question && { intake_question }) };
         if (shift.status !== "booked" || !receipt_id || !shift.provider_id)
           return withOffice(shift);
         const booked = { ...shift, receipt_id };
