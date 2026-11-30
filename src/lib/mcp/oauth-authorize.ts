@@ -43,7 +43,7 @@ function callback(
   config: OAuthConfig,
   pending: Pick<Pending, "redirect" | "state">,
   headers: Headers,
-  result: { error: string } | { code: string },
+  result: { error: string; error_description?: string } | { code: string },
   browserSubmission = false,
 ) {
   const url = new URL(pending.redirect);
@@ -230,21 +230,32 @@ export async function authorize(request: Request) {
     )
       return oauthError("invalid_request", 400, headers);
 
-    const reject = (error: string) =>
-      callback(config, { redirect, state }, headers, { error });
-    if (
-      !exactParams(params, [
-        "response_type",
-        "client_id",
-        "redirect_uri",
-        "resource",
-        "scope",
-        "state",
-        "code_challenge",
-        "code_challenge_method",
-      ])
-    )
-      return reject("invalid_request");
+    const reject = (error: string, description?: string) =>
+      callback(
+        config,
+        { redirect, state },
+        headers,
+        description ? { error, error_description: description } : { error },
+      );
+    const required = [
+      "response_type",
+      "client_id",
+      "redirect_uri",
+      "resource",
+      "scope",
+      "state",
+      "code_challenge",
+      "code_challenge_method",
+    ];
+    if (!exactParams(params, required)) {
+      const missing = required.filter((key) => !params.has(key));
+      return reject(
+        "invalid_request",
+        missing.length
+          ? "Missing parameters: " + missing.join(", ")
+          : "Unexpected or repeated authorization parameters.",
+      );
+    }
     if (params.get("response_type") !== "code")
       return reject("unsupported_response_type");
     if (params.get("resource") !== config.resource)
@@ -256,7 +267,7 @@ export async function authorize(request: Request) {
       params.get("code_challenge_method") !== "S256" ||
       !challengePattern.test(challenge)
     )
-      return reject("invalid_request");
+      return reject("invalid_request", "An S256 PKCE challenge is required.");
 
     const id = secret();
     const browser = secret();
