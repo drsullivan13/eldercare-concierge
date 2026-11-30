@@ -58,6 +58,23 @@ const visitUpdate = z.object({
   reported_at: visitUpdateTimestamp,
   recorded_at: visitUpdateTimestamp,
 });
+const startCheckFields = {
+  offer_id: z.uuid(),
+  starts_at: visitUpdateTimestamp,
+  ends_at: visitUpdateTimestamp,
+};
+const startCheck = z.discriminatedUnion("state", [
+  z.object({
+    ...startCheckFields,
+    state: z.literal("awaiting_arrival"),
+    reported_at: z.never().optional(),
+  }),
+  z.object({
+    ...startCheckFields,
+    state: z.literal("family_reported_late"),
+    reported_at: visitUpdateTimestamp,
+  }),
+]);
 const updatesFeed = z.object({
   updates: z.array(
     z.object({
@@ -114,6 +131,59 @@ function withOffice<T extends { provider_id?: string | null }>(row: T) {
     ? { ...row, office_name: publicConsultationOfficeName(office) }
     : row;
 }
+function matchingStartCheck(
+  check: z.infer<typeof startCheck> | undefined,
+  offerId: string | undefined,
+  row: {
+    agreed_interval?: { start_at: string; end_at: string };
+    visit_status?: string | null;
+    visit_update?: z.infer<typeof visitUpdate>;
+  },
+) {
+  const interval = row.agreed_interval;
+  const status = row.visit_status;
+  if (
+    !check ||
+    !interval ||
+    check.offer_id.toLowerCase() !== offerId?.toLowerCase() ||
+    (status !== "scheduled" &&
+      status !== "awaiting_schedule" &&
+      status !== "awaiting_evidence" &&
+      status !== "unverified")
+  )
+    return;
+
+  const start = explicitInstant(check.starts_at);
+  const end = explicitInstant(check.ends_at);
+  if (
+    !start ||
+    !end ||
+    start.micros !== explicitInstant(interval.start_at)?.micros ||
+    end.micros !== explicitInstant(interval.end_at)?.micros
+  )
+    return;
+
+  const reported = explicitInstant(check.reported_at);
+  if (
+    check.state === "family_reported_late" &&
+    (!reported ||
+      reported.micros < start.micros ||
+      reported.micros >= end.micros)
+  )
+    return;
+
+  const update = row.visit_update;
+  if (
+    update &&
+    update.offer_id.toLowerCase() === check.offer_id.toLowerCase() &&
+    (update.outcome === "cancelled" ||
+      (explicitInstant(update.reported_at) &&
+        explicitInstant(update.recorded_at)))
+  )
+    return;
+  return check;
+}
+
 const details = week.extend({
   schedule: z.string(),
   service_zip: z.string().nullish(),
@@ -138,6 +208,8 @@ const details = week.extend({
         coverage_deadline_at: z.string().nullish(),
         evidence: z.string().nullish(),
         intake_question: intakeQuestion.optional().catch(undefined),
+        offer_id: z.uuid().optional().catch(undefined),
+        start_check: startCheck.optional().catch(undefined),
         visit_status: z.string().nullish(),
         visit_update: visitUpdate.optional(),
         evidence_source: z.enum(["agency", "parent", "independent"]).nullish(),
@@ -145,13 +217,27 @@ const details = week.extend({
         agreed_end_at: z.string().nullish(),
       })
       .transform(withAgreedInterval)
-      .transform(({ receipt_id, office_name, intake_question, ...row }) => {
-        const shift = { ...row, ...(intake_question && { intake_question }) };
-        if (shift.status !== "booked" || !receipt_id || !shift.provider_id)
-          return withOffice(shift);
-        const booked = { ...shift, receipt_id };
-        return office_name ? { ...booked, office_name } : withOffice(booked);
-      }),
+      .transform(
+        ({
+          receipt_id,
+          office_name,
+          intake_question,
+          offer_id,
+          start_check,
+          ...row
+        }) => {
+          const check = matchingStartCheck(start_check, offer_id, row);
+          const shift = {
+            ...row,
+            ...(intake_question && { intake_question }),
+            ...(check && { start_check: check }),
+          };
+          if (shift.status !== "booked" || !receipt_id || !shift.provider_id)
+            return withOffice(shift);
+          const booked = { ...shift, receipt_id };
+          return office_name ? { ...booked, office_name } : withOffice(booked);
+        },
+      ),
   ),
   pending_office_reply: z
     .object({

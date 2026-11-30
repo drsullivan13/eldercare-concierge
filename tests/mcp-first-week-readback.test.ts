@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { firstWeekReadback } from "../src/lib/mcp/first-week-readback";
+import {
+  firstWeekReadback,
+  firstWeekUpdatesReadback,
+} from "../src/lib/mcp/first-week-readback";
 
 import { coveredOffice } from "../src/lib/mcp/public-consultation";
 import { searchProviders } from "../src/lib/search";
@@ -482,13 +485,170 @@ test("booked overnight readback preserves raw fields and separates attendance", 
 });
 
 const arrival = {
-  offer_id: "44444444-4444-4444-8444-444444444444",
+  offer_id: "abcdef01-2345-4678-9876-123456789abc",
   office_id: shift.provider_id,
   outcome: "arrived",
   source: "agency",
   reported_at: "2030-01-05T22:05:00-05:00",
   recorded_at: "2030-01-06T03:06:00.123456Z",
 };
+
+const bookedOffer = { offer_id: arrival.offer_id };
+const awaiting = {
+  ...bookedOffer,
+  state: "awaiting_arrival",
+  starts_at: "2030-01-06T03:00:00Z",
+  ends_at: "2030-01-06T11:00:00Z",
+};
+const late = {
+  ...awaiting,
+  state: "family_reported_late",
+  reported_at: "2030-01-06T03:05:00.000001Z",
+};
+
+test("a booked offer exposes either start check without changing attendance or deriving one for legacy data", () => {
+  const baseline = read().shifts[0];
+  assert.deepEqual(read(bookedOffer).shifts[0], baseline);
+  for (const start_check of [awaiting, late]) {
+    assert.deepEqual(
+      read({
+        offer_id: arrival.offer_id.toUpperCase(),
+        start_check: { ...start_check, note: "private", source: "agency" },
+      }).shifts[0],
+      { ...baseline, start_check },
+    );
+  }
+});
+
+test("a saved late report outlasts the agreed window and lack of attendance evidence", (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse(awaiting.ends_at) + 1,
+  });
+  for (const visit_status of ["scheduled", "awaiting_evidence", "unverified"]) {
+    const patch = { ...bookedOffer, visit_status };
+    assert.deepEqual(read({ ...patch, start_check: late }).shifts[0], {
+      ...read(patch).shifts[0],
+      start_check: late,
+    });
+  }
+});
+
+test("awaiting schedule permits a start check only for the exact agreed interval", () => {
+  const patch = { ...bookedOffer, visit_status: "awaiting_schedule" };
+  for (const start_check of [awaiting, late]) {
+    assert.deepEqual(
+      read({ ...patch, start_check }).shifts[0].start_check,
+      start_check,
+    );
+    for (const interval of [
+      { agreed_start_at: null },
+      { agreed_end_at: null },
+      { agreed_end_at: "2030-01-06T11:00:00.000001Z" },
+    ]) {
+      assert.deepEqual(
+        read({ ...patch, ...interval, start_check }),
+        read({ ...patch, ...interval }),
+      );
+    }
+  }
+});
+
+test("malformed and conflicting start check fields leave the booked shift unchanged", () => {
+  const baseline = read(bookedOffer);
+  for (const start_check of [
+    undefined,
+    null,
+    [],
+    {},
+    { ...awaiting, offer_id: "invalid" },
+    { ...awaiting, state: "missed" },
+    { ...awaiting, starts_at: "2030-01-06T03:00:00" },
+    { ...awaiting, starts_at: "2030-01-06T03:00:00-00:00" },
+    { ...awaiting, ends_at: "2030-02-30T11:00:00Z" },
+    { ...awaiting, ends_at: awaiting.starts_at },
+    { ...awaiting, starts_at: awaiting.ends_at, ends_at: awaiting.starts_at },
+    { ...awaiting, ends_at: "2030-01-06T10:00:00Z" },
+    { ...awaiting, reported_at: late.reported_at },
+    { ...late, reported_at: undefined },
+    { ...late, reported_at: null },
+    { ...late, reported_at: "2030-01-06T03:05:00" },
+    { ...late, reported_at: "2030-01-06T02:59:59.999999Z" },
+    { ...late, reported_at: awaiting.ends_at },
+  ]) {
+    assert.deepEqual(read({ ...bookedOffer, start_check }), baseline);
+  }
+});
+
+test("stale start checks do not follow another offer or survive cancellation or attendance", () => {
+  for (const fields of [
+    { offer_id: undefined, receipt_id: bookedOffer.offer_id },
+    { offer_id: "bad-offer" },
+    { offer_id: id, receipt_id: bookedOffer.offer_id },
+    { agreed_start_at: null },
+    { status: "cancelled" },
+    { status: "searching" },
+    { visit_status: "agency_reported" },
+    { visit_status: "attended" },
+    { visit_status: "missed" },
+    { visit_status: "disputed" },
+    { visit_status: "resolved_missed" },
+    { visit_status: "recovery_pending" },
+    { visit_status: "no_coverage" },
+    { visit_status: null },
+    { visit_update: { ...arrival, outcome: "cancelled" } },
+  ]) {
+    const patch = { ...bookedOffer, ...fields };
+    for (const start_check of [awaiting, late]) {
+      assert.deepEqual(read({ ...patch, start_check }), read(patch));
+    }
+  }
+});
+
+test("an office arrival for the current offer clears either start check regardless of report order", () => {
+  for (const reported_at of [
+    arrival.reported_at,
+    late.reported_at,
+    "2030-01-06T03:05:00.000002Z",
+  ]) {
+    for (const start_check of [awaiting, late]) {
+      const visit_update = {
+        ...arrival,
+        offer_id: arrival.offer_id.toUpperCase(),
+        reported_at,
+      };
+      const patch = { ...bookedOffer, visit_update };
+      assert.deepEqual(read({ ...patch, start_check }), read(patch));
+    }
+  }
+  for (const fields of [
+    { offer_id: id },
+    { reported_at: "2030-01-06T03:05:00-00:00" },
+    { recorded_at: "2030-01-06T03:06:00.1234567Z" },
+  ]) {
+    for (const start_check of [awaiting, late]) {
+      assert.deepEqual(
+        read({
+          ...bookedOffer,
+          start_check,
+          visit_update: { ...arrival, ...fields },
+        }).shifts[0].start_check,
+        start_check,
+      );
+    }
+  }
+
+  const notice = {
+    title: "You reported that the caregiver had not arrived yet",
+    kind: "exception",
+    created_at: late.reported_at,
+    change_count: 1,
+    read_at: null,
+  };
+  assert.deepEqual(firstWeekUpdatesReadback({ updates: [notice] }).updates, [
+    notice,
+  ]);
+});
 
 test("booked arrival adds the agency update without changing booking or attendance", () => {
   const booking = { receipt_id: "66666666-6666-4666-8666-666666666666" };
