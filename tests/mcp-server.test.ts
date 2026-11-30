@@ -330,6 +330,240 @@ test("without OAuth configuration account tools stay hidden and Harbor tickets f
   assert.equal(fetch.mock.callCount(), 0);
 });
 
+test("backup office authorization uses its own OAuth grant and passes the exact confirmed selection to the owner RPC", async (t) => {
+  t.after(configureOAuth());
+  const config = oauthConfig();
+  assert.ok(config);
+  const readScope = "harbor:first-week:read";
+  const writeScope = "harbor:first-week:authorize-backup-office";
+  const readTool = "harbor_get_first_weeks";
+  const writeTool = "harbor_authorize_backup_office";
+  const readGrant: Grant = {
+    id: requestId,
+    owner: "33333333-3333-4333-8333-333333333333",
+    session: "44444444-4444-4444-8444-444444444444",
+    client: "harbor-claude",
+    redirect: "https://claude.ai/api/mcp/auth_callback",
+    resource: config.resource,
+    scopes: [readScope],
+    exp: Math.floor(Date.now() / 1000) + 120,
+  };
+  const writeGrant: Grant = {
+    ...readGrant,
+    id: "55555555-5555-4555-8555-555555555555",
+    scopes: [writeScope],
+  };
+  const claims = {
+    sub: readGrant.owner,
+    session_id: readGrant.session,
+    iss: `${project}/auth/v1`,
+    exp: readGrant.exp + 60,
+    aud: "authenticated",
+    role: "authenticated",
+  };
+  const accessToken = `fixture.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.fixture`;
+  const grants = new Map(
+    [readGrant, writeGrant].map((grant) => [
+      grant.id,
+      { ...grant, envelope: sealGrant(config, { ...grant, accessToken }) },
+    ]),
+  );
+  const auth = (grant: Grant) => ({
+    authorization: `Bearer ${sealTicket(config, grant)}`,
+  });
+  const args = {
+    case_id: caseId,
+    revision: 7,
+    provider_id: "north-jersey-hp-hp0104400",
+    request_id: requestId,
+    confirmed: true,
+  };
+  const readback = {
+    id: caseId,
+    revision: args.revision,
+    status: "needs_attention",
+    town: "Chatham",
+    starts_on: "2030-01-05",
+    next_action: "Choose a backup office.",
+    schedule: "Saturday morning",
+    terms: "Companionship",
+    weekly_budget_cents: 20000,
+    preferred_provider_ids: [],
+    shifts: [],
+    backup_office_eligible: true,
+  };
+  const rpcCalls: unknown[] = [];
+  let nextWriteResponse = () =>
+    Response.json({
+      ...readback,
+      revision: 8,
+      preferred_provider_ids: [args.provider_id],
+      backup_office_eligible: false,
+      private_key: "private fixture value",
+    });
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const outbound = new Request(input, init);
+      const url = new URL(outbound.url);
+      assert.equal(url.origin, project);
+      assert.equal(outbound.headers.get("apikey"), publishableKey);
+      if (url.pathname === "/rest/v1/rpc/harbor_mcp_broker") {
+        const body = await outbound.json();
+        assert.equal(body.operation, "live_grant");
+        return Response.json(grants.get(body.input.p_id) ?? null);
+      }
+      if (url.pathname === "/rest/v1/rpc/harbor_mcp_verify_connection") {
+        return Response.json({
+          client_id: readGrant.client,
+          last_verified_at: "2030-01-02T10:01:00Z",
+        });
+      }
+      assert.equal(
+        outbound.headers.get("authorization"),
+        `Bearer ${accessToken}`,
+      );
+      assert.equal(outbound.headers.get("x-harbor-oauth-broker"), null);
+      if (url.pathname === "/auth/v1/user")
+        return Response.json({
+          id: readGrant.owner,
+          email_confirmed_at: "2030-01-01T00:00:00Z",
+        });
+      assert.equal(url.pathname, "/rest/v1/rpc/first_week");
+      assert.equal(outbound.method, "POST");
+      const body = await outbound.json();
+      rpcCalls.push(body);
+      if (body.operation === "status") return Response.json(readback);
+      return nextWriteResponse();
+    },
+  );
+
+  const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
+  const tool = tools.find(({ name }) => name === writeTool);
+  assert.ok(tool);
+  assert.deepEqual(tool._meta?.securitySchemes, [
+    { type: "oauth2", scopes: [writeScope] },
+  ]);
+  assert.equal(tool.annotations?.readOnlyHint, false);
+  assert.equal(tool.annotations?.idempotentHint, true);
+  assert.match(
+    tool.description ?? "",
+    /instruction to try that named office is sufficient/,
+  );
+
+  async function challenge(
+    name: string,
+    input: object,
+    headers: Record<string, string>,
+    status: number,
+    scope: string,
+  ) {
+    const response = await POST(
+      request(
+        JSON.stringify(rpc("tools/call", { name, arguments: input })),
+        headers,
+      ),
+    );
+    assert.equal(response.status, status);
+    assert.ok(
+      response.headers.get("www-authenticate")?.includes(`scope="${scope}"`),
+    );
+  }
+  await challenge(writeTool, args, {}, 401, writeScope);
+  await challenge(
+    writeTool,
+    args,
+    { authorization: `Bearer ${caseGrant}` },
+    401,
+    writeScope,
+  );
+  await challenge(writeTool, args, auth(readGrant), 403, writeScope);
+  await challenge(readTool, caseArgs, auth(writeGrant), 403, readScope);
+  assert.deepEqual(rpcCalls, []);
+
+  const read = await call(readTool, caseArgs, auth(readGrant));
+  assert.equal(read.isError, undefined);
+  assert.deepEqual(read.structuredContent?.care, {
+    ...readback,
+    service_timezone: "America/New_York",
+  });
+  assert.deepEqual(rpcCalls.splice(0), [
+    { operation: "status", input: caseArgs },
+  ]);
+
+  for (const invalid of [
+    { case_id: undefined },
+    { case_id: "not-a-case-id" },
+    { revision: undefined },
+    { revision: 0 },
+    { revision: 1.5 },
+    { revision: 2147483648 },
+    { provider_id: undefined },
+    { provider_id: "" },
+    { provider_id: "Senior Helpers Madison" },
+    { provider_id: [args.provider_id] },
+    { request_id: undefined },
+    { request_id: "not-a-retry-key" },
+    { confirmed: undefined },
+    { confirmed: false },
+    { confirmed: "true" },
+    { provider_ids: [args.provider_id, "another-office"] },
+  ]) {
+    const result = await call(
+      writeTool,
+      { ...args, ...invalid },
+      auth(writeGrant),
+    );
+    assert.equal(result.isError, true, JSON.stringify(invalid));
+  }
+  assert.deepEqual(rpcCalls, []);
+
+  const { confirmed: _confirmed, ...input } = args;
+  const expected = { operation: "add_backup_office", input };
+  const accepted = await call(writeTool, args, auth(writeGrant));
+  assert.equal(accepted.isError, undefined);
+  assert.deepEqual(accepted.structuredContent, {
+    status: "authorized",
+    case_id: caseId,
+    revision: 8,
+    provider_id: args.provider_id,
+    statement:
+      "Harbor recorded authorization for outreach to the selected backup office. This does not confirm outreach delivery, office acceptance, or a care booking.",
+  });
+  assert.doesNotMatch(
+    JSON.stringify(accepted.structuredContent),
+    /private fixture value/,
+  );
+  const replay = await call(writeTool, args, auth(writeGrant));
+  assert.deepEqual(replay.structuredContent, accepted.structuredContent);
+  assert.deepEqual(rpcCalls.splice(0), [expected, expected]);
+
+  for (const [code, status] of [
+    ["40001", 409],
+    ["55000", 409],
+    ["PGRST202", 404],
+  ]) {
+    nextWriteResponse = () =>
+      Response.json(
+        { code, message: "private fixture error" },
+        { status: Number(status) },
+      );
+    const failure = await call(writeTool, args, auth(writeGrant));
+    assert.equal(failure.isError, true);
+    assert.match(JSON.stringify(failure), /read|check|refresh|review/i);
+    assert.doesNotMatch(JSON.stringify(failure), /private fixture error/);
+    assert.deepEqual(rpcCalls.splice(0), [expected]);
+  }
+
+  nextWriteResponse = () => Response.json({ ...readback, id: requestId });
+  const mismatched = await call(writeTool, args, auth(writeGrant));
+  assert.equal(mismatched.isError, true);
+  assert.equal(mismatched.structuredContent?.status, 503);
+  assert.match(JSON.stringify(mismatched), /same request_id/);
+  assert.deepEqual(rpcCalls.splice(0), [expected]);
+});
+
 test("configured POST challenges account calls and keeps OAuth and first-week credentials separate", async (t) => {
   t.after(configureOAuth());
   const config = oauthConfig();

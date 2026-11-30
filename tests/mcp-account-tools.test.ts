@@ -954,6 +954,7 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
   });
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), [
+    "harbor_authorize_backup_office",
     "harbor_book_consultation",
     "harbor_book_public_form_consultation",
     "harbor_complete_outreach_followup",

@@ -12,6 +12,8 @@ const week = z.object({
   starts_on: z.string(),
   next_action: z.string(),
   next_update_at: z.string().nullish(),
+  backup_shift_ids: z.array(z.uuid()).optional(),
+  backup_office_eligible: z.boolean().optional(),
 });
 const summary = week.extend({ next_shift: window.nullish() });
 const amount = z.number().int().nonnegative();

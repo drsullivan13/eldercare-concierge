@@ -25,7 +25,10 @@ const shift = {
   agreed_start_at: "2030-01-05T22:00:00-05:00",
   agreed_end_at: "2030-01-06T06:00:00-05:00",
 };
-function read(patch: Record<string, unknown> = {}) {
+function read(
+  patch: Record<string, unknown> = {},
+  weekFields: Record<string, unknown> = {},
+) {
   const result = firstWeekReadback(
     {
       ...week,
@@ -34,6 +37,7 @@ function read(patch: Record<string, unknown> = {}) {
       weekly_budget_cents: 20000,
       preferred_provider_ids: [shift.provider_id],
       shifts: [{ ...shift, ...patch }],
+      ...weekFields,
     },
     id,
     0,
@@ -41,6 +45,17 @@ function read(patch: Record<string, unknown> = {}) {
   assert.ok(result.care);
   return result.care;
 }
+
+test("care-week detail preserves eligibility only when the server reports it", () => {
+  assert.equal("backup_office_eligible" in read(), false);
+  for (const eligible of [true, false]) {
+    assert.equal(
+      read({}, { backup_office_eligible: eligible }).backup_office_eligible,
+      eligible,
+    );
+  }
+  assert.throws(() => read({}, { backup_office_eligible: "true" }));
+});
 
 test("booked overnight readback preserves raw fields and separates attendance", () => {
   const care = read();

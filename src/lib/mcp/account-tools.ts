@@ -22,6 +22,10 @@ import { familyScenarios } from "@/lib/home-care-rehearsal";
 import { getProviderEntry } from "@/lib/markets";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
 import { firstWeekReadback } from "./first-week-readback";
+import {
+  authorizeBackupOffice,
+  backupOfficeAuthorization,
+} from "./first-week-backup-office";
 import { careDetails } from "./consultation-email";
 import { redactCredentials } from "./redact-credentials";
 import {
@@ -346,6 +350,7 @@ export function registerWebsiteAccountTools(
     inputSchema: z.ZodType<T>,
     annotations: ToolAnnotations,
     invoke: (input: NoInfer<T>, account: Account) => Promise<CallToolResult>,
+    recordConnection = true,
   ) {
     scopes.set(name, scope);
     server.registerTool(
@@ -370,7 +375,8 @@ export function registerWebsiteAccountTools(
           const response = await withWebsiteAccountClient(account.client, () =>
             invoke(input, account),
           );
-          if (!response.isError) await account.recordConnection?.();
+          if (!response.isError && recordConnection)
+            await account.recordConnection?.();
           return response;
         } catch {
           return result(
@@ -425,6 +431,16 @@ export function registerWebsiteAccountTools(
       if (error) throw error;
       return result(firstWeekReadback(data, case_id, offset));
     },
+  );
+
+  register(
+    "harbor_authorize_backup_office",
+    "harbor:first-week:authorize-backup-office",
+    "When a saved care week is eligible, authorize Harbor to contact one additional office and book the uncovered shifts under the existing terms. Use find_care for the case ZIP to recommend a covered office. The family’s instruction to try that named office is sufficient. Use the reviewed case revision and a stable request_id. An authorization receipt records queued work. Read the case for office replies and bookings.",
+    backupOfficeAuthorization,
+    externalWrite,
+    authorizeBackupOffice,
+    false,
   );
 
   register(
