@@ -31,6 +31,7 @@ test("the broker scopes storage access without changing consent or PKCE roles", 
     for (const migration of [
       "20261129000100_harbor_mcp_oauth.sql",
       "20261129000200_harbor_mcp_storage.sql",
+      "20261130003905_mcp_connection_history.sql",
     ]) {
       await db.exec(
         readFileSync(
@@ -194,6 +195,60 @@ test("the broker scopes storage access without changing consent or PKCE roles", 
       exp: expires,
       envelope: "hmg1.fixture",
     });
+
+    const verify = async (id: string) =>
+      (
+        await db.query<{
+          receipt: { client_id: string; last_verified_at: string } | null;
+        }>("select public.harbor_mcp_verify_connection($1) as receipt", [id])
+      ).rows[0].receipt;
+    const history = async () =>
+      (
+        await db.query<{ rows: unknown[] }>(
+          "select public.harbor_mcp_connection_history() as rows",
+        )
+      ).rows[0].rows;
+    assert.equal(await verify(randomUUID()), null);
+    await headers({});
+    await assert.rejects(verify(grant), denied);
+    await headers({ [brokerHeader]: nextKey });
+    const first = await verify(grant);
+    const last = await verify(grant);
+    assert.ok(
+      first &&
+        last &&
+        Date.parse(last.last_verified_at) >= Date.parse(first.last_verified_at),
+    );
+    assert.equal(last.client_id, "harbor-claude");
+    assert.deepEqual(Object.keys(last).sort(), [
+      "client_id",
+      "last_verified_at",
+    ]);
+    await assert.rejects(history(), denied);
+    await db.exec("reset role; set role authenticated");
+    await assert.rejects(verify(grant), denied);
+    await assert.rejects(
+      db.exec("select * from harbor_mcp_oauth.connection_receipts"),
+      denied,
+    );
+    assert.deepEqual(await history(), [last]);
+    await db.query("select set_config('request.jwt.claims', $1, false)", [
+      JSON.stringify({ sub: randomUUID() }),
+    ]);
+    assert.deepEqual(await history(), []);
+    await db.query("select set_config('request.jwt.claims', $1, false)", [
+      JSON.stringify({ sub: owner, is_anonymous: true }),
+    ]);
+    await assert.rejects(history(), denied);
+    await db.exec("reset role");
+    await db.query("delete from auth.sessions where id=$1", [session]);
+    await db.exec("set role anon");
+    assert.equal(await verify(grant), null);
+    await db.exec("reset role; set role authenticated");
+    await db.query("select set_config('request.jwt.claims', $1, false)", [
+      JSON.stringify({ sub: owner }),
+    ]);
+    assert.deepEqual(await history(), [last]);
   } finally {
     await db.close();
   }

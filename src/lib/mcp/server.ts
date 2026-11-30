@@ -10,7 +10,11 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { registerWebsiteAccountTools } from "./account-tools";
-import { harborOAuthAvailable, resolveHarborAuth } from "./oauth";
+import {
+  checkAssistantConnection,
+  harborOAuthAvailable,
+  resolveHarborAuth,
+} from "./oauth";
 import { oauthConfig, scopeList, type OAuthConfig } from "./oauth-config";
 import { registerPublicConsultation } from "./public-consultation";
 import { registerWebsiteTools } from "./website-tools";
@@ -482,6 +486,29 @@ function registerAccountScopes(server: McpServer) {
   return scopes;
 }
 
+const connectionTool = "harbor_check_connection";
+
+function registerConnectionCheck(server: McpServer) {
+  server.registerTool(
+    connectionTool,
+    {
+      description:
+        "Check this assistant’s signed-in Harbor connection. Harbor records the time of this check so the family can see which assistant last connected. Any Harbor account permission is sufficient.",
+      inputSchema: z.strictObject({}),
+      annotations: { ...readOnly, idempotentHint: false },
+    },
+    async (_input, { authInfo }) => {
+      try {
+        const receipt = await checkAssistantConnection(authInfo);
+        if (receipt) return toolResult(receipt);
+      } catch {
+        // Keep private upstream details out of the MCP response.
+      }
+      return toolError("Harbor could not verify this assistant connection.");
+    },
+  );
+}
+
 async function withCleanup(response: Response, cleanup: () => Promise<void>) {
   const responseHeaders = new Headers(response.headers);
   for (const [name, value] of Object.entries(headers))
@@ -601,6 +628,10 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     const scope = call.success
       ? accountScopes?.get(call.data.params.name)
       : undefined;
+    const checksConnection = Boolean(
+      config && call.success && call.data.params.name === connectionTool,
+    );
+    const accountRequired = Boolean(scope || checksConnection);
     const claimsHarbor = harborCredential.test(authorization);
     const resolved =
       config && claimsHarbor ? await resolveHarborAuth(request) : undefined;
@@ -608,7 +639,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
       config && resolved?.resource?.href === config.resource
         ? resolved
         : undefined;
-    if ((claimsHarbor || scope) && !authInfo) {
+    if ((claimsHarbor || accountRequired) && !authInfo) {
       await cleanup();
       return oauthChallenge(
         config,
@@ -623,6 +654,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
       return oauthChallenge(config, scope, "insufficient_scope");
     }
 
+    if (config) registerConnectionCheck(server);
     registerWebsiteTools(server);
     registerPublicConsultation(server);
     registerFirstWeekTools(
@@ -645,7 +677,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
         headers: sdkHeaders,
         signal: request.signal,
       }),
-      { parsedBody: input, authInfo: scope ? authInfo : undefined },
+      { parsedBody: input, authInfo: accountRequired ? authInfo : undefined },
     );
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});

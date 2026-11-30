@@ -24,6 +24,7 @@ type BrokerInput = {
     p_session: string | null;
   };
   live_grant: { p_id: string };
+  verify_connection: { p_id: string };
 };
 
 function publishableHeaders(key: string): Record<string, string> {
@@ -57,7 +58,12 @@ export async function brokerRpc<Operation extends keyof BrokerInput>(
     )
       throw new Error();
     const response = await fetch(
-      new URL("/rest/v1/rpc/harbor_mcp_broker", origin),
+      new URL(
+        operation === "verify_connection"
+          ? "/rest/v1/rpc/harbor_mcp_verify_connection"
+          : "/rest/v1/rpc/harbor_mcp_broker",
+        origin,
+      ),
       {
         method: "POST",
         headers: {
@@ -65,7 +71,9 @@ export async function brokerRpc<Operation extends keyof BrokerInput>(
           "Content-Type": "application/json",
           "x-harbor-oauth-broker": brokerKey,
         },
-        body: JSON.stringify({ operation, input }),
+        body: JSON.stringify(
+          operation === "verify_connection" ? input : { operation, input },
+        ),
         redirect: "error",
         cache: "no-store",
       },

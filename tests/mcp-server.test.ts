@@ -407,6 +407,12 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   let rpcReport: unknown;
   const issuePath = "/functions/v1/first-week-agent/consultation-handoff";
   const liveGrantPath = "/rest/v1/rpc/harbor_mcp_broker";
+  const connectionPath = "/rest/v1/rpc/harbor_mcp_verify_connection";
+  const connectionReceipt = {
+    client_id: "harbor-claude",
+    last_verified_at: "2026-11-29T22:00:00Z",
+  };
+  let receiptBody: object = connectionReceipt;
   const authPath = "/auth/v1/user";
   const workspacePath = "/rest/v1/user_workspaces";
   const seen: string[] = [];
@@ -448,6 +454,14 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
       assert.equal(url.origin, project);
       assert.equal(outbound.redirect, "error");
       assert.equal(outbound.headers.get("apikey"), publishableKey);
+      if (url.pathname === connectionPath) {
+        assert.equal(authorization, null);
+        assert.equal(outbound.headers.get("x-harbor-oauth-broker"), brokerKey);
+        const body = await outbound.json();
+        assert.deepEqual(Object.keys(body), ["p_id"]);
+        assert.ok([grant.id, bookingGrant.id].includes(body.p_id));
+        return Response.json(receiptBody);
+      }
       if (url.pathname === liveGrantPath) {
         assert.equal(authorization, null);
         assert.equal(outbound.headers.get("x-harbor-oauth-broker"), brokerKey);
@@ -1098,6 +1112,47 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
     ]);
   }
 
+  const check = "harbor_check_connection";
+  assert.ok(
+    tools.some((tool) => tool.name === check && tool.annotations?.readOnlyHint),
+  );
+  await assertChallenge(
+    rpc("tools/call", { name: check, arguments: {} }),
+    undefined,
+    401,
+    baseChallenge,
+  );
+  for (const oauth of [token, bookingToken]) {
+    const verified = await call(
+      check,
+      {},
+      { authorization: `Bearer ${oauth}` },
+    );
+    assert.deepEqual(verified.structuredContent, connectionReceipt);
+    assert.deepEqual(seen.splice(0), [
+      liveGrantPath,
+      liveGrantPath,
+      authPath,
+      connectionPath,
+    ]);
+  }
+  const spoof = await call(
+    check,
+    { client_id: "harbor-chatgpt" },
+    bookingHeaders,
+  );
+  assert.equal(spoof.isError, true);
+  assert.deepEqual(seen.splice(0), [liveGrantPath]);
+  receiptBody = { ...connectionReceipt, client_id: "harbor-chatgpt" };
+  const mismatch = await call(check, {}, bookingHeaders);
+  assert.equal(mismatch.isError, true);
+  assert.doesNotMatch(JSON.stringify(mismatch), /harbor-chatgpt/);
+  assert.deepEqual(seen.splice(0), [
+    liveGrantPath,
+    liveGrantPath,
+    authPath,
+    connectionPath,
+  ]);
   const legacy = await call("get", caseArgs, {
     authorization: `Bearer ${token}`,
   });

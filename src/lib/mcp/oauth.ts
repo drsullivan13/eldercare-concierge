@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { brokerRpc } from "./oauth-broker-store";
@@ -65,24 +66,25 @@ export async function resolveHarborAuth(
   }
 }
 
-export async function scopedWebsiteAccount(
+async function verifiedAccountGrant(
   authInfo: AuthInfo | undefined,
-  scope: string,
-): Promise<{ client: SupabaseClient; ownerId: string } | null> {
+  scope?: string,
+) {
   try {
     const config = oauthConfig();
     if (
       !config ||
       !authInfo ||
       authInfo.resource?.href !== config.resource ||
-      !authInfo.scopes.includes(scope)
+      (scope !== undefined && !authInfo.scopes.includes(scope))
     )
       return null;
     const stored = await liveGrant(config, authInfo.token);
     if (!stored) return null;
     const { grant, envelope } = stored;
     if (
-      !grant.scopes.some((granted) => granted === scope) ||
+      (scope !== undefined &&
+        !grant.scopes.some((granted) => granted === scope)) ||
       !sameScopes(authInfo.scopes, grant.scopes) ||
       authInfo.clientId !== grant.client ||
       authInfo.expiresAt !== grant.exp
@@ -101,11 +103,35 @@ export async function scopedWebsiteAccount(
       grant.exp <= now()
     )
       return null;
-    return {
-      client: projectClient(config, snapshot.accessToken),
-      ownerId: grant.owner,
-    };
+    return { config, grant, accessToken: snapshot.accessToken };
   } catch {
     return null;
   }
+}
+
+export async function scopedWebsiteAccount(
+  authInfo: AuthInfo | undefined,
+  scope: string,
+): Promise<{ client: SupabaseClient; ownerId: string } | null> {
+  const verified = await verifiedAccountGrant(authInfo, scope);
+  return verified
+    ? {
+        client: projectClient(verified.config, verified.accessToken),
+        ownerId: verified.grant.owner,
+      }
+    : null;
+}
+
+export async function checkAssistantConnection(authInfo: AuthInfo | undefined) {
+  const verified = await verifiedAccountGrant(authInfo);
+  if (!verified) return null;
+  const { config, grant } = verified;
+  const data = await brokerRpc(config, "verify_connection", { p_id: grant.id });
+  const receipt = z
+    .strictObject({
+      client_id: z.literal(grant.client),
+      last_verified_at: z.iso.datetime({ offset: true }),
+    })
+    .safeParse(data);
+  return receipt.success ? receipt.data : null;
 }
