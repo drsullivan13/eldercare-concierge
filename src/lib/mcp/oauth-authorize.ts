@@ -247,13 +247,15 @@ export async function authorize(request: Request) {
       "code_challenge",
       "code_challenge_method",
     ];
-    if (!exactParams(params, required)) {
-      const missing = required.filter((key) => !params.has(key));
+    // OAuth clients can include extension parameters. Only the fields above
+    // participate in authorization, and every parameter must be unique.
+    const missing = required.filter((key) => !params.has(key));
+    if (missing.length || new Set(params.keys()).size !== params.size) {
       return reject(
         "invalid_request",
         missing.length
           ? "Missing parameters: " + missing.join(", ")
-          : "Unexpected or repeated authorization parameters.",
+          : "Repeated authorization parameters.",
       );
     }
     if (params.get("response_type") !== "code")

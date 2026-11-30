@@ -559,6 +559,7 @@ test(
               ...defaults,
               client_id: "harbor-chatgpt",
               redirect_uri: chatgpt,
+              provider_extension: "ignored",
             }),
           ),
         );
