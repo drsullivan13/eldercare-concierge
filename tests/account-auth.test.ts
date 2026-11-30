@@ -98,26 +98,55 @@ function mocks(server = false) {
         return {
           contents: `export function createBrowserClient() {
               const h = window.__accountTest;
+              const accessToken = "family-account-test-token";
+              function hasAccountSession() {
+                return h.userId === "family-user";
+              }
+              function canReadAssistantAccess(token) {
+                return token === accessToken && hasAccountSession() && !h.userError;
+              }
               function request(method, args, result = {}) {
                 h.calls.push({ method, args });
                 if (h.throwRequest) return Promise.reject(new Error("private provider text"));
                 return Promise.resolve({ data: { session: null }, error: h.requestError
                   ? { status: 400, code: h.requestError, message: "private provider text" } : null, ...result });
               }
-              return { auth: {
-                getUser() {
-                  return request("getUser", [], {
-                    data: { user: h.userId ? { id: h.userId, email: "family@example.test" } : null },
-                    error: h.userError,
-                  });
+              return {
+                rpc(method, ...args) {
+                  return {
+                    async setHeader(name, value) {
+                      if (method === "harbor_family_assistant_access" && args.length === 0
+                        && name === "Authorization" && value === "Bearer " + accessToken
+                        && canReadAssistantAccess(accessToken)) {
+                        return { data: [], error: null };
+                      }
+                      return { data: null, error: new Error("Unsupported or unauthorized test RPC") };
+                    },
+                  };
                 },
-                updateUser(...args) {
-                  return request("updateUser", args, { error: h.updateError ? { message: "private provider text" } : null });
+                auth: {
+                  async getSession() {
+                    return { data: { session: hasAccountSession() ? { access_token: accessToken } : null }, error: null };
+                  },
+                  getUser(...args) {
+                    if (args.length > 0) {
+                      return Promise.resolve(canReadAssistantAccess(args[0])
+                        ? { data: { user: { id: h.userId, email: "family@example.test", is_anonymous: false } }, error: null }
+                        : { data: { user: null }, error: new Error("Invalid test session") });
+                    }
+                    return request("getUser", [], {
+                      data: { user: h.userId ? { id: h.userId, email: "family@example.test" } : null },
+                      error: h.userError,
+                    });
+                  },
+                  updateUser(...args) {
+                    return request("updateUser", args, { error: h.updateError ? { message: "private provider text" } : null });
+                  },
+                  resetPasswordForEmail(...args) { return request("resetPasswordForEmail", args); },
+                  signUp(...args) { return request("signUp", args); },
+                  signInWithPassword(...args) { return request("signInWithPassword", args, { data: { user: h.userId ? {id: h.userId} : null } }); },
                 },
-                resetPasswordForEmail(...args) { return request("resetPasswordForEmail", args); },
-                signUp(...args) { return request("signUp", args); },
-                signInWithPassword(...args) { return request("signInWithPassword", args, { data: { user: h.userId ? {id: h.userId} : null } }); },
-              } };
+              };
             }`,
         };
       });
@@ -351,6 +380,11 @@ test("account changes verify identity, pass current_password and retain the conf
       viewport: { width: 390, height: 844 },
     });
     await mount(page, "account");
+    await expect(
+      page.getByText("No assistants have active Harbor access.", {
+        exact: true,
+      }),
+    ).toBeVisible();
     await page
       .getByLabel("Current password", { exact: true })
       .fill("current-password");
