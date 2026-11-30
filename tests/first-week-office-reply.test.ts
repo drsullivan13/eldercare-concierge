@@ -130,6 +130,120 @@ function noConsole(t: TestContext) {
   });
 }
 
+async function renderReplyScript(previewBody: unknown) {
+  const html = await (await get(new Request(endpoint))).text();
+  const script = /<script\b[^>]*>([\s\S]*?)<\/script>/i.exec(html)?.[1];
+  assert.ok(script);
+  const location = new URL(endpoint + "#" + token);
+  const status = { textContent: "" };
+  const cost = { value: "" };
+  const terms = { checked: false };
+  const booking: {
+    checked: boolean;
+    addEventListener: (_type: string, callback: () => void) => void;
+    onChange?: () => void;
+  } = {
+    checked: false,
+    addEventListener(_type, callback) {
+      booking.onChange = callback;
+    },
+  };
+  const alternateDay = { value: "" };
+  const controls = { cost, terms, booking, alternate_day: alternateDay };
+  const offerButton = { textContent: "", value: "offer", disabled: false };
+  const buttons = [
+    offerButton,
+    { textContent: "", value: "decline", disabled: false },
+    { textContent: "", value: "alternate_day", disabled: false },
+  ];
+  const nodes: Record<string, { textContent: string }> = {
+    status,
+    shift: { textContent: "" },
+    terms: { textContent: "" },
+    "price-help": { textContent: "" },
+  };
+  type SubmitEvent = {
+    preventDefault(): void;
+    submitter?: { value: string };
+  };
+  let onSubmit: ((event: SubmitEvent) => Promise<void> | void) | undefined;
+  const form = {
+    hidden: true,
+    elements: {
+      namedItem(name: keyof typeof controls) {
+        return controls[name];
+      },
+    },
+    querySelector(selector: string) {
+      assert.equal(selector, 'button[value="offer"]');
+      return offerButton;
+    },
+    querySelectorAll(selector: string) {
+      assert.equal(selector, "button");
+      return buttons;
+    },
+    addEventListener(type: string, callback: (event: SubmitEvent) => void) {
+      if (type === "submit") onSubmit = callback;
+    },
+  };
+  const calls: { url: string; body: Record<string, unknown> }[] = [];
+  class FormDataMock {
+    has(name: string) {
+      return name === "terms"
+        ? terms.checked
+        : name === "booking" && booking.checked;
+    }
+    get(name: string) {
+      if (name === "cost") return cost.value;
+      if (name === "alternate_day") return alternateDay.value || null;
+      return null;
+    }
+  }
+  runInNewContext(script, {
+    location,
+    history: {
+      replaceState(_state: unknown, _title: string, url: string) {
+        location.href = new URL(url, location).href;
+      },
+    },
+    document: {
+      getElementById(id: string) {
+        return id === "reply" ? form : nodes[id];
+      },
+    },
+    FormData: FormDataMock,
+    async fetch(url: string, options: RequestInit) {
+      const body = JSON.parse(String(options.body)) as Record<string, unknown>;
+      calls.push({ url, body });
+      return body.operation === "preview"
+        ? Response.json(previewBody)
+        : Response.json({
+            recorded: true,
+            booked: body.allow_booking === true,
+            receipt,
+          });
+    },
+  });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  return {
+    calls,
+    form,
+    status,
+    cost,
+    terms,
+    booking,
+    offerButton,
+    priceHelp: nodes["price-help"],
+    async submit(value: string) {
+      assert.ok(onSubmit);
+      await onSubmit({
+        preventDefault() {},
+        submitter: { value },
+      });
+    },
+  };
+}
+
 test("GET ignores query and fragment data and HEAD serves headers only, without upstream requests", async (t) => {
   noConsole(t);
   const fetch = noFetch(t);
@@ -246,6 +360,74 @@ test("the local script scrubs the fragment before sending a same-path preview an
   assert.equal(serverFetch.mock.callCount(), 0);
 });
 
+test("the local script pre-fills confirmation quotes without booking until deliberate opt-in", async (t) => {
+  const serverFetch = noFetch(t);
+  const prices = [
+    [undefined, ""],
+    [0, "0.00"],
+    [18_025, "180.25"],
+    [maxCost, "1000000.00"],
+  ] as const;
+  for (const [quote_cents, expected] of prices) {
+    const response =
+      quote_cents === undefined ? shift : { ...shift, quote_cents };
+    const page = await renderReplyScript(response);
+    assert.equal(page.form.hidden, false);
+    assert.equal(page.cost.value, expected);
+    assert.equal(page.booking.checked, false);
+    assert.equal(page.terms.checked, false);
+    assert.equal(
+      page.calls.length,
+      1,
+      "loading a preview must not submit a reply",
+    );
+    assert.equal(page.calls[0].url, path);
+    assert.deepEqual(page.calls[0].body, preview);
+    if (quote_cents !== undefined) {
+      assert.match(page.priceHelp.textContent, /previous quote/i);
+      assert.match(page.priceHelp.textContent, /edit/i);
+      assert.match(page.status.textContent, /commit/i);
+      assert.match(page.status.textContent, /price/i);
+      assert.match(page.offerButton.textContent, /quote/i);
+    } else {
+      assert.match(page.status.textContent, /send a quote/i);
+      assert.doesNotMatch(page.priceHelp.textContent, /previous quote/i);
+    }
+    if (quote_cents === 0) {
+      await page.submit("offer");
+      assert.equal(page.calls.length, 1, "terms still require acknowledgment");
+      page.terms.checked = true;
+      await page.submit("offer");
+      assert.deepEqual(
+        page.calls.map(({ body }) => body),
+        [preview, offer],
+      );
+      assert.match(page.status.textContent, /no booking was made/i);
+    }
+  }
+  const editedQuote = await renderReplyScript({
+    ...shift,
+    quote_cents: 18_025,
+  });
+  editedQuote.cost.value = "275.09";
+  editedQuote.terms.checked = true;
+  assert.equal(editedQuote.booking.checked, false);
+  editedQuote.booking.checked = true;
+  editedQuote.booking.onChange?.();
+  assert.match(editedQuote.offerButton.textContent, /authorize.*booking/i);
+  await editedQuote.submit("offer");
+  assert.equal(editedQuote.calls.length, 2);
+  assert.deepEqual(editedQuote.calls[1].body, {
+    token,
+    operation: "respond",
+    outcome: "offer",
+    terms_ack: true,
+    allow_booking: true,
+    cost_cents: 27_509,
+  });
+  assert.equal(serverFetch.mock.callCount(), 0);
+});
+
 test("POST accepts only the exact canonical Origin and absent or same-origin Fetch Metadata", async (t) => {
   const upstream = t.mock.method(globalThis, "fetch", async () =>
     Response.json(shift),
@@ -315,6 +497,10 @@ test("POST rejects non-JSON, invalid UTF-8, and fields outside each operation's 
     { ...preview, operation: "respond" },
     { ...preview, outcome: "decline" },
     { ...preview, redirect: "https://foreign.example.test" },
+    { ...preview, quote_cents: 0 },
+    { ...offer, quote_cents: 0 },
+    { ...decline, quote_cents: 0 },
+    { ...alternate, quote_cents: 0 },
     ...[null, 123, [], "", "invalid", token + " ", "x".repeat(8193)].map(
       (invalid) => ({ ...preview, token: invalid }),
     ),
@@ -428,6 +614,9 @@ test("valid replies send only fixed credential-free JSON and preserve the worker
   };
   for (const [payload, expected, wireExpected] of [
     [preview, shift],
+    [preview, { ...shift, quote_cents: 0 }],
+    [preview, { ...shift, quote_cents: 18_025 }],
+    [preview, { ...shift, quote_cents: maxCost }],
     [decline, recorded],
     [alternate, recorded],
     [offer, { recorded: true, booked: false, receipt }],
@@ -467,7 +656,7 @@ test("valid replies send only fixed credential-free JSON and preserve the worker
     assert.equal(options?.cache, "no-store");
     assert.equal(options?.referrerPolicy, "no-referrer");
   }
-  assert.equal(fetch.mock.callCount(), 7);
+  assert.equal(fetch.mock.callCount(), 10);
 });
 
 test("POST preserves only exact worker error/status pairs, including the alternate-day message", async (t) => {
@@ -531,6 +720,11 @@ test("unexpected upstream results and transport failures are generic 5xx, withou
     { ...shift, shift: { ...shift.shift, window: 123 } },
     { ...shift, town: null },
     { ...shift, terms: [] },
+    ...[null, -1, 1.5, "18025", maxCost + 1].map((quote_cents) => ({
+      ...shift,
+      quote_cents,
+    })),
+    { ...shift, quote_cents: 0, worker_note: privateDetail },
   ])
     await invalid(Response.json(value));
   for (const value of [
@@ -542,12 +736,15 @@ test("unexpected upstream results and transport failures are generic 5xx, withou
     { ...recorded, booked: true },
     { ...recorded, booked: true, receipt: privateDetail },
     { ...recorded, booked: true, receipt, token },
+    { ...recorded, booked: false, receipt, quote_cents: 0 },
   ])
     await invalid(Response.json(value), offer);
   await invalid(Response.json({ ...recorded, booked: false }), offer);
   await invalid(Response.json({ ...recorded, booked: true }), commit);
   await invalid(Response.json({ ...recorded, receipt }), decline);
   await invalid(Response.json({ ...recorded, token }), alternate);
+  for (const input of [decline, alternate])
+    await invalid(Response.json({ ...recorded, quote_cents: 0 }), input);
   for (const [status, error] of [
     [400, alternateError + " "],
     [400, "Give a different calendar date"],
@@ -561,6 +758,12 @@ test("unexpected upstream results and transport failures are generic 5xx, withou
     await invalid(Response.json({ error }, { status }), alternate);
   await invalid(
     Response.json({ error: alternateError, token }, { status: 400 }),
+  );
+  await invalid(
+    Response.json(
+      { error: "invalid request", quote_cents: 0 },
+      { status: 400 },
+    ),
   );
   await invalid(Response.json(shift, { status: 201 }));
   await invalid(new Response(null, { status: 204 }));

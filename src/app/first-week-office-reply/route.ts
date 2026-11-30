@@ -37,6 +37,7 @@ const token = z
   .string()
   .max(8192)
   .regex(/^[\w-]+\.[\w-]{43}$/);
+const cents = z.number().int().min(0).max(100_000_000);
 const inputSchema = z.union([
   z.strictObject({ token, operation: z.literal("preview") }),
   z.discriminatedUnion("outcome", [
@@ -46,7 +47,7 @@ const inputSchema = z.union([
       outcome: z.literal("offer"),
       terms_ack: z.literal(true),
       allow_booking: z.boolean(),
-      cost_cents: z.number().int().min(0).max(100_000_000),
+      cost_cents: cents,
     }),
     z.strictObject({
       token,
@@ -71,6 +72,8 @@ const previewSchema = z.strictObject({
   }),
   town: z.string(),
   terms: z.string(),
+  // The signed worker includes this only for quote confirmation links.
+  quote_cents: cents.optional(),
 });
 const recorded = z.literal(true);
 const recordedSchema = z.strictObject({ recorded });
@@ -176,8 +179,8 @@ function replyPage(): Response {
     <input name="cost" type="text" inputmode="decimal" aria-describedby="price-help">
   </label>
   <p id="price-help">Enter the total in dollars, for example 180 or 180.25.</p>
-  <label><input type="checkbox" name="terms"> Our office can meet the requested terms.</label>
-  <label><input type="checkbox" name="booking"> I authorize Harbor to book this shift for our office at this total price and on the terms shown.</label>
+  <label><input type="checkbox" name="terms" autocomplete="off"> Our office can meet the requested terms.</label>
+  <label><input type="checkbox" name="booking" autocomplete="off"> I authorize Harbor to book this shift for our office at this total price and on the terms shown.</label>
   <button name="outcome" value="offer">Send quote</button>
   <button name="outcome" value="decline" formnovalidate>Decline shift</button>
   <details><summary>Available on a different day?</summary>
@@ -227,7 +230,17 @@ function replyPage(): Response {
       document.getElementById("shift").textContent = result.body.town + " · " + result.body.shift.day +
         " · " + result.body.shift.window + " (New Jersey time)";
       document.getElementById("terms").textContent = "Requested terms: " + result.body.terms;
-      status.textContent = "Send a quote, authorize booking, or decline this shift.";
+      if (result.body.quote_cents !== undefined) {
+        form.elements.namedItem("cost").value = (result.body.quote_cents / 100).toFixed(2);
+        document.getElementById("price-help").textContent =
+          "This is your office's previous quote. You can edit the total price before replying.";
+        form.elements.namedItem("terms").checked = false;
+        booking.checked = false;
+        updateOfferLabel();
+        status.textContent = "Harbor is asking whether your office can commit to this shift at this price and on the terms shown.";
+      } else {
+        status.textContent = "Send a quote, authorize booking, or decline this shift.";
+      }
       form.hidden = false;
     } catch {
       status.textContent = "Harbor is unavailable. Open the original link to try again.";
