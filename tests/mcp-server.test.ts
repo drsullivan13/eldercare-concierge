@@ -578,7 +578,15 @@ test("configured POST challenges account calls and keeps OAuth and first-week cr
   const readChallenge = `${baseChallenge}, scope="${readWorkspace}"`;
 
   const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
-  assert.ok(tools.some(({ name }) => name === getWorkspace));
+  assert.deepEqual(
+    tools.find(({ name }) => name === getWorkspace)?._meta?.securitySchemes,
+    [{ type: "oauth2", scopes: [readWorkspace] }],
+  );
+  assert.deepEqual(
+    tools.find(({ name }) => name === "harbor_consultation_summary")?._meta
+      ?.securitySchemes,
+    [{ type: "oauth2", scopes: [readBookings] }],
+  );
   assert.ok(tools.some(({ name }) => name === saveWorkspace));
   assert.ok(tools.some(({ name }) => name === prepareOffice));
   const publicLookup = await call("find_care", { zip: "07928", limit: 18 });

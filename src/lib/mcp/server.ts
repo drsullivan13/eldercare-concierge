@@ -15,7 +15,7 @@ import {
   harborOAuthAvailable,
   resolveHarborAuth,
 } from "./oauth";
-import { oauthConfig, scopeList, type OAuthConfig } from "./oauth-config";
+import { oauthConfig, type OAuthConfig } from "./oauth-config";
 import { registerPublicConsultation } from "./public-consultation";
 import { registerWebsiteTools } from "./website-tools";
 
@@ -464,28 +464,6 @@ function oauthChallenge(
   );
 }
 
-function registerAccountScopes(server: McpServer) {
-  const scopes = new Map<string, string>();
-  const registerTool = server.registerTool;
-  const register = registerTool.bind(server);
-  // Capture the registrar's static scope suffix without duplicating its tool list.
-  const capture: McpServer["registerTool"] = (name, config, callback) => {
-    const scope = / Requires ([a-z:-]+)\.$/.exec(config.description ?? "")?.[1];
-    const parsed = scopeList.safeParse([scope]);
-    if (!parsed.success)
-      throw new Error("Missing or invalid account tool scope.");
-    scopes.set(name, parsed.data[0]);
-    return register(name, config, callback);
-  };
-  server.registerTool = capture;
-  try {
-    registerWebsiteAccountTools(server);
-  } finally {
-    server.registerTool = registerTool;
-  }
-  return scopes;
-}
-
 const connectionTool = "harbor_check_connection";
 
 function registerConnectionCheck(server: McpServer) {
@@ -493,6 +471,7 @@ function registerConnectionCheck(server: McpServer) {
     connectionTool,
     {
       title: "Check Harbor connection",
+      _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
       description:
         "Check this assistant’s signed-in Harbor connection. Harbor records the time of this check so the family can see which assistant last connected. Any Harbor account permission is sufficient.",
       inputSchema: z.strictObject({}),
@@ -625,7 +604,9 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     const config = harborOAuthAvailable ? oauthConfig() : null;
     const authorization = request.headers.get("authorization") ?? "";
     const call = toolCall.safeParse(input);
-    const accountScopes = config ? registerAccountScopes(server) : undefined;
+    const accountScopes = config
+      ? registerWebsiteAccountTools(server)
+      : undefined;
     const scope = call.success
       ? accountScopes?.get(call.data.params.name)
       : undefined;

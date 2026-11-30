@@ -198,7 +198,7 @@ const replace = { ...write, destructiveHint: true, idempotentHint: false };
 const externalRead = { ...read, openWorldHint: true };
 const externalWrite = { ...write, openWorldHint: true };
 
-type Scope = Parameters<typeof scopedWebsiteAccount>[1];
+type Scope = keyof typeof import("./oauth-config").scopeDescriptions;
 type Account = NonNullable<Awaited<ReturnType<typeof scopedWebsiteAccount>>>;
 type Handler = (request: Request) => Promise<Response>;
 type Query = Record<string, string | undefined>;
@@ -337,6 +337,7 @@ export function registerWebsiteAccountTools(
   server: McpServer,
   authorize = scopedWebsiteAccount,
 ) {
+  const scopes = new Map<string, Scope>();
   function register<T extends Record<string, unknown>>(
     name: string,
     scope: Scope,
@@ -345,12 +346,14 @@ export function registerWebsiteAccountTools(
     annotations: ToolAnnotations,
     invoke: (input: NoInfer<T>, account: Account) => Promise<CallToolResult>,
   ) {
+    scopes.set(name, scope);
     server.registerTool(
       name,
       {
         description: `${description} Requires ${scope}.`,
         inputSchema,
         annotations,
+        _meta: { securitySchemes: [{ type: "oauth2", scopes: [scope] }] },
       },
       async (input: T, extra: { authInfo?: AuthInfo }) => {
         try {
@@ -745,4 +748,5 @@ export function registerWebsiteAccountTools(
         expectedOwner: account.ownerId,
       }),
   );
+  return scopes;
 }
