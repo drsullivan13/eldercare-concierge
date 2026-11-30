@@ -33,6 +33,10 @@ Stop any server using `.next` before rebuilding it. Playwright uses system Chrom
 
 Run focused tests while changing a module, then the complete relevant checks at integration. Tests should exercise behavior through a module's interface: search results, score exclusions, exported plans, request recovery and actual user actions. Avoid tests that merely repeat implementation details.
 
+## Vercel deployments
+
+The Vercel Git integration owns routine previews and production releases. After pushing a branch or merging to main, inspect the deployment attached to that commit. Running `vercel deploy` or `vercel --prod` alongside the Git deployment starts a second build. Reserve CLI deployments for an intentional recovery or a separately requested release.
+
 ## Code organization
 
 - Keep search requests, workspace persistence and provider evidence separate. A view should not need to know how local storage or a score calculation works.
