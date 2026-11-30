@@ -280,6 +280,32 @@ test("intake-question guidance points to the case-grant proposal or Harbor on iP
   assert.equal(fetch.mock.callCount(), 0);
 });
 
+test("server and care-week read guidance distinguish an arrival check from missed care", async (t) => {
+  t.after(configureOAuth());
+  const fetch = offline(t);
+  const hello = InitializeResultSchema.parse(
+    await jsonRpc("initialize", initialize),
+  );
+  const { tools } = ListToolsResultSchema.parse(await jsonRpc("tools/list"));
+  const weekRead = tools.find(({ name }) => name === "harbor_get_first_weeks");
+  assert.ok(weekRead);
+  for (const text of [hello.instructions ?? "", weekRead.description ?? ""]) {
+    assert.match(text, /awaiting_arrival means arrival has not been confirmed/);
+    assert.match(text, /Scheduled time alone does not prove missed care/);
+    assert.match(
+      text,
+      /only for an explicit family_reported_late: attribute the report to the family and give the recorded reported_at time/,
+    );
+    assert.match(text, /Do not promise office contact or a replacement/);
+    assert.match(
+      text,
+      /report a late arrival in Harbor on iPhone during the booked visit/,
+    );
+    assert.match(text, /Read grants do not authorize writes/);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
 test("initialize identifies Harbor and independent requests negotiate JSON or SSE", async (t) => {
   const fetch = offline(t);
   const hello = InitializeResultSchema.parse(

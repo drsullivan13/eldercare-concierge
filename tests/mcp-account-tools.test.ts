@@ -579,6 +579,23 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
                 "  Office reports arrival.\r\nFamily has not confirmed.  ",
               private_key: "hidden",
             },
+            {
+              id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              day: "2030-01-07",
+              window: "Morning",
+              status: "booked",
+              offer_id: other,
+              visit_status: "scheduled",
+              agreed_start_at: "2030-01-07T09:00:00-05:00",
+              agreed_end_at: "2030-01-07T10:00:00-05:00",
+              start_check: {
+                offer_id: other,
+                state: "family_reported_late",
+                starts_at: "2030-01-07T14:00:00Z",
+                ends_at: "2030-01-07T15:00:00Z",
+                reported_at: "2030-01-07T14:13:00Z",
+              },
+            },
           ],
           pending_office_reply: {
             owner: "harbor",
@@ -734,6 +751,13 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
       start_at: "2030-01-05T22:00:00-05:00",
       end_at: "2030-01-06T06:00:00-05:00",
     },
+  });
+  assert.deepEqual(structuredFields(care.shifts[2])?.start_check, {
+    offer_id: other,
+    state: "family_reported_late",
+    starts_at: "2030-01-07T14:00:00Z",
+    ends_at: "2030-01-07T15:00:00Z",
+    reported_at: "2030-01-07T14:13:00Z",
   });
   const loaded = await call("get_workspace");
   assert.deepEqual(loaded.structuredContent, {
