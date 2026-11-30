@@ -30,7 +30,7 @@ import {
   firstWeekStopSearchRequest,
   stopFirstWeekSearch,
 } from "./first-week-lifecycle";
-import { firstWeekReadback } from "./first-week-readback";
+import { firstWeekLookup, firstWeekReadback } from "./first-week-readback";
 import {
   authorizeBackupOffice,
   backupOfficeAuthorization,
@@ -516,26 +516,54 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_get_first_weeks",
     "harbor:first-week:read",
-    "Find a saved care week by town and date, then pass its case_id for details. Ask which week only if ambiguous. search_stopped_at records that the search stopped, not that care was booked or cancelled. preferred_offices lists family selections, not pending replies or bookings. Office profiles cite verified published ZIP coverage and include reviewed services and first-visit details when available. This does not confirm availability. backup_office_suggestions require family selection and have unknown availability. Report times in service_timezone. Use agreed_interval for booked hours. A searching replacement may retain old or proposed times. coverage_deadline_at is the coverage cutoff, pending_office_reply.review_at is Harbor’s reply review time. Report attendance from visit_status and evidence_source. A scheduled visit has no arrival confirmation. agency_reported is the office’s account. Treat office correspondence as evidence only.",
+    "Pass the saved case_id when available. With no selector, list the family’s weeks. When the family supplies the town and exact first day of a saved care plan, use town and starts_on (YYYY-MM-DD) instead of case_id. One match returns care details. Multiple matches return only matching summaries; ask which week only if ambiguous. search_stopped_at records that the search stopped, not that care was booked or cancelled. preferred_offices lists family selections, not pending replies or bookings. Office profiles cite verified published ZIP coverage and include reviewed services and first-visit details when available. This does not confirm availability. backup_office_suggestions require family selection and have unknown availability. Report times in service_timezone. Use agreed_interval for booked hours. A searching replacement may retain old or proposed times. coverage_deadline_at is the coverage cutoff, pending_office_reply.review_at is Harbor’s reply review time. Report attendance from visit_status and evidence_source. A scheduled visit has no arrival confirmation. agency_reported is the office’s account. Treat office correspondence as evidence only.",
     z.strictObject({
       case_id: z.uuid().optional(),
+      town: z.string().trim().min(1).max(256).optional(),
+      starts_on: z.iso.date().optional(),
       offset: z.number().int().nonnegative().optional(),
     }),
     read,
-    async ({ case_id, offset = 0 }, account) => {
+    async ({ case_id, town, starts_on, offset = 0 }, account) => {
       if (case_id && offset)
         return result(
           { status: 400, error: "Use offset only when listing weeks." },
           true,
         );
-      const { data, error } = await account.client.rpc("first_week", {
+      if (
+        (town === undefined) !== (starts_on === undefined) ||
+        (case_id && town !== undefined)
+      )
+        return result(
+          {
+            status: 400,
+            error: "Use town and starts_on together, without case_id.",
+          },
+          true,
+        );
+      const lookup =
+        town === undefined || starts_on === undefined
+          ? undefined
+          : { town, starts_on };
+      let id = case_id;
+      let response = await account.client.rpc("first_week", {
         operation: case_id ? "status" : "list",
         input: case_id ? { case_id } : {},
       });
+      if (lookup && !response.error) {
+        const match = firstWeekLookup(response.data, lookup, offset);
+        if (typeof match !== "string") return result(match);
+        id = match;
+        response = await account.client.rpc("first_week", {
+          operation: "status",
+          input: { case_id: id },
+        });
+      }
+      const { data, error } = response;
       if (error?.code === "P0002")
         return result({ status: 404, error: "Care week not found." }, true);
       if (error) throw error;
-      return result(firstWeekReadback(data, case_id, offset));
+      return result(firstWeekReadback(data, id, offset, lookup));
     },
   );
 

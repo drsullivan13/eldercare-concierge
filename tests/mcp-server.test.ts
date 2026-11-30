@@ -832,6 +832,8 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
     backup_office_eligible: true,
   };
   const rpcCalls: unknown[] = [];
+  let listRows: unknown[] = [];
+  let statusRow: typeof readback & { private_key?: string } = readback;
   let nextWriteResponse = () =>
     Response.json({
       ...readback,
@@ -873,7 +875,8 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
       assert.equal(outbound.method, "POST");
       const body = await outbound.json();
       rpcCalls.push(body);
-      if (body.operation === "status") return Response.json(readback);
+      if (body.operation === "list") return Response.json(listRows);
+      if (body.operation === "status") return Response.json(statusRow);
       return nextWriteResponse();
     },
   );
@@ -1001,6 +1004,175 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
   assert.equal(mismatched.structuredContent?.status, 503);
   assert.match(JSON.stringify(mismatched), /same request_id/);
   assert.deepEqual(rpcCalls.splice(0), [expected]);
+
+  await t.test(
+    "signed read resolves a saved week by town and exact start date",
+    async () => {
+      const selector = {
+        town: "  nEW \t pROVIDENCE  ",
+        starts_on: "2030-01-05",
+      };
+      const readAuth = auth(readGrant);
+      const lookup = (input: object) => call(readTool, input, readAuth);
+      const listCall = { operation: "list", input: {} };
+      const statusCall = { operation: "status", input: caseArgs };
+
+      await challenge(readTool, selector, {}, 401, readScope);
+      await challenge(readTool, selector, auth(writeGrant), 403, readScope);
+      assert.deepEqual(rpcCalls, []);
+
+      for (const invalid of [
+        { town: selector.town },
+        { starts_on: selector.starts_on },
+        { ...selector, town: " \t " },
+        { ...selector, starts_on: "" },
+        { ...selector, starts_on: "2030-1-05" },
+        { ...selector, starts_on: "2030-02-30" },
+        { ...selector, starts_on: "2030-01-05T00:00:00Z" },
+        { ...selector, starts_on: " 2030-01-05 " },
+        { ...selector, ...caseArgs },
+        { ...caseArgs, town: selector.town },
+        { ...caseArgs, starts_on: selector.starts_on },
+        { ...caseArgs, offset: 20 },
+      ]) {
+        assert.equal(
+          (await lookup(invalid)).isError,
+          true,
+          JSON.stringify(invalid),
+        );
+      }
+      assert.deepEqual(rpcCalls, []);
+
+      const summary = {
+        id: caseId,
+        revision: 6,
+        status: "searching",
+        town: "New   Providence",
+        starts_on: "2030-01-05",
+        next_action: "Wait for replies.",
+        next_shift: { day: "2030-01-06", window: "Morning" },
+      };
+      const timezone = { service_timezone: "America/New_York" };
+      const privateSummary = { ...summary, terms: "unpublished list terms" };
+      const idFor = (n: number) =>
+        `66666666-6666-4666-8666-${String(n).padStart(12, "0")}`;
+      const nearMisses = [
+        { starts_on: "2030-01-06" },
+        { town: "New Providence Township" },
+        { town: "New-Providence" },
+        { town: "Néw Providence" },
+      ];
+      const nonmatches = Array.from({ length: 20 }, (_, i) => ({
+        ...summary,
+        id: idFor(i),
+        ...nearMisses[i % nearMisses.length],
+      }));
+      listRows = [...nonmatches, privateSummary];
+      const fresh = {
+        ...readback,
+        revision: 8,
+        town: "NEW Providence",
+        starts_on: "2030-01-05",
+        terms: "Review the updated terms.",
+      };
+      statusRow = { ...fresh, private_key: "unpublished status metadata" };
+
+      const unique = await lookup(selector);
+      assert.equal(unique.isError, undefined);
+      assert.deepEqual(unique.structuredContent, {
+        care: { ...fresh, ...timezone },
+      });
+      assert.doesNotMatch(JSON.stringify(unique), /unpublished/);
+      assert.deepEqual(rpcCalls.splice(0), [listCall, statusCall]);
+
+      const byId = await lookup({ ...caseArgs, offset: 0 });
+      assert.deepEqual(byId, unique);
+      assert.deepEqual(rpcCalls.splice(0), [statusCall]);
+      const ordinaryList = await lookup({});
+      assert.equal(ordinaryList.isError, undefined);
+      assert.deepEqual(ordinaryList.structuredContent, {
+        weeks: nonmatches.map((row) => ({ ...row, ...timezone })),
+        next_offset: 20,
+      });
+      assert.deepEqual((await lookup({ offset: 20 })).structuredContent, {
+        weeks: [{ ...summary, ...timezone }],
+        next_offset: null,
+      });
+      assert.deepEqual(rpcCalls.splice(0), [listCall, listCall]);
+
+      const otherMatches = Array.from({ length: 20 }, (_, i) => ({
+        ...summary,
+        id: idFor(i + 20),
+        revision: 10 + i,
+      }));
+      listRows = [
+        { ...otherMatches[0], terms: "unpublished list terms" },
+        ...nonmatches,
+        ...otherMatches.slice(1).map((row) => ({
+          ...row,
+          terms: "unpublished list terms",
+        })),
+        privateSummary,
+      ];
+      for (const [offset, page, nextOffset] of [
+        [0, otherMatches, 20],
+        [20, [summary], null],
+      ] as const) {
+        const ambiguous = await lookup({ ...selector, offset });
+        assert.equal(ambiguous.isError, undefined);
+        assert.equal(ambiguous.structuredContent?.care, undefined);
+        assert.deepEqual(
+          ambiguous.structuredContent?.weeks,
+          page.map((row) => ({ ...row, ...timezone })),
+        );
+        assert.equal(ambiguous.structuredContent?.next_offset, nextOffset);
+        assert.doesNotMatch(JSON.stringify(ambiguous), /unpublished/);
+        assert.deepEqual(rpcCalls.splice(0), [listCall]);
+      }
+
+      listRows = nonmatches;
+      const none = await lookup(selector);
+      assert.equal(none.isError, undefined);
+      assert.deepEqual(none.structuredContent, {
+        weeks: [],
+        next_offset: null,
+      });
+      assert.deepEqual(rpcCalls.splice(0), [listCall]);
+
+      listRows = [...nonmatches, privateSummary];
+      for (const mismatch of [
+        { id: idFor(999) },
+        { town: "Mismatched Town" },
+        { starts_on: "2030-01-06" },
+      ]) {
+        statusRow = {
+          ...fresh,
+          ...mismatch,
+          terms: "private mismatched terms",
+          next_action: "private mismatched action",
+        };
+        const rejected = await lookup(selector);
+        assert.equal(rejected.isError, true, JSON.stringify(mismatch));
+        assert.equal(rejected.structuredContent?.care, undefined);
+        assert.doesNotMatch(
+          JSON.stringify(rejected),
+          /private mismatched|Mismatched Town/,
+        );
+        assert.deepEqual(rpcCalls.splice(0), [listCall, statusCall]);
+      }
+
+      const published = tools.find(({ name }) => name === readTool);
+      assert.ok(published);
+      assert.deepEqual(published._meta?.securitySchemes, [
+        { type: "oauth2", scopes: [readScope] },
+      ]);
+      assert.match(published.description ?? "", /first day/i);
+      assert.match(
+        published.description ?? "",
+        /saved (?:care |first-week )?(?:plan|week)/i,
+      );
+    },
+  );
 });
 
 test("configured POST challenges account calls and keeps OAuth and first-week credentials separate", async (t) => {

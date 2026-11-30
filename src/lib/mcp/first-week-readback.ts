@@ -21,6 +21,20 @@ const week = z.object({
   search_stopped_at: searchStoppedAt.optional().catch(undefined),
 });
 const summary = week.extend({ next_shift: window.nullish() });
+const summaries = z.array(summary);
+type WeekLookup = Pick<z.infer<typeof week>, "town" | "starts_on">;
+
+function normalizeTown(town: string) {
+  return town.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function matchesWeek(row: WeekLookup, lookup: WeekLookup) {
+  return (
+    row.starts_on === lookup.starts_on &&
+    normalizeTown(row.town) === normalizeTown(lookup.town)
+  );
+}
+
 const amount = z.number().int().nonnegative();
 const serviceTimezone = "America/New_York";
 const agreedTimestamp = z.iso.datetime({ offset: true });
@@ -173,14 +187,39 @@ function projectWeek<T extends { search_stopped_at?: string }>({
   };
 }
 
+function summaryPage(weeks: z.infer<typeof summaries>, offset: number) {
+  const end = offset + 20;
+  return {
+    weeks: weeks.slice(offset, end).map(projectWeek),
+    next_offset: end < weeks.length ? end : null,
+  };
+}
+
+export function firstWeekLookup(
+  data: unknown,
+  lookup: WeekLookup,
+  offset: number,
+) {
+  const matches = summaries
+    .parse(data)
+    .filter((row) => matchesWeek(row, lookup));
+  return matches.length === 1 && offset === 0
+    ? matches[0].id
+    : summaryPage(matches, offset);
+}
+
 export function firstWeekReadback(
   data: unknown,
   id: string | undefined,
   offset: number,
+  lookup?: WeekLookup,
 ) {
   if (id) {
     const care = details.parse(data);
-    if (care.id.toLowerCase() !== id.toLowerCase())
+    if (
+      care.id.toLowerCase() !== id.toLowerCase() ||
+      (lookup && !matchesWeek(care, lookup))
+    )
       throw new Error("Mismatched care week");
     const unresolvedIds: string[] = [];
     const preferredOffices = care.preferred_provider_ids.flatMap(
@@ -212,10 +251,6 @@ export function firstWeekReadback(
       },
     };
   }
-  const weeks = z.array(summary).parse(data);
-  const end = offset + 20;
-  return {
-    weeks: weeks.slice(offset, end).map(projectWeek),
-    next_offset: end < weeks.length ? end : null,
-  };
+  const { weeks, next_offset } = summaryPage(summaries.parse(data), offset);
+  return { weeks, next_offset };
 }
