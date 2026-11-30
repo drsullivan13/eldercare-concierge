@@ -35,8 +35,9 @@ const readOnly = {
   idempotentHint: true,
   openWorldHint: false,
 };
-const savedWeekGuidance =
-  "For saved-week consultation questions, use harbor_get_first_weeks to read the current terms if authorized. Do not create a standalone send ticket for a saved week, even if the family expresses interest. Do not ask the family for case IDs or other private case information. This public preview does not verify saved-week permissions.";
+export const savedWeekInquiryGuidance =
+  "For a one-time inquiry about care availability for a draft, read the exact saved case and latest revision with harbor_get_first_weeks. Use published office and channel facts from find_care and prepare_consultation for the chosen office and saved service ZIP. If you cannot verify the draft, ZIP coverage or Harbor email support for this office, do not send or switch channels. Show the exact recipient (one named local office, not the brand), the fixed subject “Harbor care availability inquiry”, and the exact plain-text message. Do not guess the recipient's email address. Disclose that Harbor shares the verified Harbor account email with that office for replies. Ask for explicit approval of this exact one-time exception, even if the draft prohibits outreach. Generic interest is not approval. If the family already approved the exact recipient, subject, message and email sharing for this case revision, do not ask again. Use harbor_send_first_week_inquiry with a stable request_id and keep every argument unchanged for an exact retry. If the outcome is uncertain, use harbor_get_first_week_inquiry with the same case_id and request_id to check status; do not resend. Inquiry approval does not amend the draft, start the week or authorize booking or a fallback channel or office.";
+const savedWeekGuidance = `For saved-week consultation questions, use harbor_get_first_weeks to read the current terms if authorized. Do not create a standalone send ticket or use standalone booking for a saved week, even if the family expresses interest. Do not ask the family for case IDs or other private case information. This public preview does not verify saved-week permissions. Use its published facts, not the standalone submission_request or route actions, for a saved-week inquiry. ${savedWeekInquiryGuidance}`;
 const standalonePreparation =
   'Only if the family explicitly wants to proceed with a separate standalone consultation, use harbor_prepare_office_contact with context: { kind: "standalone" } and Harbor OAuth booking write access for the exact verified office and ZIP, or use a matching signed-in Harbor app handoff.';
 const eastern = new Intl.DateTimeFormat("en-US", {
@@ -147,7 +148,7 @@ export function registerPublicConsultation(
     "find_care",
     {
       description:
-        "Find offices with published ZIP coverage. Where reviewed, published_services and first_visit cite the local office. Confirm availability for the requested shift directly with the office. Optional regional_leads publish a broader service area and require confirmation for the family’s address. Keep them separate from exact ZIP matches. Use prepare_consultation for the chosen office. The optional review link shows Harbor contact options; opening it does not authorize outreach or book care. For an authorized saved first-week plan, use harbor_start_first_week with account consent or start with an approved case grant.",
+        "Find offices with published ZIP coverage. Where reviewed, published_services and first_visit cite the local office. These facts do not establish availability for a requested shift. Optional regional_leads publish a broader service area and require confirmation for the family’s address. Keep them separate from exact ZIP matches. Use prepare_consultation for the chosen office’s published routes. For a saved draft, use these facts to preview a one-office inquiry, not standalone outreach. The optional review link shows Harbor contact options; opening it does not authorize outreach or book care.",
       inputSchema: z
         .object({
           zip: serviceZip,

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { brokerRpc } from "../src/lib/mcp/oauth-broker-store";
+import { scopes } from "../src/lib/mcp/oauth-config";
 
 const brokerHeader = "x-harbor-oauth-broker";
 const newKey = () => randomBytes(32).toString("base64url");
@@ -37,6 +38,7 @@ test("the broker scopes storage access without changing consent or PKCE roles", 
       "20261130071225_first_week_withdraw_consent.sql",
       "20261130035827_harbor_mcp_revocation.sql",
       "20261130071226_first_week_stop_search_consent.sql",
+      "20261130112742_first_week_inquiry_consent.sql",
     ]) {
       await db.exec(
         readFileSync(
@@ -76,7 +78,7 @@ test("the broker scopes storage access without changing consent or PKCE roles", 
       p_client: "harbor-claude",
       p_redirect: "https://claude.ai/api/mcp/auth_callback",
       p_resource: "https://harbor.example/api/mcp",
-      p_scopes: ["harbor:workspace:read"],
+      p_scopes: scopes,
       p_state: "fixture-state",
       p_challenge: hash(verifier).digest("base64url"),
     };

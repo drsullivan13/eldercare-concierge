@@ -75,7 +75,7 @@ function managedRoute(id: string): Route | undefined {
         next_tool: "harbor_consultation_availability",
         after_approval_tool: "harbor_book_consultation",
         instructions:
-          "Preview consultation openings in the family's preferred window. Before booking, show the office, time window, contact details, and email sharing, and get explicit approval. Only a confirmed booking receipt establishes the appointment.",
+          "For a separate standalone consultation, preview openings in the family's preferred window. Before booking, show the office, time window, contact details, and email sharing, and get explicit approval. Only a confirmed booking receipt establishes the appointment.",
       };
     }
     if (phoneConsultationConfigured(id)) {
@@ -85,7 +85,7 @@ function managedRoute(id: string): Route | undefined {
         next_tool: "harbor_get_consultations",
         after_approval_tool: "harbor_book_consultation",
         instructions:
-          "Check the family's existing booking state first. Show the office, preferred window, callback number, email sharing, and proposed Harbor call. Obtain explicit approval before requesting the call. A pending callback is not a confirmed appointment.",
+          "For a separate standalone consultation, check the family's existing booking state first. Show the office, preferred window, callback number, email sharing, and proposed Harbor call. Obtain explicit approval before requesting the call. A pending callback is not a confirmed appointment.",
       };
     }
   } catch {
@@ -115,7 +115,7 @@ export function consultationRoutes(
         after_approval_tool: "harbor_book_public_form_consultation",
       }),
       instructions: office
-        ? "Read the latest request and office terms. Present the full current consent and note, office, window and contact details for explicit approval before queuing. Check the returned status before promising a booked time. Queue acceptance alone does not verify that the worker is running."
+        ? "For a separate standalone consultation, read the latest request and office terms. Present the full current consent and note, office, window and contact details for explicit approval before queuing. Check the returned status before promising a booked time. Queue acceptance alone does not verify that the worker is running."
         : "Current office terms can be reviewed. Verify coverage for the family’s address before recommending submission.",
     });
   }
@@ -127,7 +127,7 @@ export function consultationRoutes(
       channel: "email",
       state: "unavailable",
       instructions:
-        "Harbor cannot email this office right now. Show the unsent inquiry and offer any other documented route.",
+        "Harbor cannot email this office right now. Show the unsent inquiry. Offer other documented routes only for a separate standalone consultation, never as a fallback for a saved-week inquiry.",
     });
   } else if (office)
     routes.push({

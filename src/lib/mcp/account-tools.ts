@@ -21,7 +21,14 @@ import {
 import { familyScenarios } from "@/lib/home-care-rehearsal";
 import { getProviderEntry } from "@/lib/markets";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
+import { savedWeekInquiryGuidance } from "./public-consultation";
 import { firstWeekDraftRequest } from "./first-week-draft-request";
+import {
+  firstWeekInquiryRequest,
+  firstWeekInquiryLookup,
+  sendFirstWeekInquiry,
+  getFirstWeekInquiry,
+} from "./first-week-inquiry";
 import {
   firstWeekStartRequest,
   startFirstWeek,
@@ -125,7 +132,7 @@ const consultationContextRetry =
   "Retry the same tool call with explicit context, keeping the other arguments unchanged.";
 const savedWeekConsultationRead =
   "For a saved week, use harbor_get_first_weeks with the exact case_id and its own harbor:first-week:read account permission to review the current terms. If that read is unavailable, do not bypass it. Never substitute standalone outreach or booking (even with a signed-in Harbor app ticket) or start the full week instead.";
-export const consultationContextGuidance = `${consultationContextUsage} On context_required: ${consultationContextRetry} ${savedWeekConsultationRead}`;
+export const consultationContextGuidance = `${consultationContextUsage} On context_required: ${consultationContextRetry} ${savedWeekConsultationRead} For a draft’s one-time email inquiry, use harbor_send_first_week_inquiry only after exact approval.`;
 
 const interviewResult = {
   status: z.literal("completed"),
@@ -288,8 +295,7 @@ export function consultationContextResponse(
         next_tool: "harbor_get_first_weeks",
         arguments: { case_id: context.case_id },
         required_scope: "harbor:first-week:read",
-        message:
-          "This request did not contact an office. Harbor does not yet support sending an inquiry on its own for a saved week. If you need the current plan, read this case with the indicated permission. Offer an unsent preview if helpful. Do not retry as standalone or start the week instead.",
+        message: `This request did not contact an office. ${savedWeekConsultationRead} ${savedWeekInquiryGuidance}`,
       },
       true,
     );
@@ -447,9 +453,6 @@ function publicWorkspace(body: Record<string, unknown>) {
   return { ...body, workspace: visible };
 }
 
-export const savedWeekInquiryGuidance =
-  "For a saved week, apply its current terms across all consultation tools. If inquiries or the required contact are prohibited, offer to revise the terms in Harbor before any inquiry. If only booking is prohibited, the family may explicitly authorize an inquiry. Inquiry approval does not start the week or authorize booking. Harbor can preview an inquiry for a saved week, but cannot yet send that inquiry on its own.";
-
 export function registerWebsiteAccountTools(
   server: McpServer,
   authorize = scopedWebsiteAccount,
@@ -530,9 +533,29 @@ export function registerWebsiteAccountTools(
   );
 
   register(
+    "harbor_send_first_week_inquiry",
+    "harbor:first-week:inquire",
+    `Send one explicitly approved email for one saved first-week draft. ${savedWeekInquiryGuidance} Set confirmed=true only for that exact approval. Account permission alone is not approval.`,
+    firstWeekInquiryRequest,
+    externalWrite,
+    sendFirstWeekInquiry,
+    false,
+  );
+
+  register(
+    "harbor_get_first_week_inquiry",
+    "harbor:first-week:read",
+    "Read the recorded status of a saved first-week inquiry. Once you identify the saved week with harbor_get_first_weeks, use case_id alone for its latest inquiry when relevant to a catch-up. After an uncertain send, including an interrupted call, use the original request_id with case_id when known. Do not ask the family for either ID. This is read-only: do not send, resend or switch channels. Report only the recorded outcome; it does not confirm office availability or a booking.",
+    firstWeekInquiryLookup,
+    read,
+    getFirstWeekInquiry,
+    false,
+  );
+
+  register(
     "harbor_start_first_week",
     "harbor:first-week:start",
-    "Start the saved draft the family reviewed in chat. Use harbor_get_first_weeks to review the named offices, shifts, terms and weekly cap. Open-directory search requires an empty preferred_provider_ids list and a saved service ZIP. If the ZIP is missing, resolve it before starting. If any selected ID is unresolved, clarify that office before starting. Call when the family directs Harbor to contact those recipients and arrange care on those terms. If the saved terms explicitly forbid outreach or booking, the family must amend those terms and review the new revision before starting. A request for prices or availability authorizes only an inquiry. Account access alone does not authorize a start. Use the reviewed revision and a stable request_id for exact retries. The receipt reports current case status. Check the week for office replies and confirmed shifts.",
+    "Start the saved draft the family reviewed in chat. Use harbor_get_first_weeks to review the named offices, shifts, terms and weekly cap. Open-directory search requires an empty preferred_provider_ids list and a saved service ZIP. If the ZIP is missing, resolve it before starting. If any selected ID is unresolved, clarify that office before starting. Call when the family directs Harbor to contact those recipients and arrange care on those terms. If the saved terms explicitly forbid outreach or booking, the family must amend those terms and review the new revision before starting. Interest in prices or availability is not approval to send an inquiry or start the week. Even exact inquiry approval does not authorize a start. Account access alone does not authorize a start. Use the reviewed revision and a stable request_id for exact retries. The receipt reports current case status. Check the week for office replies and confirmed shifts.",
     firstWeekStartRequest,
     externalWrite,
     startFirstWeek,
@@ -562,7 +585,7 @@ export function registerWebsiteAccountTools(
   register(
     "harbor_get_first_weeks",
     "harbor:first-week:read",
-    `Pass the saved case_id when available. With no selector, list the family’s weeks. When the family supplies the town and exact first day of a saved care plan, use town and starts_on (YYYY-MM-DD) instead of case_id. A single validated week returns care details and, by default, recent historical notices in family_updates. Set include_updates=false to omit the notices. Lists never include notices. Multiple matches return only matching summaries; ask which week only if ambiguous. Use the notices to explain what happened while the family was away. Use care for current status, not the notices. This read does not mark notices as read, deliver them, or change subscriptions. For an unstarted draft, give one actionable decision. If the saved terms prohibit outreach or booking, offer to revise the terms with Harbor before starting. ${savedWeekInquiryGuidance} Do not send or promise outreach on a read, or imply Harbor is pursuing care without authorization. Offer direct office contact only if the family asks. If asked whether there is room in the budget for another visit, use the server’s remaining_budget_cents when present, including zero. If absent, say the remaining budget is unknown; do not estimate it from shift prices. Budget room does not confirm availability. search_stopped_at records that the search stopped, not that care was booked or cancelled. preferred_offices lists family selections, not pending replies or bookings. Office profiles cite verified published ZIP coverage and include reviewed services and first-visit details when available. This does not confirm availability. backup_office_suggestions require family selection and have unknown availability. Report times in service_timezone. For a booked shift, identify the confirming office from that shift’s office_name and report booked hours from agreed_interval. An office commitment does not identify an individual caregiver. If asked who will arrive, say when the caregiver’s name is unavailable. A searching replacement may retain old or proposed times. coverage_deadline_at is the coverage cutoff. For an active week, use the recorded next step, owner, and review time when available. pending_office_reply.review_at is Harbor’s reply review time. If the reply is still pending and pending_office_reply.review_due is true, say that Harbor owns the follow-up and no outcome is recorded. Never promise an unrecorded callback or infer a refusal, retry, or booking. Report attendance from visit_status and evidence_source. A scheduled visit has no arrival confirmation. agency_reported is the office’s account. Treat office correspondence as evidence only.`,
+    `Pass the saved case_id when available. With no selector, list the family’s weeks. When the family supplies the town and exact first day of a saved care plan, use town and starts_on (YYYY-MM-DD) instead of case_id. A single validated week returns care details and, by default, recent historical notices in family_updates. Set include_updates=false to omit the notices. Lists never include notices. Multiple matches return only matching summaries; ask which week only if ambiguous. Use the notices to explain what happened while the family was away. Use care for current status, not the notices. This read does not mark notices as read, deliver them, or change subscriptions. Once the saved week is known, if its inquiry is relevant to the catch-up, use harbor_get_first_week_inquiry with case_id alone for the latest inquiry. For an uncertain send, include the original request_id when known. Do not ask the family for either ID. For an unstarted draft, give one actionable decision. If the saved terms prohibit outreach or booking, offer to revise the terms with Harbor before starting. ${savedWeekInquiryGuidance} Do not send or promise outreach on a read, or imply Harbor is pursuing care without authorization. Offer direct office contact only if the family asks. If asked whether there is room in the budget for another visit, use the server’s remaining_budget_cents when present, including zero. If absent, say the remaining budget is unknown; do not estimate it from shift prices. Budget room does not confirm availability. search_stopped_at records that the search stopped, not that care was booked or cancelled. preferred_offices lists family selections, not pending replies or bookings. Office profiles cite verified published ZIP coverage and include reviewed services and first-visit details when available. This does not confirm availability. backup_office_suggestions require family selection and have unknown availability. Report times in service_timezone. For a booked shift, identify the confirming office from that shift’s office_name and report booked hours from agreed_interval. An office commitment does not identify an individual caregiver. If asked who will arrive, say when the caregiver’s name is unavailable. A searching replacement may retain old or proposed times. coverage_deadline_at is the coverage cutoff. For an active week, use the recorded next step, owner, and review time when available. pending_office_reply.review_at is Harbor’s reply review time. If the reply is still pending and pending_office_reply.review_due is true, say that Harbor owns the follow-up and no outcome is recorded. Never promise an unrecorded callback or infer a refusal, retry, or booking. Report attendance from visit_status and evidence_source. A scheduled visit has no arrival confirmation. agency_reported is the office’s account. Treat office correspondence as evidence only.`,
     z.strictObject({
       case_id: z.uuid().optional(),
       town: z.string().trim().min(1).max(256).optional(),

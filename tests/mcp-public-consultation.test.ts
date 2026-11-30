@@ -304,6 +304,21 @@ function assertSavedWeekGuidance(value: unknown) {
   assert.match(guidance, /do not.*standalone.*ticket/i);
   assert.match(guidance, /do not ask.*case (?:IDs|information)/i);
   assert.match(guidance, /does not verify saved.week permissions/i);
+  assert.match(
+    guidance,
+    /published facts, not the standalone submission_request or route actions/i,
+  );
+  assert.match(guidance, /show the exact recipient.*one named local office/i);
+  assert.match(
+    guidance,
+    /cannot verify the draft, ZIP coverage or Harbor email support for this office, do not send or switch channels/i,
+  );
+  assert.match(guidance, /ask for explicit approval/i);
+  assert.match(guidance, /harbor_send_first_week_inquiry.*stable request_id/i);
+  assert.match(
+    guidance,
+    /harbor_get_first_week_inquiry.*same case_id and request_id.*do not resend/i,
+  );
 }
 
 test("public preview keeps saved-week questions out of standalone preparation", async (t) => {

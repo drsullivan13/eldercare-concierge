@@ -58,6 +58,17 @@ async function checkConsultationContext(
     },
     label,
   );
+  assert.match(message, /did not contact an office/i, label);
+  assert.match(
+    message,
+    /never substitute standalone outreach or booking/i,
+    label,
+  );
+  assert.match(
+    message,
+    /harbor_send_first_week_inquiry.*stable request_id/i,
+    label,
+  );
 
   for (const context of [
     null,
@@ -869,12 +880,21 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
     args: Record<string, unknown>,
     label: string,
   ) {
-    const before = { fetches, ownerChecks };
+    const before = {
+      fetches,
+      ownerChecks,
+      schedulerReads,
+      submissions: submitted.length,
+    };
     await checkConsultationContext(
       (patch) => call(name, { ...args, ...patch }),
       label,
     );
-    assert.deepEqual({ fetches, ownerChecks }, before, label);
+    assert.deepEqual(
+      { fetches, ownerChecks, schedulerReads, submissions: submitted.length },
+      before,
+      label,
+    );
   }
   for (const channel of ["calendly", "phone"]) {
     const body = {
@@ -1199,6 +1219,7 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
     "harbor_draft_first_week",
     "harbor_get_consultation_calendar",
     "harbor_get_consultations",
+    "harbor_get_first_week_inquiry",
     "harbor_get_first_weeks",
     "harbor_get_office_updates",
     "harbor_get_outreach_bookings",
@@ -1213,10 +1234,49 @@ test("SDK account allowlist rejects unauthenticated calls and cannot run unconfi
     "harbor_record_outreach_followup",
     "harbor_save_workspace",
     "harbor_send_consultation_invite",
+    "harbor_send_first_week_inquiry",
     "harbor_start_first_week",
     "harbor_stop_first_week_search",
     "harbor_withdraw_first_week",
   ]);
+
+  const weekRead = tools.find(({ name }) => name === "harbor_get_first_weeks");
+  const inquiryRead = tools.find(
+    ({ name }) => name === "harbor_get_first_week_inquiry",
+  );
+  const inquirySend = tools.find(
+    ({ name }) => name === "harbor_send_first_week_inquiry",
+  );
+  assert.ok(weekRead && inquiryRead && inquirySend);
+  assert.match(
+    weekRead.description ?? "",
+    /saved week is known.*catch-up.*harbor_get_first_week_inquiry with case_id alone.*latest inquiry/i,
+  );
+  for (const tool of [weekRead, inquiryRead]) {
+    assert.match(
+      tool.description ?? "",
+      /uncertain send.*original request_id.*known/i,
+    );
+    assert.match(
+      tool.description ?? "",
+      /do not ask the family for either ID/i,
+    );
+  }
+  assert.match(
+    inquiryRead.description ?? "",
+    /read-only: do not send, resend or switch channels/i,
+  );
+  assert.deepEqual(inquiryRead.inputSchema.required, ["case_id"]);
+  assert.ok(inquirySend.inputSchema.required?.includes("request_id"));
+  for (const [tool, scope, readOnly] of [
+    [inquiryRead, "harbor:first-week:read", true],
+    [inquirySend, "harbor:first-week:inquire", false],
+  ] as const) {
+    assert.deepEqual(tool._meta?.securitySchemes, [
+      { type: "oauth2", scopes: [scope] },
+    ]);
+    assert.equal(tool.annotations?.readOnlyHint, readOnly);
+  }
 
   const workspace = await client.callTool({
     name: "harbor_get_workspace",

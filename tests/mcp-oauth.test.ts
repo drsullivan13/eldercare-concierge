@@ -20,6 +20,7 @@ import { GET as resume } from "../src/app/mcp-consent/route";
 import { GET as issuerMetadata } from "../src/app/.well-known/oauth-authorization-server/api/mcp-auth/route";
 import { GET as resourceMetadata } from "../src/app/.well-known/oauth-protected-resource/api/mcp/route";
 import { resolveHarborAuth, scopedWebsiteAccount } from "../src/lib/mcp/oauth";
+import { scopes } from "../src/lib/mcp/oauth-config";
 import { safeRelativeRedirect } from "../src/lib/workspace";
 import { launchWorkspaceBrowser } from "./helpers/workspace-browser";
 
@@ -36,9 +37,12 @@ const backupOffice = "harbor:first-week:authorize-backup-office";
 const firstWeekWithdraw = "harbor:first-week:withdraw";
 const firstWeekStart = "harbor:first-week:start";
 const firstWeekDraft = "harbor:first-week:draft";
+const firstWeekInquire = "harbor:first-week:inquire";
 const firstWeekStopSearch = "harbor:first-week:stop-search";
 const draftConsent =
   "Save an unsent first-week care draft without starting the care week or contacting any offices.";
+const inquiryConsent =
+  "Send one inquiry for the exact revision of your saved first-week draft, only after you explicitly review and approve the message and receiving office. This does not start the care week or arrange or book care.";
 const stopSearchConsent =
   "Stop looking for more care for this week at your direction, without requesting cancellation of any care already booked.";
 const verifier = randomBytes(32).toString("base64url");
@@ -557,18 +561,20 @@ test(
           "harbor:inquiry-facts:read",
           "harbor:inquiry-facts:write",
         ];
-        assert.equal(as.scopes_supported.length, 16);
-        assert.ok(as.scopes_supported.includes(firstWeekStopSearch));
+        const beforeInquiry = [
+          firstWeekRead,
+          backupOffice,
+          firstWeekDraft,
+          firstWeekStart,
+          firstWeekWithdraw,
+          ...previousScopes.slice(2),
+          firstWeekStopSearch,
+        ];
         assert.deepEqual(
-          as.scopes_supported.filter(
-            (scope: string) =>
-              scope !== firstWeekDraft &&
-              scope !== firstWeekStart &&
-              scope !== firstWeekWithdraw &&
-              scope !== firstWeekStopSearch,
-          ),
-          previousScopes,
+          [...as.scopes_supported].sort(),
+          [...beforeInquiry, firstWeekInquire].sort(),
         );
+        assert.deepEqual(as.scopes_supported, scopes);
 
         for (const [key, value, expected] of [
           ["client_id", "attacker", null],
@@ -648,8 +654,8 @@ test(
             "utf8",
           ),
         );
-        const fifteen = as.scopes_supported.filter(
-          (scope: string) => scope !== firstWeekStopSearch,
+        const fifteen = beforeInquiry.filter(
+          (scope) => scope !== firstWeekStopSearch,
         );
         const priorScopes = fifteen.filter(
           (scope: string) =>
@@ -685,7 +691,7 @@ test(
         const beforeMigration = await start(
           new URLSearchParams({
             ...defaults,
-            scope: as.scopes_supported.join(" "),
+            scope: beforeInquiry.join(" "),
           }),
         );
         assert.equal(beforeMigration.status, 503);
@@ -693,6 +699,31 @@ test(
         await db.exec(
           readFileSync(
             "supabase/migrations/20261130071226_first_week_stop_search_consent.sql",
+            "utf8",
+          ),
+        );
+        const legacyConsent = await requestScopes(beforeInquiry);
+        assert.match(
+          legacyConsent.html,
+          /Read your saved first-week care plans/,
+        );
+        assert.match(
+          legacyConsent.html,
+          /Let Harbor try one additional office you select and book uncovered shifts/,
+        );
+        assert.ok(legacyConsent.html.includes(draftConsent));
+        assert.ok(legacyConsent.html.includes(stopSearchConsent));
+        assert.ok(!legacyConsent.html.includes(firstWeekInquire));
+        const legacyGrant = await approveScopes(legacyConsent, beforeInquiry);
+
+        const beforeInquiryMigration = await start(
+          new URLSearchParams({ ...defaults, scope: scopes.join(" ") }),
+        );
+        assert.equal(beforeInquiryMigration.status, 503);
+        assert.equal(requests.at(-1)?.operation, "start");
+        await db.exec(
+          readFileSync(
+            "supabase/migrations/20261130112742_first_week_inquiry_consent.sql",
             "utf8",
           ),
         );
@@ -707,7 +738,11 @@ test(
           );
           assert.ok(info);
           assert.deepEqual(info.scopes, originalScopes);
-          for (const scope of new Set([addedScope, firstWeekStopSearch]))
+          for (const scope of new Set([
+            addedScope,
+            firstWeekStopSearch,
+            firstWeekInquire,
+          ]))
             assert.equal(await scopedWebsiteAccount(info, scope), null);
         }
         assert.deepEqual(await startAcl(), previousAcl);
@@ -720,7 +755,7 @@ test(
           /Invalid Harbor OAuth transaction/,
         );
 
-        for (const invalidScopes of [[], [...as.scopes_supported, read]]) {
+        for (const invalidScopes of [[], [...scopes, read]]) {
           await assert.rejects(
             queryAs(
               "anon",
@@ -745,21 +780,26 @@ test(
           );
         }
 
-        const allScopes = await requestScopes(as.scopes_supported);
-        assert.match(allScopes.html, /Read your saved first-week care plans/);
-        assert.match(
-          allScopes.html,
-          /Let Harbor try one additional office you select and book uncovered shifts/,
+        const legacyInfo = await resolveHarborAuth(
+          resourceRequest(legacyGrant.access_token),
         );
-        assert.ok(allScopes.html.includes(draftConsent));
-        assert.ok(allScopes.html.includes(stopSearchConsent));
-        const allGrant = await approveScopes(allScopes, as.scopes_supported);
+        assert.ok(legacyInfo);
+        assert.deepEqual(legacyInfo.scopes, beforeInquiry);
+        assert.ok(await scopedWebsiteAccount(legacyInfo, firstWeekStopSearch));
+        assert.equal(
+          await scopedWebsiteAccount(legacyInfo, firstWeekInquire),
+          null,
+        );
+
+        const allScopes = await requestScopes(scopes);
+        assert.ok(allScopes.html.includes(inquiryConsent));
+        const allGrant = await approveScopes(allScopes, scopes);
         const allInfo = await resolveHarborAuth(
           resourceRequest(allGrant.access_token),
         );
         assert.ok(allInfo);
-        assert.deepEqual(allInfo.scopes, as.scopes_supported);
-        assert.ok(await scopedWebsiteAccount(allInfo, firstWeekStopSearch));
+        assert.deepEqual(allInfo.scopes, scopes);
+        assert.ok(await scopedWebsiteAccount(allInfo, firstWeekInquire));
 
         for (const [existingScope, unrequested] of [
           [firstWeekRead, [backupOffice, firstWeekDraft, firstWeekStart]],
@@ -768,7 +808,8 @@ test(
           [firstWeekWithdraw, [firstWeekStopSearch]],
         ] as const) {
           const existingOnly = await requestScopes([existingScope]);
-          for (const extra of unrequested) {
+          const isolatedFrom = [...unrequested, firstWeekInquire];
+          for (const extra of isolatedFrom) {
             assert.ok(!existingOnly.html.includes(extra));
             existingOnly.form.set("scope", existingScope);
             existingOnly.form.append("scope", extra);
@@ -785,7 +826,7 @@ test(
           );
           assert.ok(info);
           assert.deepEqual(info.scopes, [existingScope]);
-          for (const extra of unrequested)
+          for (const extra of isolatedFrom)
             assert.equal(await scopedWebsiteAccount(info, extra), null);
         }
 
@@ -806,7 +847,7 @@ test(
         assert.equal(await scopedWebsiteAccount(draftInfo, backupOffice), null);
 
         const stopSearchGrant = await approveScopes(
-          await requestScopes(as.scopes_supported),
+          await requestScopes(beforeInquiry),
           [firstWeekStopSearch],
         );
         const stopSearchInfo = await resolveHarborAuth(
@@ -817,8 +858,24 @@ test(
         assert.ok(
           await scopedWebsiteAccount(stopSearchInfo, firstWeekStopSearch),
         );
-        for (const scope of fifteen)
+        for (const scope of [...fifteen, firstWeekInquire])
           assert.equal(await scopedWebsiteAccount(stopSearchInfo, scope), null);
+
+        const inquiry = await requestScopes([
+          firstWeekRead,
+          firstWeekInquire,
+          firstWeekStart,
+        ]);
+        assert.ok(inquiry.html.includes(inquiryConsent));
+        const inquiryGrant = await approveScopes(inquiry, [firstWeekInquire]);
+        const inquiryInfo = await resolveHarborAuth(
+          resourceRequest(inquiryGrant.access_token),
+        );
+        assert.ok(inquiryInfo);
+        assert.deepEqual(inquiryInfo.scopes, [firstWeekInquire]);
+        assert.ok(await scopedWebsiteAccount(inquiryInfo, firstWeekInquire));
+        for (const scope of beforeInquiry)
+          assert.equal(await scopedWebsiteAccount(inquiryInfo, scope), null);
 
         const allowed = await approvalPage(
           await start(
@@ -1005,6 +1062,14 @@ test(
           await savedWeek.check();
           await verifyApproval([firstWeekRead, "harbor:bookings:read"]);
 
+          await openConsent(requested);
+          await care.click();
+          const inquiry = page.getByRole("checkbox", { name: inquiryConsent });
+          await expect(inquiry).toHaveValue(firstWeekInquire);
+          await expect(inquiry).not.toBeChecked();
+          await inquiry.check();
+          await verifyApproval([firstWeekInquire]);
+
           const withoutSavedWeek = requested.filter(
             (scope) => scope !== firstWeekRead,
           );
@@ -1028,7 +1093,7 @@ test(
           );
           assert.equal(posts.at(-1)?.get("decision"), "deny");
           assert.deepEqual(posts.at(-1)?.getAll("scope"), []);
-          assert.equal(posts.length, 3);
+          assert.equal(posts.length, 4);
           assert.deepEqual(errors, []);
         } finally {
           await browser.close();

@@ -23,6 +23,19 @@ Authorization codes expire after 60 seconds and are stored only as SHA-256 diges
 
 The MCP transport uses `resolveHarborAuth` to validate Harbor tickets and `scopedWebsiteAccount` to authorize individual account tool calls. Public discovery and the separate consultation/first-week credentials remain independent.
 
+## Send and read back a first-week inquiry
+
+- `harbor_send_first_week_inquiry` requires `harbor:first-week:inquire`. It is permission to send one explicitly approved inquiry to one exact office for an exact saved draft, not to start the week, open the search to other offices, or arrange or book care.
+- `harbor_get_first_week_inquiry` requires `harbor:first-week:read`. Use it to read the saved inquiry and its status. Read permission does not authorize sending, and inquiry permission does not grant read access. Reconnect and select the missing permission if the existing grant lacks it.
+
+OAuth consent is not approval to send. Review the saved draft and its current revision. Show the exact receiving office, the fixed subject `Harbor care availability inquiry`, and the exact plain-text body. Disclose that Harbor shares the account's verified email with that office for replies. Get explicit approval for this one send, including as a one-time exception if the draft prohibits outreach. Do not ask again if that exact action was already approved. Use the original `request_id` and identical arguments for any exact retry. If the outcome is uncertain, check the inquiry using the original `case_id` and `request_id` instead of sending a new one. A receipt does not mean an office replied or any care was booked.
+
+If the inquiry cannot be sent, stop and explain what is missing. Do not fall back to starting the week, choosing a different office, or using a consultation, outreach tool, or another channel to send the inquiry.
+
+The website uses the authenticated `first-week-agent/first-week-inquiry` Edge route and the family-only `get_first_week_inquiry` RPC. Both backend interfaces must be available. Edge can omit the message and receipt; the family RPC returns the stored message. Do not expose the delivery carrier ID or the account reply address in an MCP result.
+
+Request only the permissions the connector needs. Requesting all 17 advertised scopes at once requires a database migration that raises the OAuth transaction limit from 16 to 17.
+
 ## Stop a first-week search
 
 `harbor_stop_first_week_search` requires the signed account permission `harbor:first-week:stop-search`. A connector with an older grant must reconnect and authorize this scope. The family must also explicitly direct Harbor to stop looking for that saved week without cancelling booked visits. Use the exact `case_id` and `revision` reviewed with `harbor_get_first_weeks`, send `confirmed: true`, and keep the same `request_id` and identical arguments for an exact retry.

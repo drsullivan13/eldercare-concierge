@@ -48,6 +48,9 @@ const draftScope = "harbor:first-week:draft";
 const draftTool = "harbor_draft_first_week";
 const stopSearchScope = "harbor:first-week:stop-search";
 const stopSearchTool = "harbor_stop_first_week_search";
+const inquireScope = "harbor:first-week:inquire";
+const sendInquiry = "harbor_send_first_week_inquiry";
+const getInquiry = "harbor_get_first_week_inquiry";
 
 function setEnv(values: Record<string, string | undefined>) {
   const previous = Object.keys(values).map(
@@ -183,7 +186,7 @@ function assertSavedWeekReadGuidance(text: string) {
   assert.match(text, /never promise an unrecorded callback/i);
 }
 
-test("initialize, week read and consultation send explain the saved week’s inquiry limits", async (t) => {
+test("initialize, week read and consultation send explain the exact one-time draft inquiry approval", async (t) => {
   const restore = configureOAuth();
   t.after(restore);
   const fetch = offline(t);
@@ -197,15 +200,23 @@ test("initialize, week read and consultation send explain the saved week’s inq
     hello.instructions ?? "",
     description("harbor_get_first_weeks"),
     description("send_consultation"),
+    description(sendInquiry),
   ]) {
-    assert.match(text, /revise the terms in Harbor before any inquiry/i);
     assert.match(
       text,
-      /if only booking is prohibited, the family may explicitly authorize an inquiry/i,
+      /exact recipient.*Harbor care availability inquiry.*exact plain-text message/i,
     );
     assert.match(
       text,
-      /inquiry approval does not start the week or authorize booking/i,
+      /shares the verified Harbor account email.*explicit approval.*even if the draft prohibits outreach/i,
+    );
+    assert.match(
+      text,
+      /harbor_get_first_week_inquiry.*same case_id and request_id.*do not resend/i,
+    );
+    assert.match(
+      text,
+      /inquiry approval does not amend the draft, start the week or authorize booking or a fallback channel or office/i,
     );
   }
   assert.equal(fetch.mock.callCount(), 0);
@@ -373,6 +384,9 @@ test("without OAuth configuration account tools stay hidden and Harbor tickets f
   assert.ok(!tools.some(({ name }) => name === getWorkspace));
   assert.ok(!tools.some(({ name }) => name === draftTool));
   assert.ok(!tools.some(({ name }) => name === stopSearchTool));
+  assert.ok(
+    !tools.some(({ name }) => name === sendInquiry || name === getInquiry),
+  );
   const response = await POST(
     request(JSON.stringify(rpc("ping")), {
       authorization: "Bearer hmt1.malformed",
@@ -427,9 +441,42 @@ test("OAuth first-week lifecycle actions use distinct owner permissions and exac
   const startScope = "harbor:first-week:start";
   const draftAuth = auth(draftScope);
   const stopSearchAuth = auth(stopSearchScope);
+  const inquiryAuth = auth(inquireScope);
   const caseGrantAuth = { authorization: `Bearer ${caseGrant}` };
   const stopInput = { case_id: caseId, revision: 7, request_id: requestId };
   const stopApproved = { ...stopInput, confirmed: true };
+  const inquiryKey = { ...caseArgs, request_id: requestId };
+  const inquiryReadAuth = auth(readScope);
+  const approvedInquiry = {
+    ...stopApproved,
+    provider_id: "north-jersey-hp-hp0265900",
+    message: "Could you share your hourly rates?",
+  };
+  const inquiryPaths = {
+    send: "/functions/v1/first-week-agent/first-week-inquiry",
+    read: "/rest/v1/rpc/get_first_week_inquiry",
+  };
+  const inquiryCalls: { path: string; body: unknown }[] = [];
+  const connectionChecks: unknown[] = [];
+  const sendIdentity = {
+    ...inquiryKey,
+    revision: approvedInquiry.revision,
+    provider_id: approvedInquiry.provider_id,
+    service_zip: "07928",
+  };
+  const exactInquiry = {
+    ...sendIdentity,
+    status: "sent",
+    message: approvedInquiry.message,
+  };
+  const latestInquiry = {
+    ...exactInquiry,
+    request_id: "aaaa1111-2222-4333-8444-555555555555",
+    status: "submitting",
+    message: "Could you share your weekend availability?",
+  };
+  let sendHttpStatus = 200;
+  let sendStatus = "sent";
   const [, args] = scopedCalls[0];
   const privateDetail = "Private synthetic draft detail";
   const rpcCalls: unknown[] = [];
@@ -453,6 +500,10 @@ test("OAuth first-week lifecycle actions use distinct owner permissions and exac
         assert.equal(body.operation, "live_grant");
         return Response.json(grants.get(body.input.p_id) ?? null);
       }
+      if (url.pathname === "/rest/v1/rpc/harbor_mcp_verify_connection") {
+        connectionChecks.push(await outbound.json());
+        return Response.json(null);
+      }
       assert.equal(
         outbound.headers.get("authorization"),
         `Bearer ${accessToken}`,
@@ -463,6 +514,22 @@ test("OAuth first-week lifecycle actions use distinct owner permissions and exac
           id: grant.owner,
           email_confirmed_at: "2030-01-01T00:00:00Z",
         });
+      if (Object.values(inquiryPaths).includes(url.pathname)) {
+        assert.equal(outbound.method, "POST");
+        assert.equal(outbound.headers.get("cookie"), null);
+        const body = await outbound.json();
+        inquiryCalls.push({ path: url.pathname, body });
+        return url.pathname === inquiryPaths.send
+          ? Response.json(
+              { ...sendIdentity, status: sendStatus },
+              { status: sendHttpStatus },
+            )
+          : Response.json(
+              Object.hasOwn(body, "p_request_id")
+                ? exactInquiry
+                : latestInquiry,
+            );
+      }
       assert.equal(url.pathname, "/rest/v1/rpc/first_week");
       assert.equal(outbound.method, "POST");
       rpcCalls.push(await outbound.json());
@@ -528,6 +595,26 @@ test("OAuth first-week lifecycle actions use distinct owner permissions and exac
   assert.equal(fetch.mock.callCount(), 0);
 
   for (const [name, headers, status, scope, challengeArgs] of [
+    [sendInquiry, {}, 401, inquireScope, approvedInquiry],
+    [sendInquiry, caseGrantAuth, 401, inquireScope, approvedInquiry],
+    [sendInquiry, inquiryReadAuth, 403, inquireScope, approvedInquiry],
+    [sendInquiry, auth(startScope), 403, inquireScope, approvedInquiry],
+    [sendInquiry, auth(writeBookings), 403, inquireScope, approvedInquiry],
+    [getInquiry, {}, 401, readScope, inquiryKey],
+    [getInquiry, caseGrantAuth, 401, readScope, inquiryKey],
+    [getInquiry, inquiryAuth, 403, readScope, inquiryKey],
+    [getInquiry, {}, 401, readScope, caseArgs],
+    [getInquiry, inquiryAuth, 403, readScope, caseArgs],
+    [startTool, inquiryAuth, 403, startScope, stopApproved],
+    ["harbor_book_consultation", inquiryAuth, 403, writeBookings, {}],
+    ["harbor_consultation_availability", inquiryAuth, 403, readBookings, {}],
+    [
+      "harbor_book_public_form_consultation",
+      inquiryAuth,
+      403,
+      writeBookings,
+      {},
+    ],
     [stopSearchTool, {}, 401, stopSearchScope, stopApproved],
     [stopSearchTool, caseGrantAuth, 401, stopSearchScope, stopApproved],
     [stopSearchTool, auth(readScope), 403, stopSearchScope, stopApproved],
@@ -563,6 +650,61 @@ test("OAuth first-week lifecycle actions use distinct owner permissions and exac
       response.headers.get("www-authenticate")?.includes(`scope="${scope}"`),
     );
   }
+  assert.deepEqual(inquiryCalls, []);
+  for (const [name, input, headers, expected] of [
+    [
+      sendInquiry,
+      approvedInquiry,
+      inquiryAuth,
+      { ...sendIdentity, status: "sent" },
+    ],
+    [getInquiry, inquiryKey, inquiryReadAuth, exactInquiry],
+    [getInquiry, caseArgs, inquiryReadAuth, latestInquiry],
+    [
+      sendInquiry,
+      approvedInquiry,
+      inquiryAuth,
+      { ...sendIdentity, status: "submitting" },
+    ],
+  ] as const) {
+    if (name === sendInquiry) {
+      sendStatus = expected.status;
+      sendHttpStatus = sendStatus === "sent" ? 200 : 202;
+    }
+    const result = await call(name, input, {
+      ...headers,
+      cookie: "synthetic-client-cookie",
+    });
+    assert.equal(result.isError, undefined);
+    assert.ok(result.structuredContent);
+    const { statement, ...fields } = result.structuredContent;
+    assert.deepEqual(fields, expected);
+    assert.match(
+      String(statement),
+      /does not start the week or confirm a booking/i,
+    );
+    assert.equal(result.content.length, 1);
+    const [content] = result.content;
+    assert.equal(content.type, "text");
+    assert.deepEqual(JSON.parse(content.text), result.structuredContent);
+  }
+  for (const [name, input, headers] of [
+    [sendInquiry, { ...approvedInquiry, request_id: undefined }, inquiryAuth],
+    [getInquiry, { case_id: "not-a-uuid" }, inquiryReadAuth],
+    [getInquiry, { ...caseArgs, request_id: "not-a-uuid" }, inquiryReadAuth],
+  ] as const) {
+    assert.equal((await call(name, input, headers)).isError, true);
+  }
+  assert.deepEqual(inquiryCalls, [
+    { path: inquiryPaths.send, body: approvedInquiry },
+    {
+      path: inquiryPaths.read,
+      body: { p_case_id: caseId, p_request_id: requestId },
+    },
+    { path: inquiryPaths.read, body: { p_case_id: caseId } },
+    { path: inquiryPaths.send, body: approvedInquiry },
+  ]);
+  assert.deepEqual(connectionChecks, []);
   const callsBeforeCaseGrantChecks = fetch.mock.callCount();
   assert.equal(
     (await call("stop_search", stopApproved, caseGrantAuth)).isError,
@@ -1038,7 +1180,8 @@ test("backup office authorization uses its own OAuth grant and passes the exact 
   }
   assert.deepEqual(rpcCalls, []);
 
-  const { confirmed: _confirmed, ...input } = args;
+  const { confirmed, ...input } = args;
+  assert.equal(confirmed, true);
   const expected = { operation: "add_backup_office", input };
   const accepted = await call(writeTool, args, auth(writeGrant));
   assert.equal(accepted.isError, undefined);
@@ -2503,6 +2646,15 @@ test("website send gates a legacy app handoff on explicit consultation context",
     { type: "text", text: JSON.stringify(redirect) },
   ]);
   assert.ok(!JSON.stringify(saved).includes(handoff));
+  assert.match(redirect.message, /did not contact an office/i);
+  assert.match(
+    redirect.message,
+    /never substitute standalone outreach or booking/i,
+  );
+  assert.match(
+    redirect.message,
+    /harbor_send_first_week_inquiry.*stable request_id/i,
+  );
   assert.equal(fetch.mock.callCount(), 0);
 
   for (const invalid of [

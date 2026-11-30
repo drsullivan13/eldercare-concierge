@@ -24,8 +24,10 @@ export function projectClient(config: OAuthConfig, token?: string) {
             !url.pathname.startsWith("/rest/v1/") &&
             !(
               authorization &&
-              url.href ===
-                `${config.supabase}/functions/v1/first-week-agent/consultation-handoff` &&
+              [
+                `${config.supabase}/functions/v1/first-week-agent/consultation-handoff`,
+                `${config.supabase}/functions/v1/first-week-agent/first-week-inquiry`,
+              ].includes(url.href) &&
               (init?.method ?? incoming?.method) === "POST" &&
               new Headers(init?.headers ?? incoming?.headers).get(
                 "Authorization",
