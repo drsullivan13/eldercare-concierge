@@ -245,6 +245,119 @@ test("detail omits preferred offices when no preference resolves", () => {
   }
 });
 
+const pendingReply = {
+  owner: "harbor",
+  provider_id: shift.provider_id,
+  shift_id: id,
+  review_at: "2030-01-06T11:00:00.000000Z",
+};
+
+test("pending office review becomes due at its exact instant on each detail read", (t) => {
+  const reviewTime = Date.parse("2030-01-06T11:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now: reviewTime - 1 });
+  const fields = { pending_office_reply: pendingReply };
+  assert.deepEqual(read({}, fields).pending_office_reply, {
+    ...pendingReply,
+    office_name: "Senior Helpers Madison",
+    review_due: false,
+  });
+
+  t.mock.timers.setTime(reviewTime);
+  for (const [review_at, review_due] of [
+    [pendingReply.review_at, true],
+    ["2030-01-06T06:00:00-05:00", true],
+    ["2030-01-06T10:59:59.999999Z", true],
+    ["2030-01-06T11:00:00.000001Z", false],
+  ] as const) {
+    const pending_office_reply = {
+      ...pendingReply,
+      review_at,
+      review_due: !review_due,
+    };
+    const patch = { coverage_deadline_at: "2030-01-07T11:00:00Z" };
+    const care = read(patch, { pending_office_reply, review_due: true });
+    assert.deepEqual(care.pending_office_reply, {
+      ...pending_office_reply,
+      office_name: "Senior Helpers Madison",
+      review_due,
+    });
+    assert.equal(care.next_action, week.next_action);
+    assert.equal(care.next_update_at, week.next_update_at);
+    assert.deepEqual(care.shifts, read(patch).shifts);
+    assert.equal("review_due" in care, false);
+    assert.equal(pending_office_reply.review_due, !review_due);
+  }
+
+  t.mock.timers.setTime(reviewTime + 1);
+  assert.deepEqual(read({}, fields).pending_office_reply, {
+    ...pendingReply,
+    office_name: "Senior Helpers Madison",
+    review_due: true,
+  });
+});
+
+test("invalid review timestamp strings stay visible without an injected due flag", (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: new Date("2031-01-01T00:00:00Z"),
+  });
+  for (const review_at of [
+    "",
+    "not-a-date",
+    "2030-01-06T11:00:00",
+    "2030-01-06T11:00:00-00:00",
+    "2030-02-30T11:00:00Z",
+    "2030-01-06T11:00:00+24:00",
+    "2030-01-06T11:00:00.0000001Z",
+  ]) {
+    const care = read(
+      {},
+      {
+        pending_office_reply: { ...pendingReply, review_at, review_due: true },
+      },
+    );
+    assert.deepEqual(care.pending_office_reply, {
+      ...pendingReply,
+      review_at,
+      office_name: "Senior Helpers Madison",
+    });
+  }
+});
+
+test("readback preserves absent and null replies and still rejects malformed pending replies", () => {
+  assert.equal("pending_office_reply" in read(), false);
+  assert.equal(
+    read({}, { pending_office_reply: null }).pending_office_reply,
+    null,
+  );
+  for (const pending_office_reply of [
+    { ...pendingReply, owner: "family" },
+    { ...pendingReply, review_at: null },
+    { ...pendingReply, review_at: undefined },
+    { ...pendingReply, shift_id: "invalid" },
+  ]) {
+    assert.throws(() => read({}, { pending_office_reply }));
+  }
+});
+
+test("week summaries omit pending office replies and review flags", () => {
+  const list = firstWeekReadback(
+    [
+      {
+        ...week,
+        pending_office_reply: { ...pendingReply, review_due: true },
+        review_due: true,
+      },
+    ],
+    undefined,
+    0,
+  );
+  assert.deepEqual(list, {
+    weeks: [{ ...week, service_timezone: "America/New_York" }],
+    next_offset: null,
+  });
+});
+
 test("detail still requires preferred_provider_ids to be an array of strings", () => {
   for (const invalid of [undefined, null, shift.provider_id, [null]]) {
     assert.throws(() => read({}, { preferred_provider_ids: invalid }));

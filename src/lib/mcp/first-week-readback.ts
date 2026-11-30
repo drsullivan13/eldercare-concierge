@@ -37,12 +37,12 @@ function matchesWeek(row: WeekLookup, lookup: WeekLookup) {
 
 const amount = z.number().int().nonnegative();
 const serviceTimezone = "America/New_York";
-const agreedTimestamp = z.iso.datetime({ offset: true });
-function agreedInstant(value: string | null | undefined) {
+const explicitTimestamp = z.iso.datetime({ offset: true });
+function explicitInstant(value: string | null | undefined) {
   if (
     !value ||
     value.endsWith("-00:00") ||
-    !agreedTimestamp.safeParse(value).success
+    !explicitTimestamp.safeParse(value).success
   )
     return;
   const micros = postgresInstantMicros(value);
@@ -56,8 +56,8 @@ function withAgreedInterval<
   },
 >(row: T): T & { agreed_interval?: { start_at: string; end_at: string } } {
   if (row.status !== "booked") return row;
-  const start = agreedInstant(row.agreed_start_at);
-  const end = agreedInstant(row.agreed_end_at);
+  const start = explicitInstant(row.agreed_start_at);
+  const end = explicitInstant(row.agreed_end_at);
   if (!start || !end || end.micros <= start.micros) return row;
   return {
     ...row,
@@ -108,6 +108,15 @@ const details = week.extend({
       provider_id: z.string(),
       shift_id: z.uuid(),
       review_at: z.string(),
+    })
+    .transform((reply) => {
+      const review = explicitInstant(reply.review_at);
+      return {
+        ...reply,
+        ...(review && {
+          review_due: review.micros <= BigInt(Date.now()) * BigInt(1000),
+        }),
+      };
     })
     .transform(withOffice)
     .nullish(),
