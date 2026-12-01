@@ -434,7 +434,13 @@ function coordinationReadback(care: Care) {
       return [];
     return [
       {
-        task: { ...task, ...(historical && { historical: true as const }) },
+        task: {
+          ...task,
+          ...(task.assigned_worker_ready && {
+            confirmation: "The booked office confirmed its assigned caregiver received the introduction and can accommodate the pet. A departure time still needs a separate confirmation.",
+          }),
+          ...(historical && { historical: true as const }),
+        },
         path: `first_week.coordination_tasks[${index}]`,
       },
     ];
@@ -468,7 +474,7 @@ function coordinationGuidance(
       return `Harbor has queued ${subject} for the booked office. Delivery is not confirmed.`;
     case "waiting":
       if (task === "visit_readiness" && owner === "office")
-        return "The booked office received the note. It still needs to confirm that the assigned caregiver is ready.";
+        return "The booked office received the note. It still needs to confirm that the assigned caregiver received the introduction and can accommodate the pet.";
       return `Wait for the booked office to reply about ${subject}. Delivery is not confirmed here.`;
     case "overdue":
       return `The deadline for ${subject} passed without a recorded office reply. Review options in Harbor.`;
