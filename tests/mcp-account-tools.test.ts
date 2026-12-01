@@ -318,6 +318,288 @@ test("office-contact preparation validates both sides of the Edge request", asyn
   assert.equal(fetch.mock.callCount(), cases.length + 3);
 });
 
+test("authenticated first-week read projects a private, attributed care journey", async (t) => {
+  const visitOfferId = "44444444-4444-4444-8444-444444444444";
+  const bookedShiftId = "55555555-5555-4555-8555-555555555555";
+  const openShiftId = "66666666-6666-4666-8666-666666666666";
+  const officeId = "north-jersey-hp-hp0104400";
+  const revision = 7;
+  const cutoff = "2030-01-06T08:00:00-05:00";
+  const reviewAt = "2030-01-06T12:00:00-05:00";
+  const privateNote = "JOURNEY_PRIVATE_NOTE_92f5c1";
+  const accessToken = "fixture-first-week-owner";
+  const visitUpdate = {
+    offer_id: visitOfferId,
+    office_id: officeId,
+    outcome: "arrived",
+    source: "agency",
+    reported_at: "2030-01-05T22:05:00-05:00",
+    recorded_at: "2030-01-06T03:06:00Z",
+  };
+  const careCase = {
+    id: requestId,
+    status: "active",
+    search_stopped_at: null,
+    town: "Chatham",
+    starts_on: "2030-01-05",
+    revision,
+    next_action: "Harbor is reviewing the open shift.",
+    schedule: "Saturday overnight",
+    service_zip: "07928",
+    terms: "Companionship",
+    weekly_budget_cents: 50000,
+    preferred_provider_ids: [officeId],
+    shifts: [
+      {
+        id: bookedShiftId,
+        day: "2030-01-05",
+        window: "Overnight",
+        status: "booked",
+        provider_id: officeId,
+        offer_id: visitOfferId,
+        visit_status: "scheduled",
+        evidence_source: "agency",
+        visit_update: visitUpdate,
+        evidence: privateNote,
+        agreed_start_at: "2030-01-05T22:00:00-05:00",
+        agreed_end_at: "2030-01-06T06:00:00-05:00",
+      },
+      {
+        id: openShiftId,
+        day: "2030-01-06",
+        window: "Morning",
+        status: "searching",
+        coverage_deadline_at: cutoff,
+      },
+    ],
+    pending_office_reply: {
+      owner: "harbor",
+      provider_id: officeId,
+      shift_id: openShiftId,
+      review_at: reviewAt,
+    },
+  };
+  const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
+  const fakeFetch: typeof fetch = async (resource, init) => {
+    const target = new URL(String(resource));
+    assert.equal(
+      target.origin,
+      origin,
+      "No real network requests are allowed.",
+    );
+    assert.equal(init?.method, "POST");
+    assert.match(target.pathname, /^\/rest\/v1\/rpc\//);
+    assert.equal(
+      new Headers(init?.headers).get("authorization"),
+      `Bearer ${accessToken}`,
+    );
+    const name = target.pathname.split("/").at(-1)!;
+    const args = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    rpcCalls.push({ name, args });
+    switch (name) {
+      case "first_week":
+        if (args.operation === "list") {
+          assert.deepEqual(args.input, {});
+          return Response.json([
+            {
+              id: requestId,
+              status: careCase.status,
+              town: careCase.town,
+              starts_on: careCase.starts_on,
+              revision,
+              next_action: careCase.next_action,
+            },
+          ]);
+        }
+        assert.equal(args.operation, "get");
+        assert.deepEqual(args.input, { case_id: requestId });
+        return Response.json(careCase);
+      case "get_first_week_inquiry":
+        assert.deepEqual(args, { p_case_id: requestId });
+        return Response.json({ status: "no_inquiry", case_id: requestId });
+      case "first_week_updates":
+        assert.deepEqual(args, {
+          operation: "updates",
+          input: { case_id: requestId },
+        });
+        return Response.json({ updates: [] });
+      default:
+        assert.fail(`Unexpected or non-read RPC: ${name}`);
+    }
+  };
+  t.mock.method(globalThis, "fetch", fakeFetch);
+  const fake = createSupabaseClient(origin, "fixture", {
+    accessToken: async () => accessToken,
+    global: { fetch: fakeFetch },
+  });
+  Object.defineProperty(fake, "auth", {
+    value: {
+      getUser: async () => ({
+        data: { user: { id: owner, email: "fixture@example.invalid" } },
+        error: null,
+      }),
+    },
+  });
+  const grantedScopes: string[] = [];
+  const { client, server } = await connect(async (_auth, scope) => {
+    grantedScopes.push(scope);
+    return scope === "harbor:first-week:read"
+      ? { client: fake, ownerId: owner }
+      : null;
+  });
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+
+  const byCase = await client.callTool({
+    name: "harbor_get_first_weeks",
+    arguments: { case_id: requestId },
+  });
+  const byTownAndDate = await client.callTool({
+    name: "harbor_get_first_weeks",
+    arguments: { town: " chatham ", starts_on: "2030-01-05" },
+  });
+  const journeys: Record<string, unknown>[] = [];
+  for (const result of [byCase, byTownAndDate]) {
+    assert.equal(result.isError, undefined);
+    const content = structuredFields(result.structuredContent);
+    const care = structuredFields(content?.care);
+    assert.ok(
+      care,
+      "The authenticated tool should return the selected care week.",
+    );
+    assert.equal(care.id, requestId);
+    const journey = structuredFields(care.journey);
+    assert.ok(
+      journey,
+      "Regression: harbor_get_first_weeks must include additive care.journey.",
+    );
+    assert.ok(Array.isArray(journey.bookings));
+    assert.ok(Array.isArray(journey.open_needs));
+    assert.ok(journey.next_decision);
+    journeys.push(journey);
+
+    const booking = (journey.bookings as unknown[])
+      .map(structuredFields)
+      .find((row) => row?.shift_id === bookedShiftId);
+    assert.ok(
+      booking,
+      "The overnight booked shift should project as a booking.",
+    );
+    assert.equal(booking.owner, "unknown");
+    assert.equal(booking.kind, "unknown");
+    assert.ok(booking.provenance);
+    const bookingText = JSON.stringify(booking);
+    assert.equal(booking.office_arrival, "arrived");
+    assert.equal(booking.attendance, "scheduled");
+    assert.equal(booking.evidence_source, "agency");
+    assert.doesNotMatch(bookingText, /\bcomplete(?:d)?\b/i);
+    assert.deepEqual(
+      structuredFields(booking.provenance)?.kind,
+      [],
+      "Legacy first-week JSON has no visit-kind discriminator.",
+    );
+    assert.deepEqual(
+      structuredFields(booking.provenance)?.owner,
+      [],
+      "The booking owner must remain unknown without an authoritative source.",
+    );
+    assert.deepEqual(structuredFields(booking.provenance)?.office_arrival, [
+      "first_week.shifts[0].visit_update",
+      "first_week.shifts[0].offer_id",
+      "first_week.shifts[0].provider_id",
+      "first_week.shifts[0].status",
+    ]);
+    assert.equal(
+      structuredFields(
+        structuredFields(
+          (care.shifts as unknown[])
+            .map(structuredFields)
+            .find((shift) => shift?.id === bookedShiftId)?.visit_update,
+        ),
+      )?.offer_id,
+      visitOfferId,
+      "The source arrival remains bound to the booked offer in legacy evidence.",
+    );
+
+    const openNeed = (journey.open_needs as unknown[])
+      .map(structuredFields)
+      .find((row) => row?.shift_id === openShiftId);
+    assert.ok(openNeed, "The searching shift should remain an open need.");
+    assert.equal(openNeed.owner, "harbor");
+    assert.ok(openNeed.provenance);
+    assert.equal(openNeed.kind, "office_reply");
+    assert.equal(openNeed.due_at, reviewAt);
+    const openNeedText = JSON.stringify(openNeed);
+    assert.match(openNeedText, new RegExp(reviewAt));
+    assert.match(openNeedText, new RegExp(officeId));
+    assert.deepEqual(structuredFields(openNeed.provenance)?.owner, [
+      "first_week.pending_office_reply.owner",
+    ]);
+    assert.deepEqual(structuredFields(openNeed.provenance)?.due_at, [
+      "first_week.pending_office_reply.review_at",
+    ]);
+    assert.equal(
+      (care.shifts as unknown[])
+        .map(structuredFields)
+        .find((shift) => shift?.id === openShiftId)?.coverage_deadline_at,
+      cutoff,
+      "Keep the separate open shift's coverage cutoff alongside its pending reply.",
+    );
+
+    const nextDecision = structuredFields(journey.next_decision);
+    assert.ok(
+      nextDecision,
+      "The next decision should retain its owner and source.",
+    );
+    assert.equal(nextDecision.kind, "attendance_evidence");
+    assert.equal(nextDecision.shift_id, bookedShiftId);
+    assert.equal(nextDecision.owner, "unknown");
+    assert.ok(nextDecision.provenance);
+    assert.deepEqual(
+      nextDecision,
+      (journey.open_needs as unknown[])
+        .map(structuredFields)
+        .find((need) => need?.shift_id === bookedShiftId),
+      "An office arrival report does not complete the booked visit.",
+    );
+    assert.doesNotMatch(JSON.stringify(journey), new RegExp(privateNote));
+    assert.equal(
+      (care.shifts as unknown[])
+        .map(structuredFields)
+        .find((shift) => shift?.id === bookedShiftId)?.evidence,
+      privateNote,
+      "Legacy care evidence remains available outside the concise journey.",
+    );
+  }
+  assert.deepEqual(journeys[0], journeys[1]);
+
+  assert.deepEqual(grantedScopes, [
+    "harbor:first-week:read",
+    "harbor:first-week:read",
+  ]);
+  assert.deepEqual(
+    rpcCalls.map(({ name }) => name).sort(),
+    [
+      "first_week",
+      "first_week",
+      "first_week",
+      "first_week_updates",
+      "first_week_updates",
+      "get_first_week_inquiry",
+      "get_first_week_inquiry",
+    ].sort(),
+  );
+  assert.equal(
+    rpcCalls.filter(
+      ({ name, args }) => name === "first_week" && args.operation === "list",
+    ).length,
+    1,
+    "Town/date selection resolves through the existing authenticated list RPC.",
+  );
+});
+
 test("scoped tools exercise website CAS, ownership, follow-up and booking approval", async (t) => {
   const { env } = process;
   const eventTypeUri = "https://api.calendly.com/event_types/fixture";
@@ -549,7 +831,7 @@ test("scoped tools exercise website CAS, ownership, follow-up and booking approv
           assert.deepEqual(args.input, {});
           return Response.json([{ ...row, internal_note: "hidden" }]);
         }
-        assert.equal(args.operation, "status");
+        assert.equal(args.operation, "get");
         assert.deepEqual(args.input, { case_id: requestId });
         return Response.json({
           ...row,

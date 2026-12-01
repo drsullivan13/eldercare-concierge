@@ -494,6 +494,418 @@ const arrival = {
 };
 
 const bookedOffer = { offer_id: arrival.offer_id };
+
+const coordinationTask = {
+  id: "99999999-9999-4999-8999-999999999999",
+  shift_id: shift.id,
+  ...bookedOffer,
+  kind: "visit_access",
+  scenario: "discharge",
+  state: "waiting",
+  owner: "office",
+  deadline_at: "2030-01-05T18:45:30.123456-05:00",
+  next_action: "private backend copy, not safe assistant prose",
+};
+
+test("coordination requires the current booking and validates each task independently", () => {
+  const otherId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const historical = {
+    ...coordinationTask,
+    id: otherId,
+    state: "superseded",
+    owner: "none",
+    offer_id: otherId,
+    deadline_at: undefined,
+  };
+  const care = read(bookedOffer, {
+    coordination_tasks: [
+      null,
+      { ...coordinationTask, id: "bad" },
+      { ...coordinationTask, case_id: otherId },
+      { ...coordinationTask, shift_id: otherId },
+      { ...coordinationTask, offer_id: otherId },
+      { ...coordinationTask, state: "contact_confirmed" },
+      { ...coordinationTask, scenario: "private scenario" },
+      { ...coordinationTask, owner: "trusted_contact" },
+      { ...coordinationTask, reply_source: "trusted_contact" },
+      { ...coordinationTask, reply_source: "office" },
+      { ...coordinationTask, deadline_at: "2030-01-05T18:45:30-00:00" },
+      { ...coordinationTask, deadline_at: undefined },
+      { ...coordinationTask, agreed_at: "2030-01-05T18:45:30Z" },
+      {
+        ...coordinationTask,
+        case_id: id,
+        contact: { value: "private contact" },
+        adjustment: "private adjustment",
+        feedback: "private feedback",
+      },
+      historical,
+    ],
+  });
+  const { next_action: _ignored, ...safe } = coordinationTask;
+  assert.deepEqual(care.journey.coordination_tasks, [
+    safe,
+    {
+      ...safe,
+      id: otherId,
+      offer_id: otherId,
+      state: "superseded",
+      owner: "none",
+      historical: true,
+      deadline_at: undefined,
+    },
+  ]);
+  assert.equal(care.journey.next_decision?.task_id, coordinationTask.id);
+  assert.equal(care.journey.next_decision?.owner, "office");
+  assert.equal(
+    care.journey.next_decision?.due_at,
+    coordinationTask.deadline_at,
+  );
+  assert.equal(care.next_action, care.journey.next_decision?.guidance);
+  assert.equal(
+    care.next_update_at,
+    null,
+    "A task cutoff is not a promised update.",
+  );
+  assert.equal("coordination_tasks" in care, false);
+  assert.doesNotMatch(
+    JSON.stringify(care),
+    /private (backend|contact|adjustment|feedback)/,
+  );
+  for (const patch of [
+    {},
+    { ...bookedOffer, status: "searching" },
+    { ...bookedOffer, visit_update: { ...arrival, outcome: "cancelled" } },
+  ]) {
+    const journey = read(patch, {
+      coordination_tasks: [coordinationTask],
+    }).journey;
+    assert.equal(journey.coordination_tasks, undefined);
+    assert.ok(journey.open_needs.every((need) => !need.task_id));
+  }
+  assert.equal(
+    read(bookedOffer, { coordination_tasks: { invalid: true } }).journey
+      .coordination_tasks,
+    undefined,
+  );
+});
+
+test("journey separates the saved booking, requested date, office arrival and attendance without notes", () => {
+  const care = read({
+    ...bookedOffer,
+    receipt_id: arrival.offer_id,
+    visit_update: { ...arrival, note: "private arrival note" },
+    booking_kind: "assessment",
+  });
+  assert.ok(care.journey);
+  const booking = care.journey.bookings[0];
+  assert.equal(booking.shift_id, id);
+  assert.equal(booking.kind, "unknown");
+  assert.equal(booking.owner, "unknown");
+  assert.equal(booking.requested_date, "2030-01-05");
+  assert.deepEqual(booking.agreed_interval, {
+    start_at: shift.agreed_start_at,
+    end_at: shift.agreed_end_at,
+  });
+  assert.equal(booking.office_arrival, "arrived");
+  assert.equal(booking.attendance, "scheduled");
+  assert.equal(booking.evidence_source, "unknown");
+  assert.deepEqual(booking.provenance.agreed_interval, [
+    "first_week.shifts[0].status",
+    "first_week.shifts[0].agreed_start_at",
+    "first_week.shifts[0].agreed_end_at",
+  ]);
+  assert.deepEqual(booking.provenance.kind, []);
+  assert.equal(care.shifts[0].evidence, shift.evidence);
+  const serialized = JSON.stringify(care.journey);
+  for (const note of [
+    shift.evidence,
+    "private arrival note",
+    week.next_action,
+    "Companionship",
+    "assessment",
+  ]) {
+    assert.equal(serialized.includes(note), false, note);
+  }
+});
+
+test("journey keeps independent shift obligations and uses only a structured reply owner", () => {
+  const intakeId = "44444444-4444-4444-8444-444444444444";
+  const budgetId = "55555555-5555-4555-8555-555555555555";
+  const replyId = "66666666-6666-4666-8666-666666666666";
+  const backupId = "77777777-7777-4777-8777-777777777777";
+  const care = read(
+    {},
+    {
+      revision: 2,
+      shifts: [
+        { ...shift, ...bookedOffer, visit_status: "agency_reported" },
+        {
+          ...mixedWeek.shifts[1],
+          id: intakeId,
+          intake_question: intakeQuestion,
+        },
+        { ...mixedWeek.shifts[1], id: budgetId },
+        { ...mixedWeek.shifts[1], id: replyId, visit_status: null },
+        { ...mixedWeek.shifts[1], id: backupId, visit_status: null },
+      ],
+      budget_choice: {
+        shift_id: budgetId,
+        provider_id: unknownOffice,
+        price_cents: 25000,
+        weekly_budget_cents: 60000,
+      },
+      pending_office_reply: { ...pendingReply, shift_id: replyId },
+      backup_office_eligible: true,
+      backup_shift_ids: [backupId],
+    },
+  );
+  const needs = care.journey.open_needs;
+  assert.deepEqual(
+    needs.map(({ kind, shift_id, owner }) => ({ kind, shift_id, owner })),
+    [
+      { kind: "attendance_evidence", shift_id: id, owner: "unknown" },
+      { kind: "intake_information", shift_id: intakeId, owner: "unknown" },
+      { kind: "budget_review", shift_id: budgetId, owner: "unknown" },
+      { kind: "office_reply", shift_id: replyId, owner: "harbor" },
+      { kind: "backup_office_choice", shift_id: backupId, owner: "unknown" },
+    ],
+  );
+  assert.equal(needs[1].category, "home_access");
+  assert.equal(needs[2].price_cents, 25000);
+  assert.equal(needs[2].weekly_budget_cents, 60000);
+  assert.equal(needs[3].due_at, pendingReply.review_at);
+  assert.deepEqual(needs[3].provenance.owner, [
+    "first_week.pending_office_reply.owner",
+  ]);
+  assert.deepEqual(needs[1].provenance.owner, []);
+  assert.equal(care.journey.next_decision?.kind, "intake_information");
+  assert.deepEqual(care.journey.next_decision, needs[1]);
+});
+
+test("journey cannot revive stale same-shift intake, reply, budget or backup work", () => {
+  const stale = {
+    budget_choice: {
+      shift_id: id,
+      provider_id: unknownOffice,
+      price_cents: 30000,
+      weekly_budget_cents: 30000,
+    },
+    pending_office_reply: pendingReply,
+    ...backupFields,
+  };
+  const patch = {
+    ...bookedOffer,
+    intake_question: { ...intakeQuestion, case_revision: 1 },
+    start_check: awaiting,
+  };
+  assert.deepEqual(
+    read(patch, stale).journey.open_needs.map((need) => need.kind),
+    ["arrival_check"],
+  );
+  for (const fields of [
+    { search_stopped_at: "2030-01-04T12:00:00Z" },
+    { status: "withdrawn" },
+  ]) {
+    const care = read(
+      { ...patch, status: "searching", visit_status: "recovery_pending" },
+      { ...stale, ...fields },
+    );
+    assert.deepEqual(care.journey, {
+      bookings: [],
+      open_needs: [],
+      next_decision: null,
+    });
+  }
+  const stopped = read(patch, {
+    ...stale,
+    search_stopped_at: "2030-01-04T12:00:00Z",
+  });
+  assert.equal(stopped.journey.bookings.length, 1);
+  assert.equal(stopped.journey.open_needs[0].kind, "arrival_check");
+  assert.deepEqual(
+    read(patch, { ...stale, status: "withdrawn" }).journey.open_needs,
+    [],
+  );
+  const changedRevision = read(
+    {
+      status: "searching",
+      visit_status: null,
+      intake_question: intakeQuestion,
+    },
+    { revision: 3 },
+  );
+  assert.equal(changedRevision.journey.open_needs[0].kind, "coverage");
+});
+
+test("journey explicitly marks legacy unknowns and never turns prose or a profile into a commitment", () => {
+  const legacy = read(
+    {
+      agreed_start_at: null,
+      agreed_end_at: null,
+      visit_status: "private status text",
+      day: "Saturday assessment",
+    },
+    {
+      next_action: "Harbor promised an assessment Monday.",
+      service_zip: "07928",
+      schedule: "Monday assessment",
+      terms: "private clinical details",
+    },
+  );
+  const booking = legacy.journey.bookings[0];
+  assert.equal(booking.kind, "unknown");
+  assert.equal(booking.owner, "unknown");
+  assert.equal(booking.requested_date, "unknown");
+  assert.equal(booking.agreed_interval, null);
+  assert.equal(booking.attendance, "unknown");
+  assert.equal(booking.office_arrival, "unknown");
+  assert.equal(legacy.journey.next_decision?.kind, "unknown");
+  assert.deepEqual(
+    legacy.journey,
+    read({
+      agreed_start_at: null,
+      agreed_end_at: null,
+      visit_status: "another note",
+      day: "another note",
+    }).journey,
+  );
+  for (const fields of [
+    { offer_id: id },
+    { office_id: unknownOffice },
+    { reported_at: "2030-01-06T03:05:00-00:00" },
+  ]) {
+    assert.equal(
+      read({ ...bookedOffer, visit_update: { ...arrival, ...fields } }).journey
+        .bookings[0].office_arrival,
+      "unknown",
+    );
+  }
+});
+
+test("journey treats proposal and draft as uncommitted and does not leak proposal terms", () => {
+  const proposal = { terms: "private proposed terms", weekly_budget_cents: 0 };
+  const care = read({}, { pending_proposal: proposal });
+  assert.equal(care.journey.next_decision?.kind, "review_proposal");
+  assert.equal(care.journey.next_decision?.weekly_budget_cents, 0);
+  assert.equal(care.journey.next_decision?.owner, "unknown");
+  assert.equal(JSON.stringify(care.journey).includes(proposal.terms), false);
+  assert.deepEqual(
+    read({}, { status: "draft", shifts: [] }).journey.open_needs.map(
+      (n) => n.kind,
+    ),
+    ["activate_week"],
+  );
+  const unbooked = { status: "searching", visit_status: null };
+  assert.equal(
+    read(unbooked, {
+      ...backupFields,
+      pending_proposal: proposal,
+    }).journey.open_needs.some((n) => n.kind === "backup_office_choice"),
+    false,
+  );
+});
+
+test("journey scopes start updates to the exact office and offer and keeps attendance separate", () => {
+  const patch = { ...bookedOffer, start_check: awaiting };
+  assert.equal(read(patch).journey.next_decision?.kind, "arrival_check");
+  assert.equal(
+    read({ ...patch, start_check: late }).journey.next_decision?.kind,
+    "arrival_check",
+  );
+  assert.equal(
+    read({ ...patch, visit_update: { ...arrival, office_id: unknownOffice } })
+      .journey.next_decision?.kind,
+    "arrival_check",
+  );
+  assert.equal(
+    read({ ...patch, visit_update: { ...arrival, offer_id: id } }).journey
+      .next_decision?.kind,
+    "arrival_check",
+  );
+  const arrived = read({ ...patch, visit_update: arrival }).journey;
+  assert.equal(arrived.bookings[0].office_arrival, "arrived");
+  assert.equal(arrived.bookings[0].attendance, "scheduled");
+  assert.deepEqual(
+    arrived.open_needs.map((n) => n.kind),
+    ["attendance_evidence"],
+  );
+  const cancelled = read({
+    ...patch,
+    visit_update: { ...arrival, outcome: "cancelled" },
+  }).journey;
+  assert.equal(cancelled.bookings[0].office_arrival, "cancelled");
+  assert.equal(cancelled.bookings[0].booking_state, "cancelled");
+  assert.deepEqual(
+    cancelled.open_needs.map((n) => n.kind),
+    ["visit_resolution"],
+  );
+  const attended = read({
+    ...patch,
+    visit_status: "attended",
+    evidence_source: "parent",
+  }).journey;
+  assert.equal(attended.bookings[0].attendance, "attended");
+  assert.equal(attended.bookings[0].evidence_source, "parent");
+  assert.deepEqual(attended.open_needs, []);
+  assert.equal(attended.next_decision, null);
+});
+
+test("journey preserves cancellation recovery, overdue replies and unresolved visits independently", (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2030-01-06T12:00:00Z"),
+  });
+  const care = read(
+    {},
+    {
+      shifts: [
+        {
+          ...shift,
+          id: mixedWeek.shifts[1].id,
+          status: "searching",
+          provider_id: null,
+          visit_status: "recovery_pending",
+          visit_update: { ...arrival, outcome: "cancelled" },
+          coverage_deadline_at: "2030-01-07T12:00:00Z",
+        },
+        { ...shift, ...bookedOffer, visit_status: "disputed" },
+        { ...mixedWeek.shifts[2], status: "searching", visit_status: null },
+      ],
+      pending_office_reply: {
+        ...pendingReply,
+        shift_id: mixedWeek.shifts[2].id,
+      },
+    },
+  );
+  assert.deepEqual(
+    care.journey.bookings.map((b) => b.shift_id),
+    [id],
+  );
+  assert.deepEqual(
+    care.journey.open_needs.map((n) => n.kind),
+    ["coverage", "visit_resolution", "office_reply"],
+  );
+  assert.equal(care.journey.next_decision?.kind, "visit_resolution");
+  assert.equal(care.journey.open_needs[2].owner, "harbor");
+  assert.equal(care.journey.open_needs[2].due_at, pendingReply.review_at);
+  assert.equal(
+    read({
+      status: "searching",
+      visit_status: null,
+      coverage_deadline_at: "invalid",
+    }).journey.open_needs[0].due_at,
+    null,
+  );
+  assert.deepEqual(
+    read({
+      status: "searching",
+      visit_status: null,
+      coverage_deadline_at: "invalid",
+    }).journey.open_needs[0].provenance.due_at,
+    [],
+  );
+});
 const awaiting = {
   ...bookedOffer,
   state: "awaiting_arrival",
@@ -836,9 +1248,14 @@ const backupFields = {
 
 test("Chatham backup choices expose only compact public profiles with unknown availability", () => {
   const care = read(uncovered, backupFields);
-  const { backup_office_suggestions: choices, ...sameWeek } = care;
+  const { backup_office_suggestions: choices, journey, ...sameWeek } = care;
+  const { journey: baselineJourney, ...baseline } = read(uncovered, {
+    service_zip: backupFields.service_zip,
+  });
+  assert.equal(journey.open_needs[0].kind, "backup_office_choice");
+  assert.equal(baselineJourney.open_needs[0].kind, "coverage");
   assert.deepEqual(sameWeek, {
-    ...read(uncovered, { service_zip: backupFields.service_zip }),
+    ...baseline,
     ...backupFields,
   });
   assert.deepEqual(choices, [
