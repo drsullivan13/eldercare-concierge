@@ -359,7 +359,7 @@ const coordinationTask = z
     case_id: z.uuid().optional(),
     shift_id: z.uuid(),
     offer_id: z.uuid(),
-    kind: z.enum(["visit_access", "next_visit_change"]),
+    kind: z.enum(["visit_access", "next_visit_change", "visit_readiness"]),
     scenario: z.enum(["discharge", "gradual", "respite"]),
     state: z.enum([
       "draft",
@@ -373,9 +373,15 @@ const coordinationTask = z
     ]),
     next_action: z.string().trim().min(1),
     owner: z.enum(["family", "harbor", "office", "none"]),
-    request_topic: z.enum(["same_caregiver", "different_caregiver"]).optional().catch(undefined),
+    request_topic: z
+      .enum(["same_caregiver", "different_caregiver"])
+      .optional()
+      .catch(undefined),
     reply_source: z.enum(["office", "family"]).optional(),
     agreed_at: taskInstant.optional(),
+    check_at: taskInstant.optional(),
+    assigned_worker_ready: z.literal(true).optional(),
+    assignment_changed: z.literal(true).optional(),
     deadline_at: taskInstant.optional(),
   })
   .refine(
@@ -411,6 +417,13 @@ function coordinationReadback(care: Care) {
     // The verified case response supplies the case scope; reject a conflicting
     // explicit scope if one is ever supplied.
     if (case_id && !sameId(case_id, care.id)) return [];
+    if (
+      task.assigned_worker_ready &&
+      (task.kind !== "visit_readiness" ||
+        task.state !== "agreed" ||
+        task.reply_source !== "office")
+    )
+      return [];
     const historical = task.state === "superseded";
     const shift = booked.get(task.shift_id.toLowerCase());
     if (
@@ -431,15 +444,31 @@ function coordinationReadback(care: Care) {
 function coordinationGuidance(
   task: z.infer<typeof coordinationTask>["kind"],
   state: z.infer<typeof coordinationTask>["state"],
+  owner: z.infer<typeof coordinationTask>["owner"],
+  changed?: boolean,
 ) {
+  if (changed && task === "visit_readiness") {
+    if (state === "authorized")
+      return "The caregiver changed. Harbor will check the replacement with the booked office.";
+    if (state === "waiting")
+      return "The replacement caregiver’s handoff is still unconfirmed.";
+    if (state === "declined" || state === "overdue")
+      return "The replacement caregiver’s handoff is unconfirmed. Review who can stay until the visit starts.";
+  }
   const subject =
-    task === "visit_access" ? "visit access" : "the next-visit change";
+    task === "visit_access"
+      ? "visit access"
+      : task === "visit_readiness"
+        ? "the assigned caregiver’s morning handoff"
+        : "the next-visit change";
   switch (state) {
     case "draft":
       return `Review ${subject} in Harbor. No outreach has been authorized for this task.`;
     case "authorized":
       return `Harbor has queued ${subject} for the booked office. Delivery is not confirmed.`;
     case "waiting":
+      if (task === "visit_readiness" && owner === "office")
+        return "The booked office received the note. It still needs to confirm that the assigned caregiver is ready.";
       return `Wait for the booked office to reply about ${subject}. Delivery is not confirmed here.`;
     case "overdue":
       return `The deadline for ${subject} passed without a recorded office reply. Review options in Harbor.`;
@@ -597,7 +626,12 @@ function careJourney(care: Care) {
     });
   }
   for (const { task, path } of coordination) {
-    const guidance = coordinationGuidance(task.kind, task.state);
+    const guidance = coordinationGuidance(
+      task.kind,
+      task.state,
+      task.owner,
+      task.assignment_changed,
+    );
     if (!guidance) continue;
     add(
       "coordination_task",
@@ -874,12 +908,22 @@ export function firstWeekReadback(
     const journey = careJourney(care);
     const { coordination_tasks: _tasks, shifts, ...weekFields } = care;
     const guidance = journey.next_decision?.guidance;
+    const currentHandoff = journey.coordination_tasks?.find(
+      (task) =>
+        task.id === journey.next_decision?.task_id &&
+        task.kind === "visit_readiness" &&
+        task.state === "waiting" &&
+        task.owner === "office",
+    );
     return {
       care: {
         ...projectWeek(weekFields),
         shifts: shifts.map(({ offer_id: _offerId, ...shift }) => shift),
         journey,
-        ...(guidance && { next_action: guidance, next_update_at: null }),
+        ...(guidance && {
+          next_action: guidance,
+          next_update_at: currentHandoff?.check_at ?? null,
+        }),
         ...(preferredOffices.length > 0 && {
           preferred_offices: preferredOffices,
         }),
