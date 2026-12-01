@@ -373,7 +373,7 @@ const coordinationTask = z
     ]),
     next_action: z.string().trim().min(1),
     owner: z.enum(["family", "harbor", "office", "none"]),
-    request_topic: z.literal("same_caregiver").optional().catch(undefined),
+    request_topic: z.enum(["same_caregiver", "different_caregiver"]).optional().catch(undefined),
     reply_source: z.enum(["office", "family"]).optional(),
     agreed_at: taskInstant.optional(),
     deadline_at: taskInstant.optional(),
