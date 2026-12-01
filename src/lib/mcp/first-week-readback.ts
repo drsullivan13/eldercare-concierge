@@ -846,10 +846,13 @@ function careJourney(care: Care) {
     add("unknown", null, []);
   }
   // A presentation priority, not a new upstream instruction or promised action.
-  const next_decision =
-    [...open_needs].sort(
-      (a, b) => needKinds.indexOf(a.kind) - needKinds.indexOf(b.kind),
-    )[0] ?? null;
+  function priority(need: JourneyNeed) {
+    if (need.kind === "coordination_task" && ["office", "harbor"].includes(need.owner)) {
+      return needKinds.indexOf("arrival_check");
+    }
+    return needKinds.indexOf(need.kind);
+  }
+  const next_decision = [...open_needs].sort((a, b) => priority(a) - priority(b))[0] ?? null;
   return {
     bookings,
     open_needs,
@@ -926,6 +929,9 @@ export function firstWeekReadback(
         ...projectWeek(weekFields),
         shifts: shifts.map(({ offer_id: _offerId, ...shift }) => shift),
         journey,
+        ...(journey.next_decision?.kind === "review_proposal" && {
+          next_action: "Review the proposed change to your week in Harbor.",
+        }),
         ...(guidance && {
           next_action: guidance,
           next_update_at: currentHandoff?.check_at ?? null,

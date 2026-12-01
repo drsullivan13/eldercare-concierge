@@ -507,6 +507,22 @@ const coordinationTask = {
   next_action: "private backend copy, not safe assistant prose",
 };
 
+test("a booked handoff needing family help takes precedence over a proposed change; an office-owned check can wait", () => {
+  const pending_proposal = { terms: "Another visit", weekly_budget_cents: 75000 };
+  const handoff = { ...coordinationTask, kind: "visit_readiness" };
+  const waitingCare = read(bookedOffer, { pending_proposal, coordination_tasks: [handoff] });
+  assert.match(waitingCare.next_action, /Review the proposed change/);
+  const waiting = waitingCare.journey;
+  assert.equal(waiting.next_decision?.kind, "review_proposal");
+  assert.ok(waiting.open_needs.some((need) => need.task_id === handoff.id));
+  const overdue = read(bookedOffer, {
+    pending_proposal,
+    coordination_tasks: [{ ...handoff, state: "overdue", owner: "family" }],
+  }).journey;
+  assert.equal(overdue.next_decision?.task_id, handoff.id);
+  assert.ok(overdue.open_needs.some((need) => need.kind === "review_proposal"));
+});
+
 test("coordination requires the current booking and validates each task independently", () => {
   const otherId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const historical = {
