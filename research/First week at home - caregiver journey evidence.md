@@ -1,0 +1,31 @@
+# The first week of in-home care for a parent
+
+Four public Reddit discussions describe the work families still did after choosing an agency. These self-selected accounts illustrate possible experiences. Their frequency and relevance to any particular office are unknown.
+
+| Moment | What a family described | Implication for Harbor to test |
+| --- | --- | --- |
+| Waiting for the first shift | A family had already met an agency and completed an assessment. After their mother needed help urgently, the office took two days to find someone with the right availability. The family covered the gap. Their mother accepted personal help within roughly a day, surprising her children. [Family’s account](https://www.reddit.com/r/AgingParents/comments/1e9h8ok/how_was_your_experience_transitioning_from_being/) | Show which hours the office has agreed to cover and which still need someone. Let family mark who will cover the gap. |
+| Opening the door | A parent had agreed to care four days earlier. His child described a distressed call from the parents while the aide was in the house. The father barely remembered agreeing. [Original post and author’s update](https://www.reddit.com/r/AgingParents/comments/1rcrudw/caregiver_coming_tomorrow/) | Ask whom the parent wants present or available by phone for the introduction and what help they would welcome first. An arrival still leaves room to record how the parent felt. |
+| Handing off the routine | A live-in family caregiver booked 7–11 a.m. shifts so they could sleep. They relied on notes because they barely overlapped with aides. Weekend workers changed, and some canceled because of the dog. [Morning-shift account](https://www.reddit.com/r/CaregiverSupport/comments/1vgsl6x/new_to_caregiving_myself_and_the_agency_gave_us_a/) | Carry the parent’s morning priorities and household details to the next worker. Give the family an office contact when coverage changes. |
+| Deciding what to change | Two weeks in, a child said their mother liked the aide and often declined tasks. The child had made a logbook and wondered whether the agency would use it. Another family in the thread reported that a specific list helped on visit two. [Two families’ experiences](https://www.reddit.com/r/AgingParents/comments/1tcva3u/what_should_i_actually_expect_from_a_home_aide/) | Ask separately what the parent enjoyed, what they declined and what the office should clarify before the next visit. Give the family a way to preserve a good match. |
+
+## What the published guidance adds
+
+Family Caregiver Alliance describes agency matching, the possibility of requesting a different worker and the extra orientation families may need to give when several attendants rotate. The ALS Association’s guide offers a practical first-visit conversation about household supplies, routines, the parts of a task the person wants to do independently, and whom to call. It directs families to the agency when expected duties differ from the care plan. These guides support asking the selected office how it handles changes and backup coverage. Each office must confirm its own arrangements. [Family Caregiver Alliance](https://www.caregiver.org/resource/hiring-home-help/) · [ALS Association](https://www.als.org/navigating-als/resources/fyi-working-successfully-home-service-providers)
+
+## Ten steps to test with families
+
+This proposed sequence combines the accounts and guides above. A parent returning from hospital and a parent trying help gradually can enter through the same office with very different first-day needs.
+
+1. **Agree on the immediate goal.** After discharge, ask the discharge planner what support the family will need at home and explain what relatives can do. For gradual change, ask the parent which part of the week they would welcome help with, such as lunch on a day their daughter works. [United Hospital Fund](https://www.nextstepincare.org/Caregiver_Home/What_Do_I_Need)
+2. **Prepare for the consultation.** Choose who should join, what the parent wants to keep doing themselves and one question the office needs to answer.
+3. **Agree on tasks.** At the assessment, describe an ordinary morning. Ask the office to specify which tasks its worker can do. Take clinical or discharge-instruction questions back to the clinical team.
+4. **Confirm the hours and cost.** Read back the first date, start and end times, and price with the office. A discharge family might need someone that evening. A gradual start might be one trial afternoon.
+5. **Cover any open hours.** Ask who is arranging each uncovered stretch and when they will call back. If the office has offered an alternative, give the family time to accept it.
+6. **Prepare the introduction.** Agree with the parent on who will open the door. Tell the office about pets, access instructions and whom the aide can reach.
+7. **Orient the arriving worker.** Introduce the parent, show where supplies are kept and ask the parent how they prefer to start. If the worker has yet to arrive, contact the office for an update.
+8. **Check how the first shift went.** Ask the parent privately what they enjoyed or would change. Give the aide a way to identify anything they could not do and why.
+9. **Resolve changes before the next visit.** Ask the office to clarify a task, adjust a time or discuss a different worker. Check back for its answer and record the agreed change.
+10. **Review the week together.** Ask the parent whether they want to continue with this person and routine. Check which next-week shifts the office has confirmed and who will follow up on the rest.
+
+Two further accounts suggest interview prompts. One family already had professional visits arranged and anticipated losing the sibling who helped those visits happen. Ask what else depended on that sibling being at home and who the parent would want involved. Another family paying for round-the-clock agency help still fielded calls about the household and wrote down shift routines after the first week. Ask what the office already captures, who actually receives it, and what the family had to explain twice. [Coordinating access for visits](https://www.reddit.com/r/AgingParents/comments/1cuystp/advice_on_getting_caregiver_for_aging_mother/) · [Managing alternating shifts](https://www.reddit.com/r/AgingParents/comments/1ok6pqc/caregiver_expectations/)
