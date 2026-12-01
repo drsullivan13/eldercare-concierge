@@ -507,6 +507,16 @@ const coordinationTask = {
   next_action: "private backend copy, not safe assistant prose",
 };
 
+test("a past scheduled office check remains on the record without promising a future update", () => {
+  const past = "2020-01-05T18:00:00Z";
+  const care = read(bookedOffer, {
+    coordination_tasks: [{ ...coordinationTask, kind: "visit_readiness", check_at: past }],
+  });
+  assert.equal(care.journey.coordination_tasks?.[0].check_at, past);
+  assert.equal(care.next_update_at, null);
+  assert.equal(care.journey.next_decision?.owner, "office");
+});
+
 test("a booked handoff needing family help takes precedence over a proposed change; an office-owned check can wait", () => {
   const pending_proposal = { terms: "Another visit", weekly_budget_cents: 75000 };
   const handoff = { ...coordinationTask, kind: "visit_readiness" };

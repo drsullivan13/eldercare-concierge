@@ -934,7 +934,8 @@ export function firstWeekReadback(
         }),
         ...(guidance && {
           next_action: guidance,
-          next_update_at: currentHandoff?.check_at ?? null,
+          next_update_at: currentHandoff?.check_at && Date.parse(currentHandoff.check_at) > Date.now()
+            ? currentHandoff.check_at : null,
         }),
         ...(preferredOffices.length > 0 && {
           preferred_offices: preferredOffices,
