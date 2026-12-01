@@ -35,6 +35,7 @@ async function fixture() {
       "20261129000200_harbor_mcp_storage.sql",
       "20261130003905_mcp_connection_history.sql",
       "20261130035828_family_assistant_access.sql",
+      "20261201032759_family_assistant_grant_details.sql",
     ]) {
       await db.exec(
         readFileSync(
@@ -451,6 +452,72 @@ test("ending selected access blocks live and unredeemed grants, preserves histor
     assert.equal(await f.redeem(onlyCode), null);
     await f.as("authenticated");
     assert.deepEqual(await f.history(), history);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("permission detail shows only redeemed household grants with effective expiration", async () => {
+  const f = await fixture();
+  try {
+    await f.grant();
+    await f.grant({ client: "harbor-chatgpt" });
+    const extra = await f.grant();
+    const earlier = new Date(Date.now() + 15000).toISOString();
+    await f.db.query(
+      "update harbor_mcp_oauth.grants set scopes = array['harbor:bookings:read'], expires_at = floor(extract(epoch from $2::timestamptz)) where id = $1",
+      [extra, earlier],
+    );
+    const earlyCutoff = await f.scalar<string>(
+      "select to_jsonb(to_timestamp(expires_at)) as result from harbor_mcp_oauth.grants where id=$1",
+      [extra],
+    );
+    await f.grant({ owner: 1 });
+    await f.grant({ redeemed: false });
+    await f.grant({ expired: true });
+    await f.grant({ client: "unknown-client" });
+    await f.db.query(
+      "update auth.sessions set not_after = statement_timestamp() + interval '30 seconds' where id=$1",
+      [f.sessions[0]],
+    );
+    const cutoff = await f.scalar<string>(
+      "select to_jsonb(not_after) as result from auth.sessions where id=$1",
+      [f.sessions[0]],
+    );
+    const query =
+      "select public.harbor_family_assistant_grant_details() as result";
+    await f.as("authenticated");
+    assert.deepEqual(await f.scalar(query), [
+      {
+        assistant: "ChatGPT",
+        scopes: ["harbor:workspace:read"],
+        expires_at: cutoff,
+      },
+      {
+        assistant: "Claude",
+        scopes: ["harbor:bookings:read"],
+        expires_at: earlyCutoff,
+      },
+      {
+        assistant: "Claude",
+        scopes: ["harbor:workspace:read"],
+        expires_at: cutoff,
+      },
+    ]);
+    await f.end("Claude");
+    assert.deepEqual(await f.scalar(query), [
+      {
+        assistant: "ChatGPT",
+        scopes: ["harbor:workspace:read"],
+        expires_at: cutoff,
+      },
+    ]);
+    for (const role of ["anon", "service_role", "outsider"]) {
+      await f.as(role);
+      await assert.rejects(f.scalar(query), denied);
+    }
+    await f.as("authenticated", { sub: f.owners[0], is_anonymous: true });
+    await assert.rejects(f.scalar(query), denied);
   } finally {
     await f.db.close();
   }
