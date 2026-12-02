@@ -32,7 +32,7 @@ function clockTime(value: string) {
   return `${hours % 12 || 12}${minutes ? `:${String(minutes).padStart(2, "0")}` : ""} ${hours < 12 ? "a.m." : "p.m."}`;
 }
 
-export function windowText(window: TimeWindow) {
+function windowText(window: TimeWindow) {
   switch (window.kind) {
     case "unspecified":
       return "";

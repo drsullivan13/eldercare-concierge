@@ -544,7 +544,9 @@ async function serverModule(
   return loaded.exports as {
     enabled: boolean;
     account(): Promise<{ props: { children: { props: { email: string } }[] } }>;
-    reset(): Promise<{ props: { userId: string } }>;
+    reset(options?: {
+      searchParams: Promise<{ return?: string }>;
+    }): Promise<{ props: { userId: string; next?: string } }>;
     forgot(options: { searchParams: Promise<object> }): Promise<unknown>;
     login(options: {
       searchParams: Promise<object>;
@@ -664,4 +666,35 @@ test("callback preserves PKCE cookie writes, no-store headers and safe recovery 
       /private provider text|test-code/,
     );
   }
+});
+
+test("concierge recovery returns to review after a verified recovery session", async () => {
+  const routes = await serverModule(
+    "true",
+    '"https://dssnegltthemvksmdyyy.supabase.co"',
+  );
+  const reset = { searchParams: Promise.resolve({ return: "concierge" }) };
+  assert.equal(
+    (await routes.reset(reset)).props.next,
+    "/requests/review#resume",
+  );
+
+  const callback = new URL("https://harbor.test/auth/callback");
+  callback.searchParams.set("next", "/reset-password?return=concierge");
+  callback.searchParams.set("code", "test-code");
+  assert.equal(
+    (await routes.GET(new NextRequest(callback))).headers.get("location"),
+    "/reset-password?return=concierge",
+  );
+  callback.searchParams.delete("code");
+  assert.equal(
+    (await routes.GET(new NextRequest(callback))).headers.get("location"),
+    "/forgot-password?return=concierge&error=auth_callback",
+  );
+
+  globalThis.__authServer.method = "password";
+  await assert.rejects(
+    routes.reset(reset),
+    /REDIRECT \/forgot-password\?return=concierge&error=recovery_session/,
+  );
 });

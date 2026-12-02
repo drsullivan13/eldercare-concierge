@@ -11,11 +11,11 @@ import {
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ return?: string }>;
-}) {
+  searchParams?: Promise<{ return?: string }>;
+} = {}) {
   if (!ACCOUNTS_ENABLED) redirect("/dashboard?demo=1");
   const conciergeReview =
-    conciergeEnabled() && (await searchParams).return === "concierge";
+    conciergeEnabled() && (await searchParams)?.return === "concierge";
   const failed = conciergeReview
     ? `${conciergeForgotPath}&error=recovery_session`
     : "/forgot-password?error=recovery_session";

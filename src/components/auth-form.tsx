@@ -59,7 +59,9 @@ export function AuthForm({
     conciergeEnabled() && destination === conciergeReviewReturn;
   const conciergeInbox = conciergeEnabled() && destination === "/inbox";
   const concierge = conciergeReview || conciergeInbox;
-  const resetPath = conciergeReview ? conciergeRecoveryPath : "/reset-password";
+  const resetDestination = conciergeReview
+    ? encodeURIComponent(conciergeRecoveryPath)
+    : "/reset-password";
   const forgotPath = conciergeReview ? conciergeForgotPath : "/forgot-password";
   const loginPath = conciergeReview
     ? `/login?next=${encodeURIComponent(destination)}`
@@ -88,7 +90,7 @@ export function AuthForm({
         const { error } = await supabase.auth.resetPasswordForEmail(
           email.trim(),
           {
-            redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(resetPath)}`,
+            redirectTo: `${window.location.origin}/auth/callback?next=${resetDestination}`,
           },
         );
         if (error && (!error.status || error.status >= 500)) throw error;
