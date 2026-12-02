@@ -25,6 +25,7 @@ import {
   type Weekday,
   validateRequest,
 } from "@/lib/concierge/model";
+import { conciergeMode } from "@/lib/concierge/config";
 import { useConcierge } from "@/lib/concierge/use-concierge";
 import { Locations, locationRoles, Tasks, TimingValue } from "./brief";
 import type { Service } from "./directory-evidence";
@@ -139,6 +140,7 @@ function Review({
   session: ReturnType<typeof useConcierge>;
 }) {
   const router = useRouter();
+  const inbox = conciergeMode() === "inbox";
   const heading = useRef<HTMLHeadingElement>(null);
   const timingButton = useRef<HTMLButtonElement>(null);
   const exceptionButton = useRef<HTMLButtonElement>(null);
@@ -417,7 +419,7 @@ function Review({
             <h1 ref={heading} tabIndex={-1}>
               {request.title}
             </h1>
-            {resumed && session.owner && !draft.receiptId && (
+            {inbox && resumed && session.owner && !draft.receiptId && (
               <p role="status">
                 You’re back at your review. Your request is still unsent.
               </p>
@@ -532,7 +534,9 @@ function Review({
 
           {draft.needsDateReview && !editingTime && (
             <p className={styles.error}>
-              Confirm the date or time in your request before sending.
+              {inbox
+                ? "Confirm the date or time in your request before sending."
+                : "Confirm the date or time in your request."}
             </p>
           )}
           {editingTime && !frozen && (
@@ -545,54 +549,82 @@ function Review({
           )}
         </section>
 
-        <section className={styles.reviewSend} aria-labelledby="review-next">
-          <div className={styles.reviewSendHeading}>
-            <Inbox size={22} strokeWidth={1.65} aria-hidden="true" />
-            <h2 id="review-next">Your private inbox</h2>
-          </div>
-          {draft.attempt ? (
-            <p role="status">
+        {inbox ? (
+          <section className={styles.reviewSend} aria-labelledby="review-next">
+            <div className={styles.reviewSendHeading}>
+              <Inbox size={22} strokeWidth={1.65} aria-hidden="true" />
+              <h2 id="review-next">Your private inbox</h2>
+            </div>
+            {draft.attempt ? (
+              <p role="status">
+                {session.busy
+                  ? "Checking this request…"
+                  : "Harbor couldn’t confirm whether this request was saved. Your reviewed copy is preserved."}
+              </p>
+            ) : (
+              <p>
+                Save this request to come back to it, with your details in one
+                place. No provider will be contacted or booked.
+              </p>
+            )}
+            {session.error && (
+              <p className={styles.error} role="alert">
+                {session.error}
+              </p>
+            )}
+            {issue && (
+              <p className={styles.error} role="alert">
+                {issue}
+              </p>
+            )}
+            <button
+              className={styles.primary}
+              type="button"
+              onClick={() => void send()}
+              disabled={
+                session.busy ||
+                (!draft.attempt &&
+                  !draft.receiptId &&
+                  Boolean(
+                    draft.needsDateReview || draft.interpretationConflict,
+                  ))
+              }
+            >
               {session.busy
-                ? "Checking this request…"
-                : "Harbor couldn’t confirm whether this request was saved. Your reviewed copy is preserved."}
-            </p>
-          ) : (
+                ? "Working…"
+                : draft.receiptId
+                  ? "View saved request"
+                  : draft.attempt
+                    ? "Check or retry"
+                    : "Send to my Harbor inbox"}
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
+          </section>
+        ) : (
+          <section className={styles.reviewSend} aria-labelledby="review-saved">
+            <div className={styles.reviewSendHeading}>
+              <h2 id="review-saved">Saved in this browser</h2>
+            </div>
             <p>
-              Save this request to come back to it, with your details in one
-              place. No provider will be contacted or booked.
+              Nothing has been sent, and no provider will be contacted or
+              booked.
             </p>
-          )}
-          {session.error && (
-            <p className={styles.error} role="alert">
-              {session.error}
-            </p>
-          )}
-          {issue && (
-            <p className={styles.error} role="alert">
-              {issue}
-            </p>
-          )}
-          <button
-            className={styles.primary}
-            type="button"
-            onClick={() => void send()}
-            disabled={
-              session.busy ||
-              (!draft.attempt &&
-                !draft.receiptId &&
-                Boolean(draft.needsDateReview || draft.interpretationConflict))
-            }
-          >
-            {session.busy
-              ? "Working…"
-              : draft.receiptId
-                ? "View saved request"
-                : draft.attempt
-                  ? "Check or retry"
-                  : "Send to my Harbor inbox"}
-            <ArrowRight size={17} aria-hidden="true" />
-          </button>
-        </section>
+            {session.error && (
+              <p className={styles.error} role="alert">
+                {session.error}
+              </p>
+            )}
+            {issue && (
+              <p className={styles.error} role="alert">
+                {issue}
+              </p>
+            )}
+            <Link className={styles.primary} href="/#recent-work">
+              Done
+              <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </section>
+        )}
 
         <aside className={styles.reviewOptions} aria-label="Request details">
           <section>

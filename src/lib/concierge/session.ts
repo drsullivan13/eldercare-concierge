@@ -21,6 +21,7 @@ import {
 type AuthClient = Pick<SupabaseClient, "auth">;
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
 export const conciergeStorageKey = "harbor.concierge.drafts.v1";
+export const conciergeLocalStorageKey = "harbor.concierge.drafts.local.v1";
 type Disk = { version: 1; drafts: ConciergeDraft[]; resumeId: string | null };
 export type ConciergeState = {
   drafts: ConciergeDraft[];
@@ -44,15 +45,19 @@ export const initialConciergeState: ConciergeState = {
   hasMore: false,
   resumeId: null,
 };
-type Dependencies = {
+type LocalDependencies = {
   storage: Storage;
+  storageKey?: string;
+  uuid?: () => string;
+};
+type InboxDependencies = LocalDependencies & {
   createClient: () => Promise<AuthClient>;
   fetch: typeof fetch;
   url: string;
   key: string;
-  uuid?: () => string;
   lock?: <T>(action: () => Promise<T>) => Promise<T>;
 };
+type Dependencies = LocalDependencies | InboxDependencies;
 class RPCError extends Error {
   constructor(
     readonly status: number,
@@ -73,6 +78,9 @@ export class ConciergeSession {
   private started = false;
   private storageFailed = false;
   constructor(private deps: Dependencies) {}
+  private storageKey() {
+    return this.deps.storageKey || conciergeStorageKey;
+  }
   getSnapshot = () => this.state;
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -100,7 +108,7 @@ export class ConciergeSession {
     this.publish({ error: message });
   }
   private readDisk() {
-    const raw = this.deps.storage.getItem(conciergeStorageKey);
+    const raw = this.deps.storage.getItem(this.storageKey());
     if (!raw) return { version: 1, drafts: [], resumeId: null } as Disk;
     const v = JSON.parse(raw) as Disk;
     if (
@@ -144,7 +152,7 @@ export class ConciergeSession {
       throw Error(
         "Draft storage is unavailable. Sending is disabled until your drafts can be safely saved.",
       );
-    this.deps.storage.setItem(conciergeStorageKey, JSON.stringify(next));
+    this.deps.storage.setItem(this.storageKey(), JSON.stringify(next));
     this.disk = next;
     this.publish({ error: "" });
   }
@@ -182,8 +190,14 @@ export class ConciergeSession {
     if (this.started) return;
     this.started = true;
     this.refreshLocal();
+    const deps = this.deps;
+    if (!("createClient" in deps)) {
+      // Local mode: no account and no network; drafts are usable at once.
+      this.publish({ ready: true });
+      return;
+    }
     try {
-      this.client = await this.deps.createClient();
+      this.client = await deps.createClient();
       const {
         data: { subscription },
       } = this.client.auth.onAuthStateChange((_event, session) => {
@@ -388,6 +402,9 @@ export class ConciergeSession {
     signal: AbortSignal,
     owner: string,
   ) {
+    const deps = this.deps;
+    if (!("createClient" in deps))
+      throw Error("The shared inbox is not available in local mode.");
     if (!this.client) throw Error("Sign in before using your inbox.");
     const { data, error } = await this.client.auth.getSession();
     if (
@@ -408,22 +425,19 @@ export class ConciergeSession {
         "Sign in again to this account. Your unsent request is preserved.",
       );
     }
-    const response = await this.deps.fetch(
-      `${this.deps.url}/rest/v1/rpc/${name}`,
-      {
-        method: "POST",
-        headers: {
-          apikey: this.deps.key,
-          Authorization: `Bearer ${data.session.access_token}`,
-          "Content-Profile": "harbor_inbox_api",
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body,
-        cache: "no-store",
-        signal,
+    const response = await deps.fetch(`${deps.url}/rest/v1/rpc/${name}`, {
+      method: "POST",
+      headers: {
+        apikey: deps.key,
+        Authorization: `Bearer ${data.session.access_token}`,
+        "Content-Profile": "harbor_inbox_api",
+        "Content-Type": "application/json",
+        Accept: "application/json",
       },
-    );
+      body,
+      cache: "no-store",
+      signal,
+    });
     const value = await response.json().catch(() => null);
     if (!response.ok) {
       if (response.status === 401 && owner === this.state.owner) {
@@ -557,8 +571,9 @@ export class ConciergeSession {
     return receipt;
   }
   private async withLock<T>(fn: () => Promise<T>): Promise<T | null> {
+    const lock = "lock" in this.deps ? this.deps.lock : undefined;
     try {
-      return await (this.deps.lock ? this.deps.lock(fn) : fn());
+      return await (lock ? lock(fn) : fn());
     } catch (e) {
       this.error(
         e instanceof Error

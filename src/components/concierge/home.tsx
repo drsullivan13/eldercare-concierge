@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { conciergeMode } from "@/lib/concierge/config";
 import { useConcierge } from "@/lib/concierge/use-concierge";
 import { ConciergeFrame, receivedDate } from "./frame";
 import shared from "./concierge.module.css";
@@ -157,13 +158,16 @@ export function ConciergeHome() {
     readReceipt,
     error,
   } = useConcierge();
+  const mode = conciergeMode();
+  const inbox = mode === "inbox";
+  const local = mode === "local";
   const recentDrafts = drafts
     .filter((draft) => !draft.receiptId)
     .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 
   useEffect(() => {
-    if (ready && owner) void loadInbox();
-  }, [loadInbox, owner, ready]);
+    if (inbox && ready && owner) void loadInbox();
+  }, [inbox, loadInbox, owner, ready]);
 
   return (
     <ConciergeFrame>
@@ -175,6 +179,7 @@ export function ConciergeHome() {
           <p className={styles.lede}>
             Tell Harbor what your family needs, from a grocery run to in-home
             care. We’ll put the details together for you.
+            {local && " Your request is saved only in this browser."}
           </p>
           <Composer
             key={owner ?? "guest"}
@@ -194,7 +199,11 @@ export function ConciergeHome() {
                 Browse providers <ArrowUpRight size={17} aria-hidden="true" />
               </Link>
             </h2>
-            <p>Find local services by town or ZIP.</p>
+            <p>
+              {local
+                ? "Find local services by town or ZIP across North Jersey."
+                : "Find local services by town or ZIP."}
+            </p>
           </div>
           <div className={styles.serviceChoices}>
             <Link href="/providers?service=cleaning">
@@ -216,7 +225,7 @@ export function ConciergeHome() {
           />
         </div>
 
-        {(recentDrafts.length > 0 || owner) && (
+        {(recentDrafts.length > 0 || (inbox && owner)) && (
           <section
             className={styles.recent}
             id="recent-work"
@@ -241,7 +250,7 @@ export function ConciergeHome() {
                 </ul>
               </div>
             )}
-            {owner && (
+            {inbox && owner && (
               <div>
                 <h2>Inbox</h2>
                 {ready &&

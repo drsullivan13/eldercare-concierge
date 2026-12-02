@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
 import { ConciergeReview } from "@/components/concierge/review";
-import { conciergeEnabled } from "@/lib/concierge/config";
+import { conciergeMode } from "@/lib/concierge/config";
 
 export default function Page() {
-  if (!conciergeEnabled()) notFound();
+  if (conciergeMode() === "off") notFound();
   return <ConciergeReview />;
 }

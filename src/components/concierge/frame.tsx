@@ -5,12 +5,14 @@ import { usePathname } from "next/navigation";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Brand } from "@/components/brand";
+import { conciergeMode } from "@/lib/concierge/config";
 import { useConcierge } from "@/lib/concierge/use-concierge";
 import styles from "./concierge.module.css";
 
 export function ConciergeFrame({ children }: { children: ReactNode }) {
   const { owner } = useConcierge();
   const pathname = usePathname();
+  const inbox = conciergeMode() === "inbox";
   return (
     <div className={styles.frame}>
       <a href="#concierge-main" className={styles.skip}>
@@ -29,12 +31,14 @@ export function ConciergeFrame({ children }: { children: ReactNode }) {
             >
               Providers
             </Link>
-            <Link
-              href="/inbox"
-              aria-current={pathname === "/inbox" ? "page" : undefined}
-            >
-              Inbox
-            </Link>
+            {inbox && (
+              <Link
+                href="/inbox"
+                aria-current={pathname === "/inbox" ? "page" : undefined}
+              >
+                Inbox
+              </Link>
+            )}
             {owner ? (
               <Link
                 href="/account"
@@ -43,7 +47,9 @@ export function ConciergeFrame({ children }: { children: ReactNode }) {
                 Account
               </Link>
             ) : (
-              <Link href="/login?next=/">Sign in</Link>
+              <Link href={inbox ? "/login?next=/" : "/login?next=/dashboard"}>
+                Sign in
+              </Link>
             )}
           </nav>
         </div>

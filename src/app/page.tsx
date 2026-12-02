@@ -9,11 +9,11 @@ import {
 } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { ConciergeHome } from "@/components/concierge/home";
-import { conciergeEnabled } from "@/lib/concierge/config";
+import { conciergeMode } from "@/lib/concierge/config";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
 
 export default function Home() {
-  if (conciergeEnabled()) return <ConciergeHome />;
+  if (conciergeMode() !== "off") return <ConciergeHome />;
 
   return (
     <div className="landing">

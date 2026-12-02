@@ -12,6 +12,7 @@ const publicEnv = {
   "process.env.NEXT_PUBLIC_ENABLE_ACCOUNTS": '"true"',
   "process.env.NEXT_PUBLIC_SUPABASE_URL": '"https://auth.harbor.test"',
   "process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": '"public-test-key"',
+  "process.env.NEXT_PUBLIC_VERCEL_ENV": "undefined",
 };
 
 type Harness = {
