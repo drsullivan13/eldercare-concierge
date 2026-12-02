@@ -68,6 +68,11 @@ function closeDisclosure(disclosure: HTMLDetailsElement | null) {
   disclosure.querySelector("summary")?.focus();
 }
 
+function taskDateZone(task: Timing | null, shared: Timing) {
+  if (task?.kind === "date") return task.timeZone;
+  return !task && shared.kind === "date" ? shared.timeZone : null;
+}
+
 export function ConciergeReview() {
   const session = useConcierge();
   const [entry, setEntry] = useState<string | null>();
@@ -235,18 +240,18 @@ function Review({
     const tasks = request.tasks.flatMap((task, index) => {
       const text = tidy(data.get(`task-${index}`));
       if (!text) return [];
-      if (
-        request.timing.kind !== "date" ||
-        (task.timing && task.timing.kind !== "date")
-      )
-        return [{ ...task, text }];
+      const timeZone = taskDateZone(task.timing, request.timing);
+      if (!timeZone) return [{ ...task, text }];
       const date = tidy(data.get(`date-${index}`));
       const timing = date
         ? {
             kind: "date" as const,
             date,
-            timeZone: task.timing?.timeZone ?? request.timing.timeZone,
-            window: task.timing?.window ?? { kind: "unspecified" as const },
+            timeZone,
+            window:
+              task.timing?.kind === "date"
+                ? task.timing.window
+                : { kind: "unspecified" as const },
           }
         : null;
       return [{ ...task, text, timing }];
@@ -584,19 +589,25 @@ function Review({
                             defaultValue={task.text}
                           />
                         </label>
-                        {request.timing.kind === "date" &&
-                          (!task.timing || task.timing.kind === "date") && (
-                            <label>
-                              Different date for task {index + 1}
-                              <input
-                                type="date"
-                                name={`date-${index}`}
-                                min="2020-01-01"
-                                max="2100-12-31"
-                                defaultValue={task.timing?.date}
-                              />
-                            </label>
-                          )}
+                        {taskDateZone(task.timing, request.timing) && (
+                          <label>
+                            {request.timing.kind === "date"
+                              ? "Different date"
+                              : "Date"}{" "}
+                            for task {index + 1}
+                            <input
+                              type="date"
+                              name={`date-${index}`}
+                              min="2020-01-01"
+                              max="2100-12-31"
+                              defaultValue={
+                                task.timing?.kind === "date"
+                                  ? task.timing.date
+                                  : undefined
+                              }
+                            />
+                          </label>
+                        )}
                       </div>
                     ))}
                     <button className={styles.secondary} type="submit">

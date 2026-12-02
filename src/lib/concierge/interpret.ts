@@ -271,8 +271,18 @@ export function interpretTiming(
     questions,
   };
 }
-export function interpretRequest(raw: string, context: Context = {}) {
-  const words = cleanText(raw);
+type ServiceFamily =
+  "move" | "bins" | "groceries" | "cleaning" | "wifi" | "care";
+const mixedTitle = "Help with a few things";
+const moveInternet =
+  /\b(?:(?:get|have|need)\s+(?:the\s+)?(?:internet|wi[ -]?fi)\s+(?:set up|setup|installed)|(?:set up|install)\s+(?:the\s+)?(?:internet|wi[ -]?fi))\b/i;
+const moveMeeting = /\bmeet (him|her|dad|mom|me)\b/i;
+
+function interpretSingleRequest(
+  words: string,
+  context: Context,
+  family?: ServiceFamily,
+) {
   const namedPlace =
     /\b(?:in|at)\s+(Chatham(?: Township)?|Madison|Morristown|Summit|Newark|Hoboken|Jersey City|07928|07940|07960|07901)\b/i.exec(
       words,
@@ -328,23 +338,33 @@ export function interpretRequest(raw: string, context: Context = {}) {
             s,
           ),
       );
-  const moving = requested(
-    /\b(move|moving)\s+(dad|mom|me|my|our|the|furniture)\b|\bmovers\b/i,
-  );
+  const selected =
+    family ??
+    (requested(
+      /\b(move|moving)\s+(dad|mom|me|my|our|the|furniture)\b|\bmovers\b/i,
+    )
+      ? "move"
+      : /\bbins?\b/i.test(words)
+        ? "bins"
+        : /\bgroceries\b/i.test(words)
+          ? "groceries"
+          : /\b(clean|cleaning)\b/i.test(words)
+            ? "cleaning"
+            : /\b(wi[ -]?fi|internet)\b/i.test(words)
+              ? "wifi"
+              : careRequestWords.test(words)
+                ? "care"
+                : null);
   const reading = interpretTiming(words, context);
-  if (moving) {
+  if (selected === "move") {
     title = person ? `Move ${person}` : "Help with the move";
     what = person ? `Move ${person} into the new place` : title;
     tasks = [task("Move furniture and boxes", "Moving day")];
-    if (
-      requested(
-        /\b(?:(?:get|have|need)\s+(?:the\s+)?(?:internet|wi[ -]?fi)\s+(?:set up|setup|installed)|(?:set up|install)\s+(?:the\s+)?(?:internet|wi[ -]?fi))\b/i,
-      )
-    )
+    if (requested(moveInternet))
       tasks.push(task("Set up Wi-Fi", "On arrival", "After the move"));
-    if (requested(/\bmeet (him|her|dad|mom|me)\b/i))
+    if (requested(moveMeeting))
       tasks.push(task(`Meet ${person || "me"} at the new place`, "On arrival"));
-  } else if (/\bbins?\b/i.test(words)) {
+  } else if (selected === "bins") {
     title = "Bins out and back";
     what = "Put the bins out and bring them back";
     tasks = [];
@@ -372,17 +392,17 @@ export function interpretRequest(raw: string, context: Context = {}) {
       }
     });
     if (!tasks.length) tasks = [task([...words].slice(0, 160).join(""))];
-  } else if (/\bgroceries\b/i.test(words)) {
+  } else if (selected === "groceries") {
     title = "Pick up groceries";
     what = title;
     tasks = [task(title)];
-  } else if (/\b(clean|cleaning)\b/i.test(words)) {
+  } else if (selected === "cleaning") {
     title = person ? `Cleaning for ${person}` : "House cleaning";
     what = /a week|per week/i.test(words)
       ? "Regular house cleaning"
       : "House cleaning";
     tasks = [task("Clean the house")];
-  } else if (/\b(wi[ -]?fi|internet)\b/i.test(words)) {
+  } else if (selected === "wifi") {
     const setup = /set up|setup|install/i.test(words);
     title = setup ? "Set up Wi-Fi" : "Wi-Fi help";
     // Keep the symptom and constraints in the purpose. A standalone terminal
@@ -406,7 +426,7 @@ export function interpretRequest(raw: string, context: Context = {}) {
     )
       what = appointment[1];
     tasks = [task(setup ? "Set up Wi-Fi" : "Troubleshoot the Wi-Fi")];
-  } else if (careRequestWords.test(words)) {
+  } else if (selected === "care") {
     title = /breakfast/i.test(words)
       ? `Breakfast company for ${person || "you"}`
       : `Help at home for ${person || "you"}`;
@@ -426,7 +446,7 @@ export function interpretRequest(raw: string, context: Context = {}) {
   const locations: ConciergeRequest["where"] = context.serviceLocation
     ? [{ role: "service", text: cleanText(context.serviceLocation) }]
     : [];
-  if (/\bgroceries\b/i.test(words)) {
+  if (family ? family === "groceries" : /\bgroceries\b/i.test(words)) {
     const pickup =
       /\bfrom\s+(.+?)(?=\s+(?:on\s+)?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|today|tomorrow)|[,.;]|$)/i.exec(
         words,
@@ -435,7 +455,7 @@ export function interpretRequest(raw: string, context: Context = {}) {
   }
   const moveLocations =
     /\bfrom\s+(.+?)\s+to\s+(.+?)(?=,\s*(?:get|and|have)|[.;]|$)/i.exec(words);
-  if (moving && moveLocations)
+  if (selected === "move" && moveLocations)
     locations.push(
       { role: "from", text: cleanText(moveLocations[1]) },
       { role: "to", text: cleanText(moveLocations[2]) },
@@ -452,11 +472,372 @@ export function interpretRequest(raw: string, context: Context = {}) {
     providerPreference: null,
   };
   return {
+    family: selected,
     request,
     questions: [...new Set(reading.questions)],
     needsDateReview: reading.questions.length > 0,
   };
 }
+
+// A mixed draft requires separate affirmative requests, with the action near
+// the start of each clause. Service words alone still belong to the original brief.
+const requestLead =
+  /^(?:(?:also|then|please)\s+)*(?:(?:(?:can|could|would|will)\s+(?:you|someone)|(?:i|we|mom|dad)\s+(?:(?:need|want|have)s?(?:\s+(?:someone|you))?(?:\s+to)?|would like(?:\s+(?:someone|you))?(?:\s+to)?))\s+)?(?:(?:please|also|come(?: and)?)\s+)*/i;
+const conditional =
+  /\b(?:if|unless|in case|depending on|maybe|might|possibly)\b/i;
+const excludedLead =
+  /^(?:no need\b|(?:i|we|mom|dad)?\s*(?:don['’]t|do not|won['’]t|will not|already|will handle|didn['’]t)\b)/i;
+const binReturn =
+  /^(?:bring|take)\s+(?:them|(?:(?:the|my|our)\s+)?bins?)\s+back\b/i;
+const arrivalMeeting =
+  /^(?:(?:have|ask) someone (?:to )?)?meet (?:him|her|dad|mom|me)\b/i;
+const petContext = /^there(?:['’]s| is) (?:a|no|the|any) dog\b/i;
+const affirmativeDog = /^there(?:['’]s| is) a dog(?: at home)?[.!]?$/i;
+const scheduleContext =
+  /^(?:(?:can|could|would) (?:you|someone) (?:come|visit) )?(?:(?:on|at|in|during) )?(?:(?:today|tomorrow|tonight|weekdays|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)(?: (?:morning|afternoon|evening|night|after lunch|\d[\d :apm–—-]*(?: except friday \d[\d :apm–—-]*)?))?|after lunch|the (?:morning|afternoon|evening)|night|any (?:days?|time)(?: (?:are|is) fine)?|flexible(?: on (?:the )?(?:time|days?))?)[.!?]?$/i;
+const wifiSymptom =
+  /^(?:(?:the|my|our|her|his|mom['’]s|dad['’]s) )?(?:wi[ -]?fi|internet) (?:keeps? (?:dropping|disconnecting|cutting out)|is (?:down|broken|not working)|isn['’]t working|won['’]t (?:work|connect|stay connected))\b/i;
+const wifiRestored =
+  /\b(?:now (?:works|working)|working again|(?:fixed|repaired) (?:it|the (?:wi[ -]?fi|internet))|(?:is|has been) (?:fixed|repaired))\b/i;
+
+const isExcluded = (text: string) =>
+  excludedLead.test(text.replace(requestLead, ""));
+
+function serviceIntent(
+  text: string,
+  forBoundary = false,
+): ServiceFamily | null {
+  const action = text.replace(requestLead, "");
+  if ((!forBoundary && conditional.test(text)) || excludedLead.test(action))
+    return null;
+  if (
+    /^(?:(?:help (?:(?:me|us) )?with (?:the |my |our )?)?(?:move|moving) (?:dad|mom|me|my|our|the|furniture)|help (?:(?:me|us) )?with (?:the |my |our )move|(?:hire|find|book) (?:some )?movers)\b/i.test(
+      action,
+    ) ||
+    (action !== text &&
+      /^movers(?:[.!?]?$| (?:for|on|this|next)\b)/i.test(action))
+  )
+    return "move";
+  if (
+    /^(?:put|take)\s+(?:(?:the|my|our)\s+)?bins?\s+out\b/i.test(action) ||
+    (binReturn.test(action) && /\bbins?\b/i.test(action))
+  )
+    return "bins";
+  if (
+    /^(?:pick up|buy|get|collect|bring|deliver|drop off|shop for)\s+(?:(?:the|some|my|our|mom['’]s|dad['’]s)\s+)?groceries\b/i.test(
+      action,
+    )
+  )
+    return "groceries";
+  if (
+    /^(?:clean(?: (?:up )?(?:(?:the|a|my|our|her|his|their|mom['’]s|dad['’]s) )?(?:house|home|place|apartment|condo|kitchen|bathrooms?|bedrooms?|floors?|carpets?|living room)\b|[.!?]?$| (?:on|today|tomorrow|every|\w+ (?:days|times) a week)\b)|(?:(?:a|some) )?(?:house|home) cleaning\b)/i.test(
+      action,
+    )
+  )
+    return "cleaning";
+  if (
+    /^(?:(?:(?:get|have)\s+(?:(?:the|my|our)\s+)?)?(?:wi[ -]?fi|internet)\s+(?:set up|installed|fixed)|(?:set up|install|fix|troubleshoot|look at|check|reconnect|repair|reset|help (?:(?:me|us) )?with)\s+(?:(?:the|my|our|her|his|mom['’]s|dad['’]s)\s+)?(?:wi[ -]?fi|internet))\b/i.test(
+      action,
+    ) ||
+    (wifiSymptom.test(action) && !wifiRestored.test(action))
+  )
+    return "wifi";
+  if (
+    /^(?:(?:have|eat|share|help (?:mom|dad|me) with) breakfast\b|breakfast (?:with|company|for)\b|(?:care|home care|companionship) (?:for|at|on)\b|(?:home care|companionship|(?:a )?first visit)[.!?]?$|(?:help (?:(?:me|us) )?with|arrange|schedule|plan) (?:(?:a|the|my|mom['’]s|dad['’]s) )?first visit\b|(?:help|support|check on|visit) (?:mom|dad|me)(?:\s+at home\b|[.!?]?$)|(?:mom|dad) (?:is )?(?:returning|coming) home\b)/i.test(
+      action,
+    ) ||
+    (action !== text &&
+      /^(?:breakfast(?:[.!?]?$| (?:at|on|this|tomorrow)\b)|care[.!?]?$)/i.test(
+        action,
+      ))
+  )
+    return "care";
+  return null;
+}
+
+function requestClauses(words: string) {
+  return words
+    .split(/[;\n]+|(?<=[!?])\s+|(?<!\b[aApP]\.[mM]\.)(?<=\.)\s+/)
+    .flatMap((sentence) => {
+      const [first, ...continuations] = sentence.split(
+        /(,?\s+\b(?:and(?: then)?|also|then|but|plus)\s+|,\s+)/i,
+      );
+      const clauses = [{ text: first.trim(), sameSentence: false }];
+      for (let i = 0; i < continuations.length; i += 2) {
+        const [join, rest] = [continuations[i], continuations[i + 1]];
+        const previous = clauses[clauses.length - 1];
+        // An initial condition can govern both sides of an ordinary "and".
+        const blocked =
+          /^(?:if|unless|in case|depending on)\b/i.test(previous.text) ||
+          (isExcluded(previous.text) && /^\s+and\s+$/i.test(join));
+        const action = rest.replace(requestLead, "");
+        if (
+          !blocked &&
+          (serviceIntent(rest, true) ||
+            isExcluded(rest) ||
+            petContext.test(rest) ||
+            arrivalMeeting.test(action) ||
+            (serviceIntent(previous.text) === "bins" &&
+              /^(?:bring|take)\b/i.test(action)))
+        )
+          clauses.push({ text: rest.trim(), sameSentence: true });
+        else previous.text += join + rest;
+      }
+      return clauses.filter(({ text }) => text);
+    });
+}
+
+const sentenceText = (text: string) => {
+  const sentence = text.trim();
+  const initial = sentence[0].toUpperCase() + sentence.slice(1);
+  return /[.!?]$/.test(initial) ? initial : `${initial}.`;
+};
+
+// Match the wire contract for synthesized text, including four-byte characters.
+function boundedText(text: string, limit: number) {
+  const encoder = new TextEncoder();
+  let result = "";
+  let bytes = 0;
+  let length = 0;
+  for (const character of text) {
+    bytes += encoder.encode(character).length;
+    if (++length > limit || bytes > limit * 3) break;
+    result += character;
+  }
+  return result.trim();
+}
+
+function mixedServiceNotes(
+  task: ConciergeTask,
+  scoped: ConciergeRequest,
+  text: string,
+) {
+  const recipient =
+    /\bfor\s+(mom|dad|me)\b/i.exec(text)?.[1] ??
+    /^(?:mom|dad)(?=\s+(?:needs|wants|would like)\b)/i.exec(text)?.[0] ??
+    /\b(mom|dad)(?=['’]s\b)/i.exec(text)?.[1] ??
+    (task.group === "Moving day" && scoped.forWhom?.kind === "other"
+      ? scoped.forWhom.label
+      : null);
+  const notes = [
+    task.note,
+    ...scoped.where.map(({ role, text: place }) => {
+      const label = place.replace(
+        /\s+(?:for\s+(?:mom|dad|me)|too|as well|after lunch|(?:on )?(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}|(?:in the|at) (?:morning|afternoon|evening|night|noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm)))\b.*$/i,
+        "",
+      );
+      return role === "service"
+        ? `At ${label}`
+        : `${role === "from" ? "From" : "To"} ${label}`;
+    }),
+    recipient && !new RegExp(`\\b${recipient}\\b`, "i").test(task.text)
+      ? `For ${recipient.toLowerCase() === "me" ? "me" : recipient[0].toUpperCase() + recipient.slice(1).toLowerCase()}`
+      : null,
+  ].filter(Boolean);
+  return notes.length ? boundedText(notes.join(". "), 160) : null;
+}
+
+export function interpretRequest(raw: string, context: Context = {}) {
+  const words = cleanText(raw);
+  const clauses = requestClauses(words);
+  type Section = {
+    family: ServiceFamily;
+    index: number;
+    schedule: number[];
+    dependencies: number[];
+    dog: boolean;
+  };
+  const sections: Section[] = [];
+  const purpose = clauses.map(({ text }) => text);
+  clauses.forEach(({ text, sameSentence }, index) => {
+    const family = serviceIntent(text);
+    const previous = sections[sections.length - 1];
+    const action = text.replace(requestLead, "");
+    const arrival = /\b(?:after the move|on arrival|at the new place)\b/i.test(
+      text,
+    );
+    const move = arrival
+      ? sections.findLast(({ family }) => family === "move")
+      : previous?.family === "move"
+        ? previous
+        : undefined;
+    if (
+      move &&
+      !conditional.test(text) &&
+      !isExcluded(text) &&
+      ((family === "wifi" &&
+        moveInternet.test(action) &&
+        (sameSentence || arrival)) ||
+        arrivalMeeting.test(action))
+    ) {
+      move.dependencies.push(index);
+    } else if (
+      previous?.family === "bins" &&
+      binReturn.test(action) &&
+      !conditional.test(text)
+    ) {
+      previous.dependencies.push(index);
+    } else if (family) {
+      sections.push({
+        family,
+        index,
+        schedule: [],
+        dependencies: [],
+        dog: false,
+      });
+      purpose[index] = text.replace(/\s+(?:too|as well)([.!?])?$/i, "$1");
+    }
+  });
+  const distinct = new Set(sections.map(({ family }) => family));
+  if (distinct.size < 2) {
+    const { family, ...single } = interpretSingleRequest(words, context);
+    const affirmative = sections[0];
+    if (!affirmative || affirmative.family === family) return single;
+    const { request, questions, needsDateReview } = interpretSingleRequest(
+      clauses[affirmative.index].text,
+      context,
+      affirmative.family,
+    );
+    return {
+      request: {
+        ...request,
+        originalWords: words,
+        what: boundedText(words, 500),
+      },
+      questions,
+      needsDateReview,
+    };
+  }
+
+  clauses.forEach(({ text }, index) => {
+    const previous = sections.findLast((section) => section.index < index);
+    if (sections.some((section) => section.index === index)) return;
+    const next = sections.find((section) => section.index > index);
+    if (affirmativeDog.test(text)) {
+      const care = [previous, next].find(
+        (section) => section?.family === "care",
+      );
+      if (care) {
+        care.dog = true;
+        purpose[index] = "";
+      }
+    } else if (scheduleContext.test(text)) {
+      const related = previous ?? next;
+      related?.schedule.push(index);
+    }
+  });
+
+  const questions: string[] = [];
+  const scopedTasks = sections.flatMap(
+    ({ family, index, schedule, dependencies, dog }) => {
+      // A deadline tied to someone's departure is useful in the brief. The
+      // departure day and clock time do not establish a service appointment.
+      const primary = clauses[index].text.replace(
+        /\s+(?:before|after) (?:i|we|mom|dad) (?:have to |need to )?(?:leave|depart)\b.*$/i,
+        "",
+      );
+      const main = [primary, ...schedule.map((i) => clauses[i].text)]
+        .map(sentenceText)
+        .join(" ");
+      const dependentText = dependencies.map((i) => clauses[i].text);
+      const scope =
+        family === "bins" ? [main, ...dependentText].join(" and ") : main;
+      const reading = interpretSingleRequest(scope, context, family);
+      const explicit = interpretSingleRequest(
+        primary,
+        { ...context, serviceLocation: undefined },
+        family,
+      ).request;
+      questions.push(...reading.questions);
+      const timed = reading.request.tasks
+        .filter(({ group }) => group !== "On arrival")
+        .map((entry) => {
+          const timing = reading.request.timing;
+          return {
+            ...entry,
+            timing:
+              entry.timing ?? (timing.kind === "unspecified" ? null : timing),
+            note: mixedServiceNotes(
+              dog ? { ...entry, note: "There’s a dog at home" } : entry,
+              explicit,
+              primary,
+            ),
+          };
+        });
+      if (family !== "move" || !dependentText.length)
+        return timed.map((task) => ({ task, family }));
+      const expanded = interpretSingleRequest(
+        [primary, ...dependentText].join(". "),
+        context,
+        family,
+      );
+      const arrival = expanded.request.tasks
+        .filter(({ group }) => group === "On arrival")
+        .map((entry) => {
+          const dependency = dependentText.find((text) =>
+            (entry.text === "Set up Wi-Fi" ? moveInternet : moveMeeting).test(
+              text,
+            ),
+          );
+          if (!dependency) return entry;
+          const reading = interpretTiming(dependency, context);
+          questions.push(...reading.questions);
+          return {
+            ...entry,
+            timing:
+              reading.timing.kind === "unspecified" ? null : reading.timing,
+          };
+        });
+      return [...timed, ...arrival].map((task) => ({ task, family }));
+    },
+  );
+  const unique = [
+    ...new Map(
+      scopedTasks.map(({ task, family }) => [
+        JSON.stringify(task),
+        { task, family },
+      ]),
+    ).values(),
+  ];
+  // Keep the first task in each requested service visible if the brief is full.
+  const firstByFamily = new Map<ServiceFamily, number>();
+  unique.forEach(({ family }, index) => {
+    if (!firstByFamily.has(family)) firstByFamily.set(family, index);
+  });
+  const firstTasks = new Set(firstByFamily.values());
+  let optionalSlots = 12 - firstTasks.size;
+  const tasks = unique
+    .filter((_, i) => firstTasks.has(i) || optionalSlots-- > 0)
+    .map(({ task }) => task);
+  const omitted = unique.length - tasks.length;
+  const overflow = omitted
+    ? ` See the original words for ${omitted} additional ${omitted === 1 ? "request" : "requests"}.`
+    : "";
+  const serviceLocation =
+    context.serviceLocation &&
+    boundedText(cleanText(context.serviceLocation), 160);
+  const request: ConciergeRequest = {
+    version: 1,
+    title: mixedTitle,
+    originalWords: words,
+    what:
+      boundedText(
+        purpose.filter(Boolean).map(sentenceText).join(" "),
+        500 - overflow.length,
+      ) + overflow,
+    where: serviceLocation ? [{ role: "service", text: serviceLocation }] : [],
+    forWhom: null,
+    timing: { kind: "unspecified" },
+    tasks,
+    providerPreference: null,
+  };
+  return {
+    request,
+    questions: [...new Set(questions)],
+    needsDateReview: questions.length > 0,
+  };
+}
+
 export function suggestedTasks(request: ConciergeRequest) {
   const suggestion = (
     id: string,
@@ -470,8 +851,10 @@ export function suggestedTasks(request: ConciergeRequest) {
     sourceURL,
     sourceLabel,
   });
-  if (request.tasks.some((t) => t.group === "Moving day"))
-    return [
+  const moving = request.tasks.some((t) => t.group === "Moving day");
+  const suggestions: ReturnType<typeof suggestion>[] = [];
+  if (moving)
+    suggestions.push(
       suggestion(
         "move-essentials",
         "Set aside first-night essentials",
@@ -486,9 +869,18 @@ export function suggestedTasks(request: ConciergeRequest) {
         "https://www.nasmm.org/faqs/",
         "NASMM move planning",
       ),
-    ];
-  if (/breakfast|first visit|return home|help at home for/i.test(request.title))
-    return [
+    );
+  if (
+    request.title === mixedTitle
+      ? request.tasks.some((t) =>
+          /^(?:Have breakfast with |Help .+ at home$)/.test(t.text),
+        )
+      : !moving &&
+        /breakfast|first visit|return home|help at home for/i.test(
+          request.title,
+        )
+  )
+    suggestions.push(
       suggestion(
         "care-intro",
         "Arrange a first-visit introduction",
@@ -503,6 +895,6 @@ export function suggestedTasks(request: ConciergeRequest) {
         "https://www.als.org/navigating-als/resources/fyi-working-successfully-home-service-providers",
         "ALS Association",
       ),
-    ];
-  return [];
+    );
+  return suggestions;
 }

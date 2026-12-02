@@ -401,6 +401,76 @@ test("keeps first-visit suggestions opt-in and the family’s deadline unschedul
   expect(submissions).toEqual([]);
 });
 
+test("keeps care and an errand in one reviewed request", async ({
+  page,
+}, info) => {
+  const words =
+    "I need to leave by eight. Mom wants breakfast with someone and there’s a dog. Pick up groceries too.";
+  await page.goto("/");
+  await page
+    .getByRole("textbox", { name: "What do you need help with?" })
+    .fill(words);
+  await page.getByRole("button", { name: "Review request" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Help with a few things" }),
+  ).toBeFocused();
+  const main = page.getByRole("main");
+  const brief = page.getByRole("region", { name: "Your request brief" });
+  const included = brief.getByRole("region", { name: "Included tasks" });
+  const tasks = included.getByRole("listitem");
+  await expect(tasks).toHaveCount(2);
+  await expect(tasks.first()).toContainText("Have breakfast with Mom");
+  await expect(tasks.first()).toContainText("There’s a dog at home");
+  await expect(tasks.last()).toContainText("Pick up groceries");
+  await expect(tasks.last()).not.toContainText(/mom|dog/i);
+  await expect(main).toContainText("I need to leave by eight.", {
+    useInnerText: true,
+  });
+  await expect(brief.getByText("Timing unspecified")).toBeVisible();
+  await expect(main).not.toContainText(/\b08:00\b/, { useInnerText: true });
+  await expect(
+    page.getByRole("button", { name: "Send to my Harbor inbox" }),
+  ).toBeEnabled();
+  await capture(page, "mixed-care-errand", info.project.name);
+
+  await page.reload();
+  await expect(tasks).toHaveCount(2);
+  await page.getByText("Your original words", { exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Original description" }),
+  ).toHaveValue(words);
+  await expect(
+    page.getByText("Saved to your Harbor inbox", { exact: true }),
+  ).toHaveCount(0);
+});
+
+test("edits a task date without setting shared timing for a mixed request", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-12-02T01:00:00Z"));
+  await page.goto("/");
+  await page
+    .getByRole("textbox", { name: "What do you need help with?" })
+    .fill("Fix the Wi-Fi after lunch. Pick up groceries in Chatham tomorrow.");
+  await page.getByRole("button", { name: "Review request" }).click();
+  const brief = page.getByRole("region", { name: "Your request brief" });
+  const tasks = brief.getByRole("listitem");
+  await expect(tasks.first()).toContainText("After lunch");
+  await expect(tasks.last()).toContainText("Wednesday, December 2, 2026");
+  await page.getByText("Edit details and tasks", { exact: true }).click();
+  const date = page.getByLabel("Date for task 2", { exact: true });
+  await expect(date).toHaveValue("2026-12-02");
+  await expect(page.getByLabel("Date for task 1", { exact: true })).toHaveCount(
+    0,
+  );
+  await date.fill("2026-12-03");
+  await page.getByRole("button", { name: "Save details" }).click();
+  await page.reload();
+  await expect(tasks.first()).toContainText("After lunch");
+  await expect(tasks.last()).toContainText("Thursday, December 3, 2026");
+  await expect(brief.getByText("Timing unspecified")).toBeVisible();
+});
+
 test("opens a recurring exception without requiring a directory choice", async ({
   page,
 }) => {

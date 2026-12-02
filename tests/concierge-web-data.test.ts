@@ -723,6 +723,278 @@ test("first visit separates an affirmative pet note and leaves the departure uns
   );
 });
 
+test("a mixed breakfast and grocery brief keeps the departure, pet note, source order, and opt-in suggestions", () => {
+  const breakfast =
+    "I need to leave by eight. Mom wants breakfast with someone and there’s a dog.";
+  const groceries = "Pick up groceries too.";
+  for (const [raw, purpose, expectedTasks] of [
+    [
+      `${breakfast} ${groceries}`,
+      "I need to leave by eight. Mom wants breakfast with someone. Pick up groceries.",
+      ["Have breakfast with Mom", "Pick up groceries"],
+    ],
+    [
+      `${groceries} ${breakfast}`,
+      "Pick up groceries. I need to leave by eight. Mom wants breakfast with someone.",
+      ["Pick up groceries", "Have breakfast with Mom"],
+    ],
+  ] as const) {
+    const { request, questions } = interpretRequest(raw);
+    assert.equal(request.title, "Help with a few things");
+    assert.equal(request.originalWords, raw);
+    assert.equal(request.what, purpose);
+    assert.deepEqual(request.where, []);
+    assert.equal(request.forWhom, null);
+    assert.deepEqual(request.timing, { kind: "unspecified" });
+    assert.deepEqual(questions, []);
+    assert.deepEqual(
+      request.tasks.map(({ text }) => text),
+      expectedTasks,
+    );
+    assert.deepEqual(
+      request.tasks.map(({ text, note, group, timing, origin }) => [
+        note,
+        group,
+        timing,
+        origin,
+        text,
+      ]),
+      expectedTasks.map((text) => [
+        text === "Have breakfast with Mom" ? "There’s a dog at home" : null,
+        null,
+        null,
+        "request",
+        text,
+      ]),
+    );
+    assert.deepEqual(
+      suggestedTasks(request).map(({ id }) => id),
+      ["care-intro", "care-note"],
+    );
+    assert.equal(validateRequest(request).ok, true);
+  }
+});
+
+test("mixed clauses scope dates, time windows, and locations to the service they describe", () => {
+  const raw =
+    "Pick up groceries from Whole Foods for Mom Thursday after lunch and fix Dad’s Wi-Fi Friday in the morning.";
+  const { request, questions } = interpretRequest(raw, {
+    serviceLocation: "Chatham",
+    serviceDay: "2026-12-02",
+  });
+  assert.equal(request.title, "Help with a few things");
+  assert.deepEqual(request.where, [{ role: "service", text: "Chatham" }]);
+  assert.equal(request.forWhom, null);
+  assert.deepEqual(request.timing, { kind: "unspecified" });
+  assert.deepEqual(questions, []);
+  assert.deepEqual(
+    request.tasks.map(({ text, note, timing }) => ({ text, note, timing })),
+    [
+      {
+        text: "Pick up groceries",
+        note: "From Whole Foods. For Mom",
+        timing: {
+          kind: "date",
+          date: "2026-12-03",
+          timeZone: "America/New_York",
+          window: { kind: "rough", period: "after_lunch" },
+        },
+      },
+      {
+        text: "Troubleshoot the Wi-Fi",
+        note: "For Dad",
+        timing: {
+          kind: "date",
+          date: "2026-12-04",
+          timeZone: "America/New_York",
+          window: { kind: "rough", period: "morning" },
+        },
+      },
+    ],
+  );
+  const unavailable = interpretRequest(
+    "Pick up groceries in Madison. Clean the house in Summit. Tomorrow I won't be home.",
+  ).request;
+  assert.deepEqual(unavailable.where, []);
+  assert.deepEqual(
+    unavailable.tasks.map(({ note, timing }) => [note, timing]),
+    [
+      ["At Madison", null],
+      ["At Summit", null],
+    ],
+  );
+  const deadline = interpretRequest(
+    "Mom wants breakfast with someone. Pick up groceries at ShopRite before I leave on Thursday.",
+  ).request;
+  assert.match(deadline.what, /before I leave on Thursday/);
+  assert.equal(deadline.tasks[1].note, "At ShopRite");
+  assert.equal(deadline.tasks[1].timing, null);
+  const appointment = interpretRequest(
+    "Fix the Wi-Fi. Can someone come after lunch?\nPick up groceries.",
+  ).request;
+  assert.deepEqual(
+    appointment.tasks.map(({ timing }) => timing),
+    [
+      {
+        kind: "window",
+        timeZone: null,
+        window: { kind: "rough", period: "after_lunch" },
+      },
+      null,
+    ],
+  );
+});
+
+test("a current Wi-Fi symptom can open a mixed request", () => {
+  const symptom = interpretRequest(
+    "My Wi-Fi keeps dropping. Pick up groceries too.",
+  ).request;
+  assert.equal(symptom.title, "Help with a few things");
+  assert.equal(symptom.what, "My Wi-Fi keeps dropping. Pick up groceries.");
+  assert.deepEqual(
+    symptom.tasks.map(({ text }) => text),
+    ["Troubleshoot the Wi-Fi", "Pick up groceries"],
+  );
+});
+
+test("mixed requests keep moving and bin dependencies in their own schedules", () => {
+  const context = {
+    serviceTimeZone: "America/New_York",
+    serviceDay: "2026-12-02",
+  };
+  const bins = interpretRequest(
+    "Clean the house Friday after lunch; put the bins out Tuesday night. Bring them back Wednesday every week.",
+    context,
+  ).request;
+  assert.deepEqual(
+    bins.tasks.map(({ text }) => text),
+    ["Clean the house", "Put the bins out", "Bring the bins back"],
+  );
+  assert.deepEqual(
+    bins.tasks.map(({ timing }) => timing?.kind),
+    ["date", "recurring", "recurring"],
+  );
+  assert.deepEqual(
+    bins.tasks.map(({ timing }) =>
+      timing?.kind === "recurring" ? timing.days : null,
+    ),
+    [null, ["tue"], ["wed"]],
+  );
+  const moving = interpretRequest(
+    "Move Dad from Chatham to Madison June 12, and have someone meet him at the new place. Mom wants breakfast with someone. Set up Wi-Fi after the move.",
+    context,
+  ).request;
+  assert.deepEqual(
+    moving.tasks.map(({ text, group, note }) => [text, group, note]),
+    [
+      [
+        "Move furniture and boxes",
+        "Moving day",
+        "From Chatham. To Madison. For Dad",
+      ],
+      ["Set up Wi-Fi", "On arrival", "After the move"],
+      ["Meet Dad at the new place", "On arrival", null],
+      ["Have breakfast with Mom", null, null],
+    ],
+  );
+  assert.equal(moving.tasks[0].timing?.kind, "date");
+  assert.deepEqual(
+    moving.tasks.slice(1).map(({ timing }) => timing),
+    [null, null, null],
+  );
+  assert.deepEqual(
+    suggestedTasks(moving).map(({ id }) => id),
+    ["move-essentials", "move-familiar", "care-intro", "care-note"],
+  );
+  assert.equal(validateRequest(moving).ok, true);
+});
+
+test("mixed tasks require affirmative actionable clauses", () => {
+  for (const [raw, expected] of [
+    ["Breakfast was nice. Pick up groceries.", ["Pick up groceries"]],
+    [
+      "Clean up the Wi-Fi settings and pick up groceries.",
+      ["Pick up groceries"],
+    ],
+    [
+      "My Wi-Fi was dropping yesterday. Pick up groceries.",
+      ["Pick up groceries"],
+    ],
+    [
+      "My Wi-Fi keeps dropping but my brother fixed it. Pick up groceries.",
+      ["Pick up groceries"],
+    ],
+    [
+      "Mom wants breakfast with someone. No need to pick up groceries.",
+      ["Have breakfast with Mom"],
+    ],
+    [
+      "Mom wants breakfast with someone. We already picked up groceries.",
+      ["Have breakfast with Mom"],
+    ],
+    [
+      "Mom wants breakfast with someone and pick up groceries if the shop opens.",
+      ["Have breakfast with Mom"],
+    ],
+    [
+      "Fix the Wi-Fi and pick up groceries. We can bring the bins back ourselves.",
+      ["Troubleshoot the Wi-Fi", "Pick up groceries"],
+    ],
+    [
+      "Mom wants breakfast with someone, and there’s a dog if the neighbor drops one off. Pick up groceries.",
+      ["Have breakfast with Mom", "Pick up groceries"],
+    ],
+    [
+      "Put the bins out Tuesday night and bring them back if the side gate is open. Clean the house.",
+      ["Put the bins out", "Clean the house"],
+    ],
+    [
+      "I need help with Mom’s first visit. Pick up groceries.",
+      ["Help Mom at home", "Pick up groceries"],
+    ],
+  ] as const) {
+    const { request } = interpretRequest(raw);
+    assert.deepEqual(
+      request.tasks.map(({ text }) => text),
+      expected,
+      raw,
+    );
+    assert.ok(
+      request.tasks.every(({ note }) => note === null),
+      raw,
+    );
+    assert.equal(request.originalWords, raw);
+  }
+});
+
+test("mixed briefs stay valid with multibyte notes and more requests than the checklist can hold", () => {
+  const multibyte = interpretRequest(
+    `Fix the Wi-Fi. Pick up groceries from ${"🛒".repeat(425)}`,
+  ).request;
+  assert.equal(validateRequest(multibyte).ok, true);
+  const groceries = "Pick up groceries.";
+  const breakfast = "Mom wants breakfast with someone.";
+  const duplicates = interpretRequest(
+    `${`${groceries} `.repeat(12)}${breakfast}`,
+  ).request;
+  assert.deepEqual(
+    duplicates.tasks.map(({ text }) => text),
+    ["Pick up groceries", "Have breakfast with Mom"],
+  );
+  const overflow = interpretRequest(
+    `${Array.from({ length: 13 }, (_, i) => `Pick up groceries from store ${i}.`).join(" ")} ${breakfast}`,
+  ).request;
+  assert.equal(overflow.tasks.length, 12);
+  assert.ok(
+    overflow.tasks.some(({ text }) => text === "Have breakfast with Mom"),
+  );
+  assert.match(
+    overflow.what,
+    /See the original words for 2 additional requests/,
+  );
+  assert.equal(validateRequest(overflow).ok, true);
+});
+
 test("care interpretation omits only a terminal Friday sentence already represented in Timing", () => {
   const { request } = interpretRequest(careWords, careContext);
   assert.equal(request.what, carePurpose);
