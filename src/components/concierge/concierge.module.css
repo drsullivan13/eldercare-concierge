@@ -4,6 +4,7 @@
   --text: #173438;
   --subtle: #4c6061;
   --rule: #cbd0c4;
+  --field-border: #7f8b81;
   --accent: #155a54;
   --accent-hover: #0e4741;
   --on-accent: #fffdf7;
@@ -172,7 +173,7 @@
 .frame select {
   background: var(--panel);
   color: var(--text);
-  border: 1px solid var(--rule);
+  border: 1px solid var(--field-border);
   border-radius: 8px;
   padding: 9px 12px;
   min-height: 44px;
@@ -716,6 +717,7 @@
     --text: #f4f0e4;
     --subtle: #c0cfca;
     --rule: #47605c;
+    --field-border: #68817a;
     --accent: #a6dbcf;
     --accent-hover: #c2e7df;
     --on-accent: #132d2a;
