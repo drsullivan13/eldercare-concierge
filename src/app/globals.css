@@ -3986,6 +3986,51 @@ em {
   color: white;
 }
 
+.concierge-auth .auth-card input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+@media (prefers-color-scheme: dark) {
+  .auth-page.concierge-auth {
+    --ink: #f4f0e4;
+    --muted: #c0cfca;
+    --teal: #a6dbcf;
+    --teal-dark: #c2e7df;
+    --paper: #17282b;
+    color-scheme: dark;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .concierge-auth .auth-card input {
+    background: #1c3032;
+    border-color: #78938e;
+    color: var(--ink);
+  }
+  .concierge-auth .password-field button {
+    color: var(--muted);
+  }
+  .concierge-auth .button-primary {
+    color: #132d2a;
+  }
+  .concierge-auth :is(a, button, input):focus-visible {
+    outline-color: #b8f0df;
+  }
+  .concierge-auth .confirmation,
+  .concierge-auth .inline-notice {
+    background: #243c3b;
+    border-color: #78938e;
+  }
+  .concierge-auth .inline-notice {
+    color: var(--muted);
+  }
+  .concierge-auth .form-error {
+    background: #422d2b;
+    border-color: #a36960;
+    color: #ffb2a3;
+  }
+}
+
 .guest-consultation {
   display: grid;
   gap: 16px;

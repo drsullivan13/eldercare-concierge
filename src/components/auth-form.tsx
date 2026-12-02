@@ -151,9 +151,11 @@ export function AuthForm({
   return (
     <div
       className={
-        consultationOffice || concierge
-          ? "auth-page consultation-auth"
-          : "auth-page"
+        concierge
+          ? "auth-page consultation-auth concierge-auth"
+          : consultationOffice
+            ? "auth-page consultation-auth"
+            : "auth-page"
       }
     >
       {!consultationOffice && !concierge && (
