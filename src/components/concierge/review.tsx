@@ -1,0 +1,606 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowRight, ArrowUpRight, Pencil, Plus, Send } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { interpretRequest, suggestedTasks } from "@/lib/concierge/interpret";
+import {
+  type ConciergeDraft,
+  type ConciergeRequest,
+  type Timing,
+  validateRequest,
+} from "@/lib/concierge/model";
+import { useConcierge } from "@/lib/concierge/use-concierge";
+import {
+  Locations,
+  locationRoles,
+  Recipient,
+  Tasks,
+  TimingValue,
+} from "./brief";
+import { BackLink, ConciergeFrame } from "./frame";
+import { TimingEditor } from "./timing-editor";
+import { conciergeReviewReturn } from "./paths";
+import styles from "./concierge.module.css";
+
+const roles = ["service", "from", "to"] as const;
+const tidy = (value: FormDataEntryValue | null) =>
+  String(value ?? "")
+    .trim()
+    .normalize("NFC");
+
+export function ConciergeReview() {
+  const session = useConcierge();
+  const [entry, setEntry] = useState<string | null>();
+  const draft = session.drafts.find(
+    ({ id }) => id === (entry ?? session.resumeId),
+  );
+
+  useEffect(() => {
+    const readEntry = () => {
+      const id = window.history.state?.conciergeDraftId;
+      setEntry(typeof id === "string" ? id : null);
+    };
+    const frame = requestAnimationFrame(readEntry);
+    window.addEventListener("popstate", readEntry);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("popstate", readEntry);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (entry !== null || !draft) return;
+    window.history.replaceState(
+      { ...window.history.state, conciergeDraftId: draft.id },
+      "",
+    );
+    const frame = requestAnimationFrame(() => setEntry(draft.id));
+    return () => cancelAnimationFrame(frame);
+  }, [draft, entry]);
+  return (
+    <ConciergeFrame>
+      {!session.ready || entry === undefined ? (
+        <p role="status">Opening your draft…</p>
+      ) : draft ? (
+        <Review key={draft.id} draft={draft} session={session} />
+      ) : (
+        <section className={styles.narrow}>
+          <BackLink href="/">Back to Today</BackLink>
+          <div className={styles.heading}>
+            <h1>Open a draft</h1>
+            <p>Choose a draft on Today or start a new request.</p>
+          </div>
+          <Link href="/#recent-work" className={styles.primary}>
+            Find your drafts
+          </Link>
+        </section>
+      )}
+    </ConciergeFrame>
+  );
+}
+
+function Review({
+  draft,
+  session,
+}: {
+  draft: ConciergeDraft;
+  session: ReturnType<typeof useConcierge>;
+}) {
+  const router = useRouter();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const timingButton = useRef<HTMLButtonElement>(null);
+  const details = useRef<HTMLDetailsElement>(null);
+  const original = useRef<HTMLDetailsElement>(null);
+  const [editingTime, setEditingTime] = useState(false);
+  const [proposedTasks, setProposedTasks] = useState<
+    ConciergeRequest["tasks"] | null
+  >(null);
+  const [resumed, setResumed] = useState(false);
+  const [issue, setIssue] = useState("");
+  const request = draft.request;
+  const frozen = Boolean(draft.attempt || draft.receiptId || session.busy);
+  const applicableSuggestions = suggestedTasks(request);
+
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    // The local draft is already restored before this component mounts.
+    if (window.location.hash === "#resume") {
+      const frame = requestAnimationFrame(() => setResumed(true));
+      return () => cancelAnimationFrame(frame);
+    }
+  }, []);
+
+  function save(next: ConciergeRequest, timingReviewed = false) {
+    setIssue("");
+    const checked = validateRequest(next);
+    if (!checked.ok) {
+      setIssue(
+        "Check that the description and task names are filled in and that every field fits its length limit.",
+      );
+      return false;
+    }
+    return session.updateDraft(draft.id, checked.request, timingReviewed);
+  }
+
+  function closeTiming() {
+    setEditingTime(false);
+    setProposedTasks(null);
+    requestAnimationFrame(() =>
+      timingButton.current?.focus({ preventScroll: true }),
+    );
+  }
+
+  function saveDetails(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const where = roles.flatMap((role) => {
+      const text = tidy(data.get(role));
+      return text ? [{ role, text }] : [];
+    });
+    const recipient = tidy(data.get("recipient"));
+    const tasks = request.tasks.flatMap((task, index) => {
+      const text = tidy(data.get(`task-${index}`));
+      if (!text) return [];
+      if (
+        request.timing.kind !== "date" ||
+        (task.timing && task.timing.kind !== "date")
+      )
+        return [{ ...task, text }];
+      const date = tidy(data.get(`date-${index}`));
+      const timing = date
+        ? {
+            kind: "date" as const,
+            date,
+            timeZone: task.timing?.timeZone ?? request.timing.timeZone,
+            window: task.timing?.window ?? { kind: "unspecified" as const },
+          }
+        : null;
+      return [{ ...task, text, timing }];
+    });
+    const next = {
+      ...request,
+      tasks,
+      where,
+      title: tidy(data.get("title")),
+      what: tidy(data.get("what")),
+      forWhom: recipient
+        ? recipient.toLowerCase() === "myself"
+          ? ({ kind: "self" } as const)
+          : ({ kind: "other", label: recipient } as const)
+        : null,
+    };
+    if (save(next) && details.current) details.current.open = false;
+  }
+
+  function saveWords(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const words = tidy(new FormData(event.currentTarget).get("words"));
+    const serviceTimeZone =
+      "timeZone" in request.timing
+        ? (request.timing.timeZone ?? undefined)
+        : undefined;
+    const serviceLocation = request.where.find(
+      (place) => place.role === "service",
+    )?.text;
+    if (
+      words &&
+      session.updateOriginal(draft.id, words, {
+        serviceTimeZone,
+        serviceLocation,
+      }) &&
+      original.current
+    )
+      original.current.open = false;
+  }
+
+  async function send() {
+    if (session.busy) return;
+    if (draft.receiptId) {
+      if (await session.readReceipt(draft.receiptId))
+        router.push("/inbox#request");
+      return;
+    }
+    if (!session.owner) {
+      setIssue("");
+      if (session.setResume(draft.id))
+        router.push(`/login?next=${encodeURIComponent(conciergeReviewReturn)}`);
+      return;
+    }
+    const receipt = draft.attempt
+      ? await session.checkOrRetry(draft.id)
+      : await session.submit(draft.id);
+    if (receipt) router.replace("/inbox#request");
+  }
+
+  function saveTiming(timing: Timing) {
+    if (
+      !save({ ...request, timing, tasks: proposedTasks ?? request.tasks }, true)
+    )
+      return false;
+    closeTiming();
+    return true;
+  }
+
+  function proposeTiming(zone: string) {
+    if (!zone) return undefined;
+    const { request: interpreted } = interpretRequest(request.originalWords, {
+      serviceTimeZone: zone,
+    });
+    setProposedTasks(
+      request.tasks.map((task) => {
+        if (task.timing) return task;
+        const timing = interpreted.tasks.find(
+          (item) => item.text === task.text,
+        )?.timing;
+        return timing ? { ...task, timing } : task;
+      }),
+    );
+    return interpreted.timing;
+  }
+
+  return (
+    <>
+      <BackLink href="/">Back to Today</BackLink>
+      <div className={styles.split}>
+        <div>
+          <header className={styles.heading}>
+            <p className={styles.muted}>Review request</p>
+            <h1 ref={heading} tabIndex={-1}>
+              {request.title}
+            </h1>
+            {request.what !== request.title && (
+              <p className={styles.requestText}>{request.what}</p>
+            )}
+            {resumed && session.owner && !draft.receiptId && (
+              <p role="status">
+                You’re back at your review. Your request is still unsent.
+              </p>
+            )}
+          </header>
+
+          <section className={styles.panel} aria-label="Your request brief">
+            <dl className={styles.facts}>
+              <div>
+                <dt>Timing</dt>
+                {!frozen && (
+                  <button
+                    ref={timingButton}
+                    type="button"
+                    className={`${styles.plainButton} ${styles.action}`}
+                    aria-expanded={editingTime}
+                    onClick={() =>
+                      editingTime ? closeTiming() : setEditingTime(true)
+                    }
+                  >
+                    <Pencil size={15} aria-hidden="true" /> Edit timing
+                  </button>
+                )}
+                <dd>
+                  <TimingValue timing={request.timing} />
+                </dd>
+              </div>
+              <div>
+                <dt>Location</dt>
+                <dd>
+                  <Locations places={request.where} />
+                </dd>
+              </div>
+            </dl>
+
+            {draft.needsDateReview && !editingTime && (
+              <p className={styles.error}>
+                Confirm the date or time in your request before sending.
+              </p>
+            )}
+            {editingTime && !frozen && (
+              <TimingEditor
+                initial={request.timing}
+                clarify={draft.needsDateReview ? proposeTiming : undefined}
+                save={saveTiming}
+                cancel={closeTiming}
+              />
+            )}
+
+            <div>
+              <h2>Included tasks</h2>
+              <Tasks tasks={proposedTasks ?? request.tasks} />
+            </div>
+          </section>
+
+          <div className={styles.sendPanel}>
+            {draft.attempt ? (
+              <p role="status">
+                {session.busy
+                  ? "Checking this request…"
+                  : "Harbor couldn’t confirm whether this request was saved. Your reviewed copy is preserved."}
+              </p>
+            ) : (
+              <p>
+                This saves a private request to your Harbor inbox. No provider
+                will be contacted or booked.
+              </p>
+            )}
+            {session.error && (
+              <p className={styles.error} role="alert">
+                {session.error}
+              </p>
+            )}
+            {issue && (
+              <p className={styles.error} role="alert">
+                {issue}
+              </p>
+            )}
+            <button
+              className={styles.primary}
+              type="button"
+              onClick={() => void send()}
+              disabled={
+                session.busy ||
+                (!draft.attempt &&
+                  !draft.receiptId &&
+                  Boolean(
+                    draft.needsDateReview || draft.interpretationConflict,
+                  ))
+              }
+            >
+              {session.busy
+                ? "Working…"
+                : draft.receiptId
+                  ? "View saved request"
+                  : draft.attempt
+                    ? "Check or retry"
+                    : "Send to my Harbor inbox"}
+              <Send size={17} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <aside className={styles.stack} aria-label="Request details">
+          <section className={styles.panel}>
+            <h2>Request details</h2>
+            <p className={styles.muted}>
+              <Recipient recipient={request.forWhom} />
+            </p>
+            {!frozen && (
+              <details className={styles.details} ref={details}>
+                <summary>Edit details and tasks</summary>
+                <div>
+                  <form
+                    key={draft.revision}
+                    className={styles.stack}
+                    onSubmit={saveDetails}
+                  >
+                    <label>
+                      Request title
+                      <input
+                        name="title"
+                        maxLength={120}
+                        required
+                        defaultValue={request.title}
+                      />
+                    </label>
+                    <label>
+                      What Harbor should help with
+                      <textarea
+                        name="what"
+                        maxLength={500}
+                        required
+                        rows={3}
+                        defaultValue={request.what}
+                      />
+                    </label>
+                    {(request.tasks.some((task) => task.group === "Moving day")
+                      ? roles
+                      : (["service"] as const)
+                    ).map((role) => (
+                      <label key={role}>
+                        {locationRoles[role]}
+                        <input
+                          name={role}
+                          maxLength={160}
+                          defaultValue={
+                            request.where.find((place) => place.role === role)
+                              ?.text
+                          }
+                        />
+                      </label>
+                    ))}
+                    <label>
+                      Who this is for
+                      <input
+                        name="recipient"
+                        maxLength={80}
+                        defaultValue={
+                          request.forWhom?.kind === "self"
+                            ? "Myself"
+                            : request.forWhom?.label
+                        }
+                      />
+                    </label>
+                    {request.tasks.map((task, index) => (
+                      <div className={styles.stack} key={index}>
+                        <label>
+                          Task {index + 1}
+                          <input
+                            name={`task-${index}`}
+                            maxLength={160}
+                            defaultValue={task.text}
+                          />
+                        </label>
+                        {request.timing.kind === "date" &&
+                          (!task.timing || task.timing.kind === "date") && (
+                            <label>
+                              Different date for task {index + 1}
+                              <input
+                                type="date"
+                                name={`date-${index}`}
+                                min="2020-01-01"
+                                max="2100-12-31"
+                                defaultValue={task.timing?.date}
+                              />
+                            </label>
+                          )}
+                      </div>
+                    ))}
+                    <button className={styles.secondary} type="submit">
+                      Save details
+                    </button>
+                  </form>
+                </div>
+              </details>
+            )}
+            <details className={styles.details} ref={original}>
+              <summary>Your original words</summary>
+              <div>
+                {frozen ? (
+                  <p className={styles.requestText}>{request.originalWords}</p>
+                ) : (
+                  <form
+                    key={draft.wordsRevision}
+                    className={styles.stack}
+                    onSubmit={saveWords}
+                  >
+                    <label>
+                      Original description
+                      <textarea
+                        name="words"
+                        maxLength={2000}
+                        required
+                        defaultValue={request.originalWords}
+                      />
+                    </label>
+                    <button className={styles.secondary} type="submit">
+                      Update request words
+                    </button>
+                  </form>
+                )}
+              </div>
+            </details>
+            {draft.interpretationConflict && !frozen && (
+              <div className={styles.stack}>
+                <p>
+                  Harbor understood your new words as “
+                  {draft.interpretationConflict.title}.” You have edits already.
+                  Choose which details to keep.
+                </p>
+                <button
+                  type="button"
+                  className={styles.secondary}
+                  onClick={() => session.acceptInterpretation(draft.id)}
+                >
+                  Use updated interpretation
+                </button>
+                <button
+                  type="button"
+                  className={styles.plainButton}
+                  onClick={() => session.keepEdits(draft.id)}
+                >
+                  Keep my edits
+                </button>
+              </div>
+            )}
+          </section>
+
+          {!frozen && applicableSuggestions.length > 0 && (
+            <details className={styles.details}>
+              <summary>Suggested tasks</summary>
+              <div className={styles.stack}>
+                {applicableSuggestions.map(
+                  ({ id, task, sourceURL, sourceLabel }) => {
+                    const included = request.tasks.some(
+                      (current) =>
+                        current.origin === "suggestion" &&
+                        current.text === task.text,
+                    );
+                    return (
+                      <div key={id}>
+                        <button
+                          type="button"
+                          className={styles.plainButton}
+                          aria-pressed={included}
+                          onClick={() => {
+                            const tasks = included
+                              ? request.tasks.filter(
+                                  (current) =>
+                                    current.origin !== "suggestion" ||
+                                    current.text !== task.text,
+                                )
+                              : [...request.tasks, task];
+                            save({ ...request, tasks });
+                          }}
+                        >
+                          {!included && <Plus size={16} aria-hidden="true" />}
+                          {included
+                            ? `Remove ${task.text.toLowerCase()}`
+                            : task.text}
+                        </button>
+                        <a
+                          className={styles.inlineLink}
+                          href={sourceURL}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                        >
+                          {sourceLabel}{" "}
+                          <ArrowUpRight size={14} aria-hidden="true" />
+                        </a>
+                      </div>
+                    );
+                  },
+                )}
+              </div>
+            </details>
+          )}
+
+          <section className={styles.panel}>
+            <h2>Provider preference</h2>
+            {request.providerPreference ? (
+              <p>{request.providerPreference.name}</p>
+            ) : (
+              <p className={styles.muted}>Optional</p>
+            )}
+            {!frozen && (
+              <div className={styles.actions}>
+                <Link
+                  className={styles.inlineLink}
+                  href={`/providers?from=review${/clean/i.test(request.title) ? "&service=cleaning" : ""}`}
+                  onClick={() => session.setResume(draft.id)}
+                >
+                  Browse providers <ArrowRight size={16} aria-hidden="true" />
+                </Link>
+                {request.providerPreference && (
+                  <button
+                    type="button"
+                    className={styles.plainButton}
+                    onClick={() =>
+                      save({ ...request, providerPreference: null })
+                    }
+                  >
+                    Remove preference
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+
+          {!frozen && (
+            <button
+              type="button"
+              className={styles.danger}
+              onClick={() => {
+                if (
+                  window.confirm("Delete this draft from this browser?") &&
+                  session.removeDraft(draft.id)
+                )
+                  router.replace("/");
+              }}
+            >
+              Delete draft
+            </button>
+          )}
+        </aside>
+      </div>
+    </>
+  );
+}

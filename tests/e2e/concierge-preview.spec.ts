@@ -1,0 +1,176 @@
+import { expect, test, type Page } from "@playwright/test";
+
+test.skip(
+  process.env.HARBOR_PLAYWRIGHT_CONCIERGE !== "1",
+  "Requires the isolated concierge preview build.",
+);
+
+const wifi = "My Wi-Fi keeps dropping. Can someone come after lunch?";
+
+async function capture(page: Page, label: string, name: string) {
+  if (process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS) {
+    await page.screenshot({
+      path: `${process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS}/${label}-${name}.png`,
+      animations: "disabled",
+    });
+  }
+}
+
+test("keeps guest words and multiple reviewed drafts across navigation and reload", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  const composer = page.getByRole("textbox", {
+    name: "What do you need help with?",
+  });
+  await expect(
+    page.getByRole("button", { name: "Review request" }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("link", { name: "Browse providers" }),
+  ).toBeVisible();
+  await capture(page, "today", info.project.name);
+  await composer.fill(wifi);
+  await page.reload();
+  await expect(composer).toHaveValue(wifi);
+  await page.getByRole("button", { name: "Review request" }).click();
+  await expect(page.getByRole("heading", { name: "Wi-Fi help" })).toBeVisible();
+  await expect(page.getByText("After lunch", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit timing" }).click();
+  await page
+    .getByRole("combobox", { name: "Time", exact: true })
+    .selectOption("evening");
+  await page.getByRole("button", { name: "Save timing" }).click();
+  await expect(page.getByText("Evening", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit timing" })).toBeFocused();
+  await capture(page, "review", info.project.name);
+
+  await page.getByRole("button", { name: "Send to my Harbor inbox" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Sign in to Harbor" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Forgot your password?" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Forgot your password?" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Back to sign in" }).click();
+  await page.getByRole("link", { name: "Back to review" }).click();
+  await expect(page.getByRole("heading", { name: "Wi-Fi help" })).toBeVisible();
+  await expect(page.getByText("Evening", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Saved to your Harbor inbox", { exact: true }),
+  ).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Back to Today" }).click();
+  await expect(composer).toHaveValue("");
+  await composer.fill(
+    "Pick up groceries in Chatham Thursday, flexible on time.",
+  );
+  await page.getByRole("button", { name: "Review request" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Pick up groceries" }),
+  ).toBeVisible();
+  await expect(page.getByText(/Thursday.*Flexible/)).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Pick up groceries" }),
+  ).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete draft" }).click();
+  await expect(page.getByRole("link", { name: "Wi-Fi help" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Pick up groceries" }),
+  ).toHaveCount(0);
+  await page.getByRole("link", { name: "Wi-Fi help" }).click();
+  await expect(page.getByText("Evening", { exact: true })).toBeVisible();
+});
+
+test("browses independently, restores the provider list and returns a preference to review", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Cleaning", exact: true }).click();
+  const location = page.getByRole("textbox", { name: "ZIP or town" });
+  await location.fill("Chatham");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const maidPro = page.getByRole("button", { name: "MaidPro Morristown" });
+  await maidPro.click();
+  await expect(
+    page.getByRole("heading", { name: "MaidPro Morristown" }),
+  ).toBeFocused();
+  await expect(
+    page.getByRole("link", { name: "Official website" }),
+  ).toHaveAttribute("href", "https://www.maidpro.com/morristown");
+  await expect(
+    page.getByRole("link", { name: /call|quote|book|message/i }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Prefer this provider" }),
+  ).toHaveCount(0);
+  await capture(page, "provider", info.project.name);
+  await page.goBack();
+  await expect(location).toHaveValue("Chatham");
+  await expect(maidPro).toBeFocused();
+  await page
+    .getByRole("checkbox", { name: "Compare MaidPro Morristown" })
+    .check();
+  await page.getByRole("checkbox", { name: "Compare Clensy" }).check();
+  await page.getByRole("button", { name: "Compare 2 providers" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Compare providers" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Back to providers" }).click();
+  await expect(maidPro).toBeFocused();
+  await page.getByRole("button", { name: "In-home care" }).click();
+  await expect(page.getByText("In-home care serving Chatham")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "MaidPro Morristown" }),
+  ).toHaveCount(0);
+  await expect(page.locator("article").first()).toBeVisible();
+
+  await page.getByRole("link", { name: "Back to Today" }).click();
+  await page
+    .getByRole("textbox", { name: "What do you need help with?" })
+    .fill("Help with house cleaning in Chatham.");
+  await page.getByRole("button", { name: "Review request" }).click();
+  await expect(
+    page.getByRole("heading", { name: "House cleaning" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Browse providers" }).click();
+  await maidPro.click();
+  await page.getByRole("button", { name: "Prefer this provider" }).click();
+  await expect(
+    page.getByRole("heading", { name: "House cleaning" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("MaidPro Morristown", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Send to my Harbor inbox" }),
+  ).toBeEnabled();
+});
+
+test("opens a recurring exception without requiring a directory choice", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("textbox", { name: "What do you need help with?" })
+    .fill(
+      "Mom wants breakfast company in Madison. Weekdays 8–10 except Friday 1–3.",
+    );
+  await page.getByRole("button", { name: "Review request" }).click();
+  await expect(page.getByText(/Mon–Thu.*8 a\.m\.–10 a\.m\./)).toBeVisible();
+  await expect(page.getByText(/Friday.*1 p\.m\.–3 p\.m\./)).toBeVisible();
+  await page.getByRole("button", { name: "Edit timing" }).click();
+  await page
+    .getByRole("combobox", { name: "Friday time", exact: true })
+    .selectOption("after_lunch");
+  await page.getByRole("button", { name: "Save timing" }).click();
+  await expect(page.getByText(/Mon–Thu.*8 a\.m\.–10 a\.m\./)).toBeVisible();
+  await expect(page.getByText("Friday · After lunch")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Send to my Harbor inbox" }),
+  ).toBeEnabled();
+});

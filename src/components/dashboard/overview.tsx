@@ -6,6 +6,8 @@ import {
   PhoneOutgoing,
 } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
+import { conciergeEnabled } from "@/lib/concierge/config";
 import { CATEGORY_LABELS } from "@/lib/providers";
 import type { Workspace } from "@/lib/workspace";
 import type { CareSearch } from "@/hooks/use-care-search";
@@ -29,6 +31,17 @@ export function Overview({
   const homeCare = search.draft.category === "home-care";
   return (
     <div className="care-overview">
+      {conciergeEnabled() && (
+        <nav
+          className="concierge-workspace-links"
+          aria-label="Harbor concierge"
+        >
+          <Link href="/">Ask Harbor for help</Link>
+          <Link href="/#recent-work">Drafts</Link>
+          <Link href="/inbox">Inbox</Link>
+          <Link href="/providers">Browse providers</Link>
+        </nav>
+      )}
       <section className="care-search-home" aria-label="Search nearby care">
         <div className="page-heading compact">
           <h1>

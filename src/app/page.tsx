@@ -8,9 +8,13 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { Brand } from "@/components/brand";
+import { ConciergeHome } from "@/components/concierge/home";
+import { conciergeEnabled } from "@/lib/concierge/config";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
 
 export default function Home() {
+  if (conciergeEnabled()) return <ConciergeHome />;
+
   return (
     <div className="landing">
       <header className="landing-nav">

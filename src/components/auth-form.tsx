@@ -7,6 +7,12 @@ import { Brand } from "./brand";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
 import { safeRelativeRedirect } from "@/lib/workspace";
+import { conciergeEnabled } from "@/lib/concierge/config";
+import {
+  conciergeForgotPath,
+  conciergeRecoveryPath,
+  conciergeReviewReturn,
+} from "./concierge/paths";
 
 const copy = {
   signup: {
@@ -33,7 +39,7 @@ const copy = {
 };
 
 type AuthFormProps = { initialError?: string; consultationOffice?: string } & (
-  | { mode: "reset"; userId: string; next?: never }
+  | { mode: "reset"; userId: string; next?: string }
   | { mode: "signup" | "login" | "forgot"; next?: string; userId?: never }
 );
 
@@ -49,6 +55,15 @@ export function AuthForm({
   const forgot = mode === "forgot";
   const reset = mode === "reset";
   const destination = safeRelativeRedirect(next);
+  const conciergeReview =
+    conciergeEnabled() && destination === conciergeReviewReturn;
+  const conciergeInbox = conciergeEnabled() && destination === "/inbox";
+  const concierge = conciergeReview || conciergeInbox;
+  const resetPath = conciergeReview ? conciergeRecoveryPath : "/reset-password";
+  const forgotPath = conciergeReview ? conciergeForgotPath : "/forgot-password";
+  const loginPath = conciergeReview
+    ? `/login?next=${encodeURIComponent(destination)}`
+    : "/login";
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -73,7 +88,7 @@ export function AuthForm({
         const { error } = await supabase.auth.resetPasswordForEmail(
           email.trim(),
           {
-            redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
+            redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(resetPath)}`,
           },
         );
         if (error && (!error.status || error.status >= 500)) throw error;
@@ -134,10 +149,12 @@ export function AuthForm({
   return (
     <div
       className={
-        consultationOffice ? "auth-page consultation-auth" : "auth-page"
+        consultationOffice || concierge
+          ? "auth-page consultation-auth"
+          : "auth-page"
       }
     >
-      {!consultationOffice && (
+      {!consultationOffice && !concierge && (
         <aside className="auth-story">
           <Brand dark />
           <div>
@@ -164,8 +181,22 @@ export function AuthForm({
         {consultationOffice ? (
           <Brand />
         ) : (
-          <Link href="/" className="text-link muted">
-            <ArrowLeft size={16} /> Back to Harbor
+          <Link
+            href={
+              conciergeReview
+                ? "/requests/review"
+                : conciergeInbox
+                  ? "/inbox"
+                  : "/"
+            }
+            className="text-link muted"
+          >
+            <ArrowLeft size={16} />{" "}
+            {conciergeReview
+              ? "Back to review"
+              : conciergeInbox
+                ? "Back to inbox"
+                : "Back to Harbor"}
           </Link>
         )}
         <div className="auth-card">
@@ -197,6 +228,17 @@ export function AuthForm({
                 </>
               )}
             </header>
+          ) : concierge ? (
+            <header className="consultation-auth-header">
+              <h1>
+                {mode === "login" ? "Sign in to Harbor" : copy[mode].title}
+              </h1>
+              <p>
+                {mode === "login" && conciergeReview
+                  ? "You’ll return to your review and choose when to send."
+                  : copy[mode].description}
+              </p>
+            </header>
           ) : (
             <>
               <span className="eyebrow">YOUR CARE WORKSPACE</span>
@@ -210,7 +252,9 @@ export function AuthForm({
               <h3>{reset ? "Password updated" : "Check your email"}</h3>
               <p>
                 {reset
-                  ? "Your new password is saved. You can return to your workspace."
+                  ? conciergeReview
+                    ? "Your new password is saved. You can return to your review."
+                    : "Your new password is saved. You can return to your workspace."
                   : forgot
                     ? "If an account can receive a reset email at that address, a link will arrive shortly. Open it in this browser. Check your spam folder too."
                     : "If this address needs confirmation, an email will arrive shortly. Open the link in this browser. If you already have an account, sign in instead."}
@@ -218,12 +262,16 @@ export function AuthForm({
               <Link
                 href={
                   reset
-                    ? "/dashboard"
+                    ? destination
                     : `/login?next=${encodeURIComponent(destination)}`
                 }
                 className="button button-primary"
               >
-                {reset ? "Back to workspace" : "Back to sign in"}
+                {reset
+                  ? conciergeReview
+                    ? "Return to review"
+                    : "Back to workspace"
+                  : "Back to sign in"}
               </Link>
             </div>
           ) : (
@@ -326,21 +374,19 @@ export function AuthForm({
               </form>
               {mode === "login" && (
                 <p className="auth-switch">
-                  <Link href="/forgot-password">Forgot your password?</Link>
+                  <Link href={forgotPath}>Forgot your password?</Link>
                 </p>
               )}
               {!consultationOffice &&
                 (reset ? (
                   <p className="auth-switch">
-                    <Link href="/forgot-password">
-                      Request a new reset link
-                    </Link>
+                    <Link href={forgotPath}>Request a new reset link</Link>
                   </p>
                 ) : forgot ? (
                   <p className="auth-switch">
-                    <Link href="/login">Back to sign in</Link>
+                    <Link href={loginPath}>Back to sign in</Link>
                   </p>
-                ) : (
+                ) : !concierge ? (
                   <p className="auth-switch">
                     {signup ? "Already have an account?" : "New to Harbor?"}{" "}
                     <Link
@@ -349,8 +395,8 @@ export function AuthForm({
                       {signup ? "Log in" : "Create an account"}
                     </Link>
                   </p>
-                ))}
-              {!consultationOffice && (
+                ) : null)}
+              {!consultationOffice && !concierge && (
                 <>
                   <div className="auth-divider">
                     <span>or take a look first</span>

@@ -2,6 +2,10 @@ import { NextRequest } from "next/server";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import { safeRelativeRedirect } from "@/lib/workspace";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
+import {
+  conciergeForgotPath,
+  conciergeRecoveryPath,
+} from "@/components/concierge/paths";
 
 export async function GET(request: NextRequest) {
   const headers = new Headers({ "Cache-Control": "private, no-store" });
@@ -25,9 +29,11 @@ export async function GET(request: NextRequest) {
   }
   headers.set(
     "Location",
-    next === "/reset-password"
-      ? "/forgot-password?error=auth_callback"
-      : `/login?error=auth_callback&next=${encodeURIComponent(next)}`,
+    next === conciergeRecoveryPath
+      ? `${conciergeForgotPath}&error=auth_callback`
+      : next === "/reset-password"
+        ? "/forgot-password?error=auth_callback"
+        : `/login?error=auth_callback&next=${encodeURIComponent(next)}`,
   );
   return new Response(null, { status: 303, headers });
 }
