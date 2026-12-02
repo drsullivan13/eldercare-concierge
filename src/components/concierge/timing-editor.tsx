@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   exactJSON,
   weekdays,
@@ -11,12 +11,13 @@ import {
 import { dayNames, roughPeriods, windowText } from "./brief";
 import styles from "./concierge.module.css";
 
-const windowChoices = [
+const presetChoices = [
   ["unspecified", "Unspecified"],
   ["flexible", "Flexible"],
   ...Object.entries(roughPeriods),
-  ["exact", "Specific time"],
 ];
+const exactChoice = ["exact", "Specific time"];
+const windowChoices = [...presetChoices, exactChoice];
 
 const invalidExactTime =
   "Enter a start time and make sure any end time comes after it.";
@@ -105,7 +106,8 @@ function WindowEditor({
 }
 
 const exceptionChoices = [
-  ...windowChoices.map(([choice, label]) => [
+  exactChoice,
+  ...presetChoices.map(([choice, label]) => [
     choice,
     choice === "unspecified" ? "Not sure" : label,
   ]),
@@ -127,9 +129,19 @@ export function WeekdayTimingEditor({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const exactFeedback = useRef<HTMLParagraphElement>(null);
   const titleId = useId();
   const [value, setValue] = useState<TimeWindow | null>(initial);
   const [issue, setIssue] = useState("");
+  const feedback = issue && (
+    <p
+      ref={value?.kind === "exact" ? exactFeedback : undefined}
+      role="alert"
+      className={styles.error}
+    >
+      {issue}
+    </p>
+  );
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -137,6 +149,10 @@ export function WeekdayTimingEditor({
     heading.current?.focus();
     return () => element?.close();
   }, []);
+
+  useLayoutEffect(() => {
+    if (issue) exactFeedback.current?.scrollIntoView({ block: "nearest" });
+  }, [issue]);
 
   return (
     <dialog
@@ -172,32 +188,39 @@ export function WeekdayTimingEditor({
             <legend>Time</legend>
             <div>
               {exceptionChoices.map(([choice, label]) => (
-                <label key={choice}>
-                  <input
-                    type="radio"
-                    name="weekday-time"
-                    value={choice}
-                    checked={(value ? windowChoice(value) : "usual") === choice}
-                    onChange={() => {
-                      setIssue("");
-                      setValue(
-                        choice === "usual" ? null : windowFromChoice(choice),
-                      );
-                    }}
-                  />
-                  {label}
-                </label>
+                <Fragment key={choice}>
+                  <label
+                    className={
+                      choice === "exact" ? styles.exceptionExact : undefined
+                    }
+                  >
+                    <input
+                      type="radio"
+                      name="weekday-time"
+                      value={choice}
+                      checked={
+                        (value ? windowChoice(value) : "usual") === choice
+                      }
+                      onChange={() => {
+                        setIssue("");
+                        setValue(
+                          choice === "usual" ? null : windowFromChoice(choice),
+                        );
+                      }}
+                    />
+                    {label}
+                  </label>
+                  {choice === "exact" && value?.kind === "exact" && (
+                    <>
+                      <ExactTimeFields value={value} onChange={setValue} />
+                      {feedback}
+                    </>
+                  )}
+                </Fragment>
               ))}
             </div>
           </fieldset>
-          {value?.kind === "exact" && (
-            <ExactTimeFields value={value} onChange={setValue} />
-          )}
-          {issue && (
-            <p role="alert" className={styles.error}>
-              {issue}
-            </p>
-          )}
+          {value?.kind !== "exact" && feedback}
         </div>
         <div className={`${styles.actions} ${styles.exceptionActions}`}>
           <button type="submit" className={styles.primary}>

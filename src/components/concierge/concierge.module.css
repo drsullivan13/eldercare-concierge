@@ -585,7 +585,12 @@
   grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr));
   gap: 6px;
 }
-.exceptionChoices label {
+.exceptionExact,
+.exceptionChoices .fields,
+.exceptionChoices .error {
+  grid-column: 1 / -1;
+}
+.exceptionChoices > div > label {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -597,11 +602,11 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.exceptionChoices label:has(input:checked) {
+.exceptionChoices > div > label:has(input:checked) {
   background: var(--wash);
   border-color: var(--accent);
 }
-.exceptionChoices input {
+.exceptionChoices input[type="radio"] {
   flex: 0 0 auto;
   margin: 0;
   width: 1rem;

@@ -588,6 +588,58 @@ test("changes one recurring day directly and keeps the other days after reload",
   ).toBeVisible();
 });
 
+test("keeps specific weekday times in reach in a short viewport", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 390 });
+  await page.goto("/");
+  await page
+    .getByRole("textbox", { name: "What do you need help with?" })
+    .fill(
+      "Mom wants breakfast company in Madison. Weekdays 8–10 except Friday 1–3.",
+    );
+  await page.getByRole("button", { name: "Review request" }).click();
+
+  const editFriday = page.getByRole("button", { name: "Edit Friday" });
+  const dialog = page.getByRole("dialog", { name: "Edit Friday" });
+  const specificTime = dialog.getByRole("radio", { name: "Specific time" });
+  const startsAt = dialog.getByLabel("Starts at", { exact: true });
+  const endsAt = dialog.getByLabel("Ends at, if known", { exact: true });
+  const save = dialog.getByRole("button", { name: "Save Friday" });
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+
+  await editFriday.click();
+  await expect(dialog.getByRole("heading")).toBeFocused();
+  await expect(specificTime).toBeChecked();
+  await expect(startsAt).toHaveValue("13:00");
+  await expect(endsAt).toHaveValue("15:00");
+  for (const control of [startsAt, endsAt, save, cancel]) {
+    await expect(control).toBeInViewport({ ratio: 1 });
+  }
+
+  await dialog.getByText("Not sure", { exact: true }).click();
+  await expect(startsAt).toHaveCount(0);
+  await dialog.getByRole("radio", { name: "Not sure" }).press("ArrowUp");
+  await expect(specificTime).toBeChecked();
+  await expect(specificTime).toBeFocused();
+  for (const control of [startsAt, endsAt, save, cancel]) {
+    await expect(control).toBeInViewport({ ratio: 1 });
+  }
+  await page.keyboard.press("Tab");
+  await expect(startsAt).toBeFocused();
+
+  await startsAt.fill("14:30");
+  await endsAt.fill("13:00");
+  await save.click();
+  const issue = dialog.getByRole("alert");
+  await expect(issue).toContainText(/after/i);
+  await expect(issue).toBeInViewport({ ratio: 1 });
+  await endsAt.fill("15:00");
+  await cancel.click();
+  await expect(editFriday).toBeFocused();
+  await expect(page.getByText(/Friday.*1 p\.m\.–3 p\.m\./)).toBeVisible();
+});
+
 test("keeps the directory available when a reviewed task is custom", async ({
   page,
 }) => {
