@@ -29,6 +29,7 @@ import {
   reviewAccountCounts,
 } from "../src/lib/individual-reviews";
 import { searchProviders } from "../src/lib/search";
+import { GET as researchGET } from "../src/app/api/research/route";
 import { GET as reviewGET } from "../src/app/api/reviews/route";
 import type { Provider } from "../src/lib/providers";
 import { withReviewedOfficeContact } from "../src/lib/reviewed-office-contact";
@@ -363,6 +364,44 @@ test("Red Bank Griswold links to Birdeye without importing review content or cha
   );
 });
 
+test("concierge review links stay with the exact published office", async () => {
+  const researchURL = "https://harbor.example/api/research?id=";
+  const offices = [
+    ["north-jersey-hp-hp0015340", "livingston", 9.8],
+    ["north-jersey-hp-hp0015347", "morristown", null],
+  ] as const;
+  for (const [id, town, index] of offices) {
+    const response = researchGET(new Request(researchURL + id));
+    assert.equal(response.status, 200);
+    const research = await response.json();
+    assert.equal(research.providerId, id);
+    assert.deepEqual(research.verifiedReviewLinks, [
+      {
+        publisher: "MyLivingChoice",
+        url: `https://www.mylivingchoice.com/property/bayada-assistive-care-${town}`,
+      },
+    ]);
+    assert.equal(getLocationResearch(id, asOf).experience.value, index);
+    assert.equal(
+      research.experience.value,
+      getLocationResearch(id).experience.value,
+    );
+    assert.equal(research.reviewLinks, undefined);
+  }
+
+  const response = researchGET(
+    new Request(researchURL + "north-jersey-hp-hp0000216"),
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).verifiedReviewLinks, undefined);
+  assert.equal(researchGET(new Request(researchURL + pid)).status, 404);
+  assert.equal(
+    researchGET(new Request(researchURL + offices.map(([id]) => id).join(",")))
+      .status,
+    400,
+  );
+});
+
 test("accepted synthetic CLI evidence reaches default search, research, catalog and both APIs", (t) => {
   const path = temporaryApp(t);
   const output = publish(path);
@@ -655,6 +694,19 @@ test("the merge rejects identity and ID conflicts and preserves unrelated object
     unrelated,
   );
   assert.equal(raw[0].locationResearch![pid].sources.length, 0);
+  for (const changes of [
+    { access: "search-result" },
+    { url: "https://www.mylivingchoice.com.example/property/test" },
+    { url: syntheticUrl + "?tracking=example" },
+  ]) {
+    const unverified = structuredClone(supplemental);
+    Object.assign(unverified.providers[pid].sources[0], changes);
+    const merged = mergeHomeCareReviews(raw, {}, unverified);
+    assert.equal(
+      merged.snapshots[0].locationResearch![pid].verifiedReviewLinks,
+      undefined,
+    );
+  }
   const wrongIdentity = structuredClone(supplemental);
   wrongIdentity.providers[pid].identity.address = "Wrong office";
   assert.throws(

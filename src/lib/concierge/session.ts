@@ -1,5 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { cleanText, interpretRequest } from "./interpret";
+import {
+  carePurposeWithoutSchedule,
+  cleanText,
+  interpretRequest,
+  interpretTiming,
+} from "./interpret";
 import {
   exactJSON,
   intactAttempt,
@@ -279,19 +284,45 @@ export class ConciergeSession {
     request: ConciergeRequest,
     timingReviewed = false,
   ): boolean =>
-    this.edit(id, (d) => ({
-      ...d,
-      request,
-      originalWords: request.originalWords,
-      wordsRevision:
-        d.wordsRevision + (request.originalWords === d.originalWords ? 0 : 1),
-      edited: true,
-      needsDateReview:
-        timingReviewed ||
-        exactJSON(d.request.timing) !== exactJSON(request.timing)
-          ? false
-          : d.needsDateReview,
-    }));
+    this.edit(id, (d) => {
+      const timingChanged =
+        exactJSON(d.request.timing) !== exactJSON(request.timing);
+      let what = request.what;
+      if (
+        timingReviewed &&
+        timingChanged &&
+        !d.edited &&
+        request.what === d.request.what &&
+        request.what === d.originalWords &&
+        d.request.originalWords === d.originalWords &&
+        request.originalWords === d.originalWords
+      ) {
+        // Repair the untouched purpose of an older draft only during a timing edit.
+        let inferredTiming = d.request.timing;
+        if (
+          inferredTiming.kind === "unspecified" &&
+          d.needsDateReview &&
+          request.timing.kind === "recurring"
+        ) {
+          const clarified = interpretTiming(d.originalWords, {
+            serviceTimeZone: request.timing.timeZone,
+          });
+          if (!clarified.questions.length) inferredTiming = clarified.timing;
+        }
+        what =
+          carePurposeWithoutSchedule(d.originalWords, inferredTiming) ?? what;
+      }
+      return {
+        ...d,
+        request: what === request.what ? request : { ...request, what },
+        originalWords: request.originalWords,
+        wordsRevision:
+          d.wordsRevision + (request.originalWords === d.originalWords ? 0 : 1),
+        edited: true,
+        needsDateReview:
+          timingReviewed || timingChanged ? false : d.needsDateReview,
+      };
+    });
   updateOriginal = (
     id: string,
     words: string,

@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   validateRequest,
   exactJSON,
+  type ConciergeDraft,
   type ConciergeRequest,
 } from "../src/lib/concierge/model";
 import {
@@ -587,4 +588,98 @@ test("reinterpretation never silently removes a person's explicit Wi-Fi purpose 
   );
   h.session.keepEdits(id);
   assert.equal(h.session.getSnapshot().drafts[0].request.what, explicit);
+});
+
+const carePurpose = "Mom wants breakfast with someone.";
+const careWords = `${carePurpose} Weekdays 8-10 except Friday 1-3.`;
+const careContext = { serviceTimeZone: "America/New_York" };
+
+test("care interpretation omits only a terminal Friday sentence already represented in Timing", () => {
+  const { request } = interpretRequest(careWords, careContext);
+  assert.equal(request.what, carePurpose);
+  assert.equal(request.originalWords, careWords);
+  assert.equal(request.timing.kind, "recurring");
+  assert.equal(interpretRequest(careWords).request.what, careWords);
+
+  for (const unconfirmed of [
+    `${carePurpose} Weekdays 8-10 except Friday 8-10.`,
+    `${carePurpose} Weekdays 8-10 except Friday 1-3 and please bring breakfast.`,
+    `${careWords} Please remember the dog.`,
+    "Mom wants breakfast with someone during 6am-7am. Weekdays 8-10 except Friday 1-3.",
+    "Mom wants breakfast with someone weekdays 8-10 except Friday 1-3.",
+  ])
+    assert.equal(
+      interpretRequest(unconfirmed, careContext).request.what,
+      unconfirmed,
+    );
+});
+
+test("explicit timing edits repair only an older untouched care purpose", async () => {
+  const recognized = interpretRequest(careWords, careContext).request.timing;
+  assert.equal(recognized.kind, "recurring");
+  const modified = {
+    ...recognized,
+    exceptions: [
+      {
+        day: "fri" as const,
+        window: { kind: "exact" as const, start: "14:00", end: "16:00" },
+      },
+    ],
+  };
+  const explicit = "Bring Mom breakfast and remember her allergies.";
+  for (const variant of [
+    "old",
+    "before-zone",
+    "prior-edited",
+    "already-normalized",
+    "explicit",
+    "same-timing",
+    "without-timing-editor",
+    "incoming-purpose",
+  ]) {
+    const h = harness();
+    await h.session.start();
+    const id = h.session.createDraft(
+      careWords,
+      variant === "before-zone" ? undefined : careContext,
+    );
+    const disk = JSON.parse(h.data.get(conciergeStorageKey)!) as {
+      drafts: ConciergeDraft[];
+    };
+    const old = disk.drafts[0];
+    if (variant !== "already-normalized")
+      old.request.what = variant === "explicit" ? explicit : careWords;
+    old.edited = variant === "prior-edited";
+    h.data.set(conciergeStorageKey, JSON.stringify(disk));
+    assert.equal(
+      h.session.updateDraft(
+        id,
+        {
+          ...old.request,
+          what: variant === "incoming-purpose" ? explicit : old.request.what,
+          timing: variant === "same-timing" ? recognized : modified,
+        },
+        variant !== "without-timing-editor",
+      ),
+      true,
+    );
+
+    const saved = h.session.getSnapshot().drafts[0].request;
+    const expected =
+      variant === "old" ||
+      variant === "before-zone" ||
+      variant === "already-normalized"
+        ? carePurpose
+        : variant === "explicit" || variant === "incoming-purpose"
+          ? explicit
+          : careWords;
+    assert.equal(saved.what, expected, variant);
+    assert.equal(saved.originalWords, careWords, variant);
+    assert.deepEqual(
+      saved.timing,
+      variant === "same-timing" ? recognized : modified,
+      variant,
+    );
+    assert.equal(h.calls.length, 0);
+  }
 });

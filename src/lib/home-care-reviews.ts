@@ -29,7 +29,7 @@ type Supplement = {
 
 function page(value: string): string {
   const url = new URL(value);
-  for (const key of [...url.searchParams.keys()]) {
+  for (const key of Array.from(url.searchParams.keys())) {
     if (/^(utm_.+|tracking|gclid|fbclid)$/i.test(key))
       url.searchParams.delete(key);
   }
@@ -77,8 +77,7 @@ export function mergeHomeCareReviews(
   if (supplement.schemaVersion !== 1)
     throw new Error("Unknown home-care review supplement version.");
   const patches = Object.entries(supplement.providers);
-  if (!patches.length)
-    return { snapshots, catalogs: baseCatalogs };
+  if (!patches.length) return { snapshots, catalogs: baseCatalogs };
   const catalogs = { ...baseCatalogs };
   const remaining = new Set(Object.keys(supplement.providers));
   const merged = snapshots.map((market) => {
@@ -237,8 +236,28 @@ export function mergeHomeCareReviews(
         .at(-1)!;
       catalog.notes = [...new Set([...catalog.notes, ...patch.catalog.notes])];
       catalogs[pid] = catalog;
+      // Only the reviewed release above establishes that this page belongs to this office.
+      const verifiedReviewLinks = new Map<
+        string,
+        { publisher: string; url: string }
+      >();
+      for (const { kind, access, publisher, url } of patch.sources) {
+        if (
+          kind === "review-platform" &&
+          access === "full-page" &&
+          publisher === "MyLivingChoice" &&
+          /^https:\/\/(?:www\.)?mylivingchoice\.com\/property\/[a-z0-9-]+\/?$/i.test(
+            url,
+          )
+        ) {
+          verifiedReviewLinks.set(page(url), { publisher, url });
+        }
+      }
       records[pid] = {
         ...record,
+        ...(verifiedReviewLinks.size > 0 && {
+          verifiedReviewLinks: [...verifiedReviewLinks.values()],
+        }),
         sources: appendUnique(record.sources, patch.sources, (item) => item.id),
         reviewAggregates: appendUnique(
           record.reviewAggregates,

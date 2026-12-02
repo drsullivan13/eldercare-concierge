@@ -466,12 +466,14 @@ function ProviderDetail({
   }, [provider.branch, provider.id]);
   const branches = research?.providerId === provider.id ? research : null;
   const index = branches?.experience.value;
-  const reviewLinks = (branches?.reviewLinks ?? []).flatMap(
-    ({ publisher, url }) => {
-      const href = publicLink(url);
-      return href ? [{ publisher, href }] : [];
-    },
-  );
+  const reviewLinks = new Map<string, string>();
+  for (const { publisher, url } of [
+    ...(branches?.reviewLinks ?? []),
+    ...(branches?.verifiedReviewLinks ?? []),
+  ]) {
+    const href = publicLink(url);
+    if (href) reviewLinks.set(href, publisher);
+  }
 
   return (
     <article className={styles.providerDetail}>
@@ -521,7 +523,7 @@ function ProviderDetail({
           A listed service area does not confirm availability.
         </p>
       </section>
-      {(reviewLinks.length > 0 || typeof index === "number") && (
+      {(reviewLinks.size > 0 || typeof index === "number") && (
         <details className={styles.details}>
           <summary>More about this provider</summary>
           <div className={styles.stack}>
@@ -533,9 +535,9 @@ function ProviderDetail({
                 </Link>
               </p>
             )}
-            {reviewLinks.length > 0 && (
+            {reviewLinks.size > 0 && (
               <ul className={styles.sourceList}>
-                {reviewLinks.map(({ publisher, href }) => (
+                {Array.from(reviewLinks, ([href, publisher]) => (
                   <li key={href}>
                     <a href={href} target="_blank" rel="noreferrer noopener">
                       Read reviews on {publisher}{" "}

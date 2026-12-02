@@ -136,6 +136,9 @@ export function publicLocationResearch(
       notes: publicResearchNotes(review.notes),
     })),
     reviewLinks: data.reviewLinks,
+    ...(data.verifiedReviewLinks && {
+      verifiedReviewLinks: data.verifiedReviewLinks,
+    }),
     notes: publicResearchNotes(data.notes),
     admissionRestriction: data.admissionRestriction,
     dailyLife: data.dailyLife,

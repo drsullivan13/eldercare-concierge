@@ -116,6 +116,8 @@ type ResidentEngagementSurvey = {
   sourceId: string;
 };
 
+type ReviewLink = { publisher: string; url: string };
+
 export type LocationResearch = {
   residentEngagement?: ResidentEngagementSurvey;
   providerId: string;
@@ -127,7 +129,8 @@ export type LocationResearch = {
   reviewAggregates: ReviewAggregate[];
   reviews: PublicReview[];
   reviewSamples?: ExperienceReviewSample[];
-  reviewLinks?: { publisher: string; url: string }[];
+  reviewLinks?: ReviewLink[];
+  verifiedReviewLinks?: ReviewLink[];
   notes: string[];
   admissionRestriction?: { text: string; sourceId: string };
 };

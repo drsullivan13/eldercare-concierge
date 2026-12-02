@@ -82,6 +82,45 @@ function readWindow(
   }
   return { kind: "unspecified" };
 }
+
+const careRequestWords =
+  /\b(breakfast|care|first visit|return(?:ing)? home|coming home)\b/i;
+const weekdayClock = String.raw`\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?`;
+const weekdayRange = String.raw`${weekdayClock}\s*(?:[-–—]|to)\s*${weekdayClock}`;
+const finalWeekdaySchedule = new RegExp(
+  String.raw`^([\s\S]*[.!?])\s+weekdays\s+(${weekdayRange})\s+except\s+friday\s+(${weekdayRange})[.!?]?$`,
+  "i",
+);
+
+export function carePurposeWithoutSchedule(words: string, timing: Timing) {
+  if (
+    !careRequestWords.test(words) ||
+    timing.kind !== "recurring" ||
+    timing.days.join() !== "mon,tue,wed,thu,fri" ||
+    timing.window.kind !== "exact" ||
+    timing.exceptions.length !== 1 ||
+    timing.exceptions[0].day !== "fri" ||
+    timing.exceptions[0].window.kind !== "exact"
+  )
+    return null;
+
+  const sentence = finalWeekdaySchedule.exec(words);
+  if (!sentence) return null;
+  const questions: string[] = [];
+  const shared = readWindow(sentence[2], questions, true);
+  const friday = readWindow(sentence[3], questions, true);
+  // Strip only a complete timing sentence already represented in the schedule.
+  return !questions.length &&
+    shared.kind === "exact" &&
+    shared.start === timing.window.start &&
+    shared.end === timing.window.end &&
+    friday.kind === "exact" &&
+    friday.start === timing.exceptions[0].window.start &&
+    friday.end === timing.exceptions[0].window.end
+    ? sentence[1]
+    : null;
+}
+
 export function interpretTiming(
   words: string,
   context: Context = {},
@@ -346,14 +385,11 @@ export function interpretRequest(raw: string, context: Context = {}) {
     )
       what = appointment[1];
     tasks = [task(setup ? "Set up Wi-Fi" : "Troubleshoot the Wi-Fi")];
-  } else if (
-    /\b(breakfast|care|first visit|return(?:ing)? home|coming home)\b/i.test(
-      words,
-    )
-  ) {
+  } else if (careRequestWords.test(words)) {
     title = /breakfast/i.test(words)
       ? `Breakfast company for ${person || "you"}`
       : `Help at home for ${person || "you"}`;
+    what = carePurposeWithoutSchedule(words, reading.timing) ?? what;
     tasks = [
       task(
         /breakfast/i.test(words)

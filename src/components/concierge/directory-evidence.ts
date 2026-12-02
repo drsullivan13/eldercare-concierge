@@ -1,5 +1,7 @@
 import type { CompactSearchResponse, Provider } from "@/lib/providers";
 import type { LocationResearchResponse } from "@/lib/location-research-types";
+import { publicConsultationOfficeName } from "@/lib/mcp/public-consultation-office-name";
+import { providerDisplayName } from "../provider-display-name";
 
 export type Service = "cleaning" | "care";
 export const serviceNames = { cleaning: "Cleaning", care: "In-home care" };
@@ -84,8 +86,10 @@ function careBranch(provider: Provider): DirectoryProvider {
   const website = publicLink(provider.website);
   return {
     id: provider.id,
-    name: provider.name,
-    city: [provider.city, provider.state].filter(Boolean).join(", "),
+    name: providerDisplayName(publicConsultationOfficeName(provider)),
+    city: [providerDisplayName(provider.city), provider.state]
+      .filter(Boolean)
+      .join(", "),
     branch: "care",
     description: description?.summary ?? "",
     website,
