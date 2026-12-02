@@ -7,8 +7,10 @@ import {
   ArrowRight,
   ArrowUpRight,
   House,
+  MapPin,
   Search,
   SprayCan,
+  Star,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { LocationResearchResponse } from "@/lib/location-research-types";
@@ -292,48 +294,54 @@ export function ConciergeDirectory({
             <BackLink href={fromReview ? "/requests/review" : "/"}>
               {fromReview ? "Back to review" : "Back to Today"}
             </BackLink>
-            <header className={styles.heading}>
+            <header className={`${styles.heading} ${styles.directoryHeading}`}>
               <h1>Browse providers</h1>
               <p className={styles.muted}>
-                Find a service and read what local providers publish.
+                Explore local help for your family.
               </p>
             </header>
-            <div className={styles.choiceStrip} aria-label="Service type">
-              <button
-                type="button"
-                aria-pressed={search.service === "cleaning"}
-                onClick={() =>
-                  search.service !== "cleaning" &&
-                  changeSearch({ ...search, service: "cleaning", page: 1 })
-                }
+            <div className={styles.directoryControls}>
+              <div
+                className={styles.choiceStrip}
+                role="group"
+                aria-label="Service type"
               >
-                <SprayCan size={18} aria-hidden="true" /> Cleaning
-              </button>
-              <button
-                type="button"
-                aria-pressed={search.service === "care"}
-                onClick={() =>
-                  search.service !== "care" &&
-                  changeSearch({ ...search, service: "care", page: 1 })
-                }
-              >
-                <House size={18} aria-hidden="true" /> In-home care
-              </button>
+                <button
+                  type="button"
+                  aria-pressed={search.service === "cleaning"}
+                  onClick={() =>
+                    search.service !== "cleaning" &&
+                    changeSearch({ ...search, service: "cleaning", page: 1 })
+                  }
+                >
+                  <SprayCan size={18} aria-hidden="true" /> Cleaning
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={search.service === "care"}
+                  onClick={() =>
+                    search.service !== "care" &&
+                    changeSearch({ ...search, service: "care", page: 1 })
+                  }
+                >
+                  <House size={18} aria-hidden="true" /> In-home care
+                </button>
+              </div>
+              <form className={styles.searchForm} onSubmit={submitSearch}>
+                <label>
+                  ZIP or town
+                  <input
+                    value={location}
+                    maxLength={40}
+                    onChange={(event) => setLocation(event.target.value)}
+                    placeholder="Chatham or 07928"
+                  />
+                </label>
+                <button type="submit" className={styles.primary}>
+                  <Search size={17} aria-hidden="true" /> Search
+                </button>
+              </form>
             </div>
-            <form className={styles.searchForm} onSubmit={submitSearch}>
-              <label>
-                ZIP or town
-                <input
-                  value={location}
-                  maxLength={40}
-                  onChange={(event) => setLocation(event.target.value)}
-                  placeholder="Chatham or 07928"
-                />
-              </label>
-              <button type="submit" className={styles.primary}>
-                <Search size={17} aria-hidden="true" /> Search
-              </button>
-            </form>
             {issue && (
               <p role="alert" className={styles.error}>
                 {issue}
@@ -384,7 +392,12 @@ export function ConciergeDirectory({
                           <ArrowRight size={16} aria-hidden="true" />
                         </button>
                       </h2>
-                      {provider.city && <p>{provider.city}</p>}
+                      {provider.city && (
+                        <p className={styles.providerLocation}>
+                          <MapPin size={15} aria-hidden="true" />{" "}
+                          {provider.city}
+                        </p>
+                      )}
                       {provider.description && <p>{provider.description}</p>}
                       {provider.warnings.map((warning) => (
                         <p key={warning} className={styles.error}>
@@ -466,6 +479,17 @@ function ProviderDetail({
   }, [provider.branch, provider.id]);
   const branches = research?.providerId === provider.id ? research : null;
   const index = branches?.experience.value;
+  const googleRatings = branches?.reviewAggregates.filter(
+    ({ platform, rating, scale }) =>
+      /^google(?:\s|$)/i.test(platform) && rating !== null && scale === 5,
+  );
+  const googleRating =
+    googleRatings?.find(
+      ({ platform }) => platform.toLowerCase() === "google",
+    ) ?? googleRatings?.[0];
+  const ratingSource = publicLink(
+    branches?.sources.find(({ id }) => id === googleRating?.sourceId)?.url,
+  );
   const reviewLinks = new Map<string, string>();
   for (const { publisher, url } of [
     ...(branches?.reviewLinks ?? []),
@@ -483,6 +507,28 @@ function ProviderDetail({
           {provider.name}
         </h1>
         {provider.city && <p>{provider.city}</p>}
+        {googleRating?.rating != null && (
+          <p className={styles.providerRating}>
+            <Star size={17} aria-hidden="true" />
+            <span>
+              {googleRating.rating.toFixed(1)} / 5
+              {googleRating.count != null &&
+                ` · ${googleRating.count.toLocaleString("en-US")} ${googleRating.count === 1 ? "rating" : "ratings"}`}
+              {" · "}
+              {ratingSource ? (
+                <a
+                  href={ratingSource}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
+                  {googleRating.platform}
+                </a>
+              ) : (
+                googleRating.platform
+              )}
+            </span>
+          </p>
+        )}
       </header>
       {provider.website && (
         <div className={styles.actions}>

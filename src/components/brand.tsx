@@ -1,10 +1,16 @@
 import Link from "next/link";
-export function Brand({ dark = false }: { dark?: boolean }) {
+export function Brand({
+  dark = false,
+  label = "Harbor home",
+}: {
+  dark?: boolean;
+  label?: string;
+}) {
   return (
     <Link
       href="/"
       className={`brand ${dark ? "brand-light" : ""}`}
-      aria-label="Harbor home"
+      aria-label={label}
     >
       <span className="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 32 32" fill="none">

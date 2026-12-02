@@ -2,7 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ArrowUpRight, Pencil, Plus, Send } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  HeartHandshake,
+  House,
+  Inbox,
+  Package,
+  Pencil,
+  Plus,
+  Sparkles,
+} from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { interpretRequest, suggestedTasks } from "@/lib/concierge/interpret";
@@ -16,13 +26,7 @@ import {
   validateRequest,
 } from "@/lib/concierge/model";
 import { useConcierge } from "@/lib/concierge/use-concierge";
-import {
-  Locations,
-  locationRoles,
-  Recipient,
-  Tasks,
-  TimingValue,
-} from "./brief";
+import { Locations, locationRoles, Tasks, TimingValue } from "./brief";
 import type { Service } from "./directory-evidence";
 import { BackLink, ConciergeFrame } from "./frame";
 import { TimingEditor, WeekdayTimingEditor } from "./timing-editor";
@@ -385,201 +389,213 @@ function Review({
     return interpreted.timing;
   }
 
+  const RequestIcon = moving
+    ? Package
+    : service === "cleaning"
+      ? Sparkles
+      : service === "care"
+        ? HeartHandshake
+        : House;
+  const recipient =
+    request.forWhom?.kind === "self" ? "you" : request.forWhom?.label;
+  const showRecipient =
+    recipient &&
+    !request.title.toLowerCase().includes(`for ${recipient.toLowerCase()}`);
+
   return (
     <>
       <BackLink href="/">Back to Today</BackLink>
-      <div className={styles.split}>
-        <div>
-          <header className={styles.heading}>
-            <p className={styles.muted}>Review request</p>
+      <div className={styles.reviewLayout}>
+        <header className={styles.reviewHeading}>
+          <span className={styles.reviewIcon} aria-hidden="true">
+            <RequestIcon size={26} strokeWidth={1.55} />
+          </span>
+          <div>
+            {showRecipient && (
+              <p className={styles.reviewRecipient}>For {recipient}</p>
+            )}
             <h1 ref={heading} tabIndex={-1}>
               {request.title}
             </h1>
-            {request.what !== request.title && (
-              <p className={styles.requestText}>{request.what}</p>
-            )}
             {resumed && session.owner && !draft.receiptId && (
               <p role="status">
                 You’re back at your review. Your request is still unsent.
               </p>
             )}
-          </header>
+          </div>
+        </header>
 
-          <section className={styles.panel} aria-label="Your request brief">
-            <dl className={styles.facts}>
-              <div className={editExceptions ? styles.scheduleFact : undefined}>
-                <dt>Timing</dt>
-                <dd>
-                  <TimingValue
-                    timing={request.timing}
-                    editException={editExceptions ? openException : undefined}
-                  />
-                </dd>
-                {!frozen && (
-                  <dd className={styles.action}>
-                    <button
-                      ref={timingButton}
-                      type="button"
-                      className={styles.plainButton}
-                      aria-expanded={editingTime}
-                      onClick={() =>
-                        editingTime ? closeTiming() : setEditingTime(true)
-                      }
-                    >
-                      <Pencil size={15} aria-hidden="true" /> Edit timing
-                    </button>
-                  </dd>
-                )}
-              </div>
-              <div>
-                <dt>Location</dt>
-                {(request.where.length > 0 || frozen || moving) && (
-                  <dd>
-                    <Locations places={request.where} />
-                  </dd>
-                )}
-                {!frozen && !moving && (
-                  <dd className={styles.action}>
-                    <button
-                      ref={locationButton}
-                      type="button"
-                      className={styles.plainButton}
-                      aria-expanded={editingLocation}
-                      onClick={() => {
-                        if (editingLocation) {
-                          closeLocation();
-                          return;
-                        }
-                        // Focus while the tap can still open the mobile keyboard.
-                        flushSync(() => setEditingLocation(true));
-                        locationInput.current?.focus();
-                      }}
-                    >
-                      {serviceLocation ? (
-                        <Pencil size={15} aria-hidden="true" />
-                      ) : (
-                        <Plus size={15} aria-hidden="true" />
-                      )}
-                      {serviceLocation ? "Edit location" : "Add town"}
-                    </button>
-                  </dd>
-                )}
-              </div>
-            </dl>
-
-            {editingLocation && !frozen && !moving && (
-              <form
-                className={styles.stack}
-                onSubmit={saveLocation}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Escape" &&
-                    !event.nativeEvent.isComposing
-                  ) {
-                    event.preventDefault();
-                    closeLocation();
-                  }
-                }}
-              >
-                <label>
-                  {serviceLocation ? locationRoles.service : "Town"}
-                  <input
-                    ref={locationInput}
-                    name="town"
-                    autoComplete="off"
-                    maxLength={160}
-                    defaultValue={serviceLocation?.text}
-                  />
-                </label>
-                <div className={styles.actions}>
-                  <button type="submit" className={styles.secondary}>
-                    Save location
-                  </button>
+        <section className={styles.reviewBrief} aria-label="Your request brief">
+          <div className={styles.reviewTasks}>
+            <h2>What would help</h2>
+            {request.what !== request.title && (
+              <p className={styles.requestText}>{request.what}</p>
+            )}
+            <Tasks tasks={proposedTasks ?? request.tasks} />
+          </div>
+          <dl className={styles.facts}>
+            <div className={editExceptions ? styles.scheduleFact : undefined}>
+              <dt>Timing</dt>
+              <dd>
+                <TimingValue
+                  timing={request.timing}
+                  editException={editExceptions ? openException : undefined}
+                />
+              </dd>
+              {!frozen && (
+                <dd className={styles.action}>
                   <button
+                    ref={timingButton}
                     type="button"
                     className={styles.plainButton}
-                    onClick={closeLocation}
+                    aria-expanded={editingTime}
+                    onClick={() =>
+                      editingTime ? closeTiming() : setEditingTime(true)
+                    }
                   >
-                    Cancel location edit
+                    <Pencil size={15} aria-hidden="true" /> Edit timing
                   </button>
-                </div>
-              </form>
-            )}
-
-            {draft.needsDateReview && !editingTime && (
-              <p className={styles.error}>
-                Confirm the date or time in your request before sending.
-              </p>
-            )}
-            {editingTime && !frozen && (
-              <TimingEditor
-                initial={request.timing}
-                clarify={draft.needsDateReview ? proposeTiming : undefined}
-                save={saveTiming}
-                cancel={closeTiming}
-              />
-            )}
-
-            <div>
-              <h2>Included tasks</h2>
-              <Tasks tasks={proposedTasks ?? request.tasks} />
+                </dd>
+              )}
             </div>
-          </section>
+            <div>
+              <dt>Location</dt>
+              {(request.where.length > 0 || frozen || moving) && (
+                <dd>
+                  <Locations places={request.where} />
+                </dd>
+              )}
+              {!frozen && !moving && (
+                <dd className={styles.action}>
+                  <button
+                    ref={locationButton}
+                    type="button"
+                    className={styles.plainButton}
+                    aria-expanded={editingLocation}
+                    onClick={() => {
+                      if (editingLocation) {
+                        closeLocation();
+                        return;
+                      }
+                      // Focus while the tap can still open the mobile keyboard.
+                      flushSync(() => setEditingLocation(true));
+                      locationInput.current?.focus();
+                    }}
+                  >
+                    {serviceLocation ? (
+                      <Pencil size={15} aria-hidden="true" />
+                    ) : (
+                      <Plus size={15} aria-hidden="true" />
+                    )}
+                    {serviceLocation ? "Edit location" : "Add town"}
+                  </button>
+                </dd>
+              )}
+            </div>
+          </dl>
 
-          <div className={styles.sendPanel}>
-            {draft.attempt ? (
-              <p role="status">
-                {session.busy
-                  ? "Checking this request…"
-                  : "Harbor couldn’t confirm whether this request was saved. Your reviewed copy is preserved."}
-              </p>
-            ) : (
-              <p>
-                This saves a private request to your Harbor inbox. No provider
-                will be contacted or booked.
-              </p>
-            )}
-            {session.error && (
-              <p className={styles.error} role="alert">
-                {session.error}
-              </p>
-            )}
-            {issue && (
-              <p className={styles.error} role="alert">
-                {issue}
-              </p>
-            )}
-            <button
-              className={styles.primary}
-              type="button"
-              onClick={() => void send()}
-              disabled={
-                session.busy ||
-                (!draft.attempt &&
-                  !draft.receiptId &&
-                  Boolean(
-                    draft.needsDateReview || draft.interpretationConflict,
-                  ))
-              }
+          {editingLocation && !frozen && !moving && (
+            <form
+              className={styles.stack}
+              onSubmit={saveLocation}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  closeLocation();
+                }
+              }}
             >
-              {session.busy
-                ? "Working…"
-                : draft.receiptId
-                  ? "View saved request"
-                  : draft.attempt
-                    ? "Check or retry"
-                    : "Send to my Harbor inbox"}
-              <Send size={17} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
+              <label>
+                {serviceLocation ? locationRoles.service : "Town"}
+                <input
+                  ref={locationInput}
+                  name="town"
+                  autoComplete="off"
+                  maxLength={160}
+                  defaultValue={serviceLocation?.text}
+                />
+              </label>
+              <div className={styles.actions}>
+                <button type="submit" className={styles.secondary}>
+                  Save location
+                </button>
+                <button
+                  type="button"
+                  className={styles.plainButton}
+                  onClick={closeLocation}
+                >
+                  Cancel location edit
+                </button>
+              </div>
+            </form>
+          )}
 
-        <aside className={styles.stack} aria-label="Request details">
-          <section className={styles.panel}>
-            <h2>Request details</h2>
-            <p className={styles.muted}>
-              <Recipient recipient={request.forWhom} />
+          {draft.needsDateReview && !editingTime && (
+            <p className={styles.error}>
+              Confirm the date or time in your request before sending.
             </p>
+          )}
+          {editingTime && !frozen && (
+            <TimingEditor
+              initial={request.timing}
+              clarify={draft.needsDateReview ? proposeTiming : undefined}
+              save={saveTiming}
+              cancel={closeTiming}
+            />
+          )}
+        </section>
+
+        <section className={styles.reviewSend} aria-labelledby="review-next">
+          <div className={styles.reviewSendHeading}>
+            <Inbox size={22} strokeWidth={1.65} aria-hidden="true" />
+            <h2 id="review-next">Your private inbox</h2>
+          </div>
+          {draft.attempt ? (
+            <p role="status">
+              {session.busy
+                ? "Checking this request…"
+                : "Harbor couldn’t confirm whether this request was saved. Your reviewed copy is preserved."}
+            </p>
+          ) : (
+            <p>
+              Save this request to come back to it, with your details in one
+              place. No provider will be contacted or booked.
+            </p>
+          )}
+          {session.error && (
+            <p className={styles.error} role="alert">
+              {session.error}
+            </p>
+          )}
+          {issue && (
+            <p className={styles.error} role="alert">
+              {issue}
+            </p>
+          )}
+          <button
+            className={styles.primary}
+            type="button"
+            onClick={() => void send()}
+            disabled={
+              session.busy ||
+              (!draft.attempt &&
+                !draft.receiptId &&
+                Boolean(draft.needsDateReview || draft.interpretationConflict))
+            }
+          >
+            {session.busy
+              ? "Working…"
+              : draft.receiptId
+                ? "View saved request"
+                : draft.attempt
+                  ? "Check or retry"
+                  : "Send to my Harbor inbox"}
+            <ArrowRight size={17} aria-hidden="true" />
+          </button>
+        </section>
+
+        <aside className={styles.reviewOptions} aria-label="Request details">
+          <section>
             {!frozen && (
               <details className={styles.details} ref={details}>
                 <summary>Edit details and tasks</summary>
@@ -775,13 +791,10 @@ function Review({
           )}
 
           {service && (
-            <section className={styles.panel}>
-              <h2>Provider preference</h2>
+            <section className={styles.reviewProviders}>
               {request.providerPreference ? (
                 <p>{request.providerPreference.name}</p>
-              ) : (
-                <p className={styles.muted}>Optional</p>
-              )}
+              ) : null}
               {!frozen && (
                 <div className={styles.actions}>
                   <Link

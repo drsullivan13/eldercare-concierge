@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { Brand } from "@/components/brand";
 import { useConcierge } from "@/lib/concierge/use-concierge";
 import styles from "./concierge.module.css";
 
 export function ConciergeFrame({ children }: { children: ReactNode }) {
   const { owner } = useConcierge();
+  const pathname = usePathname();
   return (
     <div className={styles.frame}>
       <a href="#concierge-main" className={styles.skip}>
@@ -15,13 +18,30 @@ export function ConciergeFrame({ children }: { children: ReactNode }) {
       </a>
       <header className={styles.header}>
         <div className={styles.headerInner}>
-          <Link className={styles.brand} href="/" aria-label="Harbor Today">
-            Harbor<span>.</span>
-          </Link>
+          <div className={styles.brandGroup}>
+            <Brand label="Harbor Today" />
+            <span className={styles.brandDescriptor}>Family concierge</span>
+          </div>
           <nav aria-label="Harbor">
-            <Link href="/inbox">Inbox</Link>
+            <Link
+              href="/providers"
+              aria-current={pathname === "/providers" ? "page" : undefined}
+            >
+              Providers
+            </Link>
+            <Link
+              href="/inbox"
+              aria-current={pathname === "/inbox" ? "page" : undefined}
+            >
+              Inbox
+            </Link>
             {owner ? (
-              <Link href="/account">Account</Link>
+              <Link
+                href="/account"
+                aria-current={pathname === "/account" ? "page" : undefined}
+              >
+                Account
+              </Link>
             ) : (
               <Link href="/login?next=/">Sign in</Link>
             )}
