@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ArrowUpRight, Pencil, Plus, Send } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { interpretRequest, suggestedTasks } from "@/lib/concierge/interpret";
 import {
   type ConciergeDraft,
@@ -128,9 +129,12 @@ function Review({
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
   const timingButton = useRef<HTMLButtonElement>(null);
+  const locationButton = useRef<HTMLButtonElement>(null);
+  const locationInput = useRef<HTMLInputElement>(null);
   const details = useRef<HTMLDetailsElement>(null);
   const original = useRef<HTMLDetailsElement>(null);
   const [editingTime, setEditingTime] = useState(false);
+  const [editingLocation, setEditingLocation] = useState(false);
   const [proposedTasks, setProposedTasks] = useState<
     ConciergeRequest["tasks"] | null
   >(null);
@@ -140,6 +144,10 @@ function Review({
   const frozen = Boolean(draft.attempt || draft.receiptId || session.busy);
   const applicableSuggestions = suggestedTasks(request);
   const service = directoryService(request);
+  const serviceLocation = request.where.find(({ role }) => role === "service");
+  const moving =
+    request.tasks.some(({ group }) => group === "Moving day") ||
+    request.where.some(({ role }) => role === "to");
 
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -170,13 +178,59 @@ function Review({
     );
   }
 
+  function closeLocation() {
+    setEditingLocation(false);
+    locationButton.current?.focus({ preventScroll: true });
+  }
+
+  function saveLocation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const town = tidy(new FormData(event.currentTarget).get("town"));
+    if (town === (serviceLocation?.text ?? "")) {
+      closeLocation();
+      return;
+    }
+
+    const where = request.where.filter(({ role }) => role !== "service");
+    if (town) where.unshift({ role: "service", text: town });
+    const next = { ...request, where };
+
+    if (
+      town &&
+      draft.needsDateReview &&
+      // Revised words can raise a new question after timing was already reviewed.
+      draft.wordsRevision === 1 &&
+      !draft.interpretationConflict &&
+      !editingTime &&
+      (request.timing.kind === "unspecified" ||
+        (request.timing.kind === "window" && !request.timing.timeZone))
+    ) {
+      const { request: interpreted, needsDateReview } = interpretRequest(
+        request.originalWords,
+        { serviceLocation: town },
+      );
+      const timing = interpreted.timing;
+      if (
+        !needsDateReview &&
+        timing.kind === "date" &&
+        validateRequest({ ...next, timing }).ok
+      ) {
+        next.timing = timing;
+      }
+    }
+
+    if (save(next)) closeLocation();
+  }
+
   function saveDetails(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const where = roles.flatMap((role) => {
-      const text = tidy(data.get(role));
-      return text ? [{ role, text }] : [];
-    });
+    const where = moving
+      ? roles.flatMap((role) => {
+          const text = tidy(data.get(role));
+          return text ? [{ role, text }] : [];
+        })
+      : request.where;
     const recipient = tidy(data.get("recipient"));
     const tasks = request.tasks.flatMap((task, index) => {
       const text = tidy(data.get(`task-${index}`));
@@ -219,14 +273,11 @@ function Review({
       "timeZone" in request.timing
         ? (request.timing.timeZone ?? undefined)
         : undefined;
-    const serviceLocation = request.where.find(
-      (place) => place.role === "service",
-    )?.text;
     if (
       words &&
       session.updateOriginal(draft.id, words, {
         serviceTimeZone,
-        serviceLocation,
+        serviceLocation: serviceLocation?.text,
       })
     )
       closeDisclosure(original.current);
@@ -322,11 +373,78 @@ function Review({
               </div>
               <div>
                 <dt>Location</dt>
-                <dd>
-                  <Locations places={request.where} />
-                </dd>
+                {(request.where.length > 0 || frozen || moving) && (
+                  <dd>
+                    <Locations places={request.where} />
+                  </dd>
+                )}
+                {!frozen && !moving && (
+                  <dd className={styles.action}>
+                    <button
+                      ref={locationButton}
+                      type="button"
+                      className={styles.plainButton}
+                      aria-expanded={editingLocation}
+                      onClick={() => {
+                        if (editingLocation) {
+                          closeLocation();
+                          return;
+                        }
+                        // Focus while the tap can still open the mobile keyboard.
+                        flushSync(() => setEditingLocation(true));
+                        locationInput.current?.focus();
+                      }}
+                    >
+                      {serviceLocation ? (
+                        <Pencil size={15} aria-hidden="true" />
+                      ) : (
+                        <Plus size={15} aria-hidden="true" />
+                      )}
+                      {serviceLocation ? "Edit location" : "Add town"}
+                    </button>
+                  </dd>
+                )}
               </div>
             </dl>
+
+            {editingLocation && !frozen && !moving && (
+              <form
+                className={styles.stack}
+                onSubmit={saveLocation}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Escape" &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    closeLocation();
+                  }
+                }}
+              >
+                <label>
+                  {serviceLocation ? locationRoles.service : "Town"}
+                  <input
+                    ref={locationInput}
+                    name="town"
+                    autoComplete="off"
+                    maxLength={160}
+                    defaultValue={serviceLocation?.text}
+                  />
+                </label>
+                <div className={styles.actions}>
+                  <button type="submit" className={styles.secondary}>
+                    Save location
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.plainButton}
+                    onClick={closeLocation}
+                  >
+                    Cancel location edit
+                  </button>
+                </div>
+              </form>
+            )}
 
             {draft.needsDateReview && !editingTime && (
               <p className={styles.error}>
@@ -430,22 +548,20 @@ function Review({
                         defaultValue={request.what}
                       />
                     </label>
-                    {(request.tasks.some((task) => task.group === "Moving day")
-                      ? roles
-                      : (["service"] as const)
-                    ).map((role) => (
-                      <label key={role}>
-                        {locationRoles[role]}
-                        <input
-                          name={role}
-                          maxLength={160}
-                          defaultValue={
-                            request.where.find((place) => place.role === role)
-                              ?.text
-                          }
-                        />
-                      </label>
-                    ))}
+                    {moving &&
+                      roles.map((role) => (
+                        <label key={role}>
+                          {locationRoles[role]}
+                          <input
+                            name={role}
+                            maxLength={160}
+                            defaultValue={
+                              request.where.find((place) => place.role === role)
+                                ?.text
+                            }
+                          />
+                        </label>
+                      ))}
                     <label>
                       Who this is for
                       <input

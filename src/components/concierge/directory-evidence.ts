@@ -19,8 +19,13 @@ const towns: Record<string, string> = {
 };
 
 export function publicZIP(location: string) {
-  const value = location.trim().toLowerCase();
-  return /^\d{5}$/.test(value) ? value : (towns[value] ?? "");
+  const value = location
+    .trim()
+    .toLowerCase()
+    .replace(/[ \t]+/g, " ");
+  if (/^\d{5}$/.test(value)) return value;
+  const town = value.replace(/(?: ?, ?| )(?:nj|new jersey)$/, "");
+  return Object.hasOwn(towns, town) ? towns[town] : "";
 }
 
 export type DirectoryProvider = {

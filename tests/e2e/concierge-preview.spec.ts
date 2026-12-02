@@ -48,6 +48,14 @@ test("keeps guest words and multiple reviewed drafts across navigation and reloa
   await expect(page.getByText("Evening", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Edit timing" })).toBeFocused();
 
+  await page.getByRole("button", { name: "Add town" }).click();
+  await page
+    .getByRole("textbox", { name: "Town", exact: true })
+    .fill("Madison");
+  await page.getByRole("button", { name: "Save location" }).click();
+  await expect(page.getByText("Evening", { exact: true })).toBeVisible();
+  await expect(page.getByText("Madison", { exact: true })).toBeVisible();
+
   const details = page
     .locator("summary")
     .filter({ hasText: "Edit details and tasks" });
@@ -72,6 +80,7 @@ test("keeps guest words and multiple reviewed drafts across navigation and reloa
   await expect(send).toBeEnabled();
   await page.reload();
   await expect(page.getByText("Evening", { exact: true })).toBeVisible();
+  await expect(page.getByText("Madison", { exact: true })).toBeVisible();
   await expect(send).toBeEnabled();
   await capture(page, "review", info.project.name);
 
@@ -127,6 +136,68 @@ test("keeps guest words and multiple reviewed drafts across navigation and reloa
   ).toHaveCount(0);
   await page.getByRole("link", { name: "Wi-Fi help" }).click();
   await expect(page.getByText("Evening", { exact: true })).toBeVisible();
+});
+
+test("edits the service town from review and resolves a pending local date", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-12-02T01:00:00Z"));
+  await page.goto("/");
+  const words = "Pick up groceries from Corner Market tomorrow after lunch.";
+  await page
+    .getByRole("textbox", { name: "What do you need help with?" })
+    .fill(words);
+  await page.getByRole("button", { name: "Review request" }).click();
+
+  const brief = page.getByRole("region", { name: "Your request brief" });
+  const addTown = brief.getByRole("button", { name: "Add town" });
+  const editLocation = brief.getByRole("button", { name: "Edit location" });
+  const town = brief.getByRole("textbox", { name: "Town", exact: true });
+  const location = brief.getByRole("textbox", { name: "Service location" });
+  const send = page.getByRole("button", { name: "Send to my Harbor inbox" });
+  const date = brief.getByText("Wednesday, December 2, 2026 · After lunch");
+  await expect(brief.getByText(/Corner Market/)).toBeVisible();
+  await expect(send).toBeDisabled();
+
+  await addTown.press("Enter");
+  await expect(town).toBeFocused();
+  await town.fill("Springfield");
+  await town.press("Escape");
+  await expect(addTown).toBeFocused();
+  await expect(town).toHaveCount(0);
+
+  await addTown.press("Enter");
+  await expect(town).toHaveValue("");
+  await town.fill("Springfield");
+  await town.press("Enter");
+  await expect(editLocation).toBeFocused();
+  await expect(send).toBeDisabled();
+
+  await editLocation.press("Enter");
+  await expect(location).toBeFocused();
+  await expect(location).toHaveValue("Springfield");
+  await location.fill("  Chatham  ");
+  await location.press("Enter");
+  await expect(editLocation).toBeFocused();
+  await expect(brief.getByText("Chatham", { exact: true })).toBeVisible();
+  await expect(date).toBeVisible();
+  await expect(brief.getByText("Eastern time")).toBeVisible();
+  await expect(send).toBeEnabled();
+
+  await page.getByText("Edit details and tasks", { exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Service location" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Save details" }).click();
+  await page.reload();
+  await expect(brief.getByText("Chatham", { exact: true })).toBeVisible();
+  await expect(brief.getByText(/Corner Market/)).toBeVisible();
+  await expect(date).toBeVisible();
+  await expect(send).toBeEnabled();
+  await page.getByText("Your original words", { exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Original description" }),
+  ).toHaveValue(words);
 });
 
 test("browses independently, restores the provider list and returns a preference to review", async ({

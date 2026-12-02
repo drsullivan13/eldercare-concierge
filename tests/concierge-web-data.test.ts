@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { publicZIP } from "../src/components/concierge/directory-evidence";
 import {
   validateRequest,
   exactJSON,
@@ -18,6 +19,26 @@ import {
   ConciergeSession,
   conciergeStorageKey,
 } from "../src/lib/concierge/session";
+
+test("public directory lookup accepts known towns in NJ and exact ZIPs", () => {
+  assert.equal(publicZIP("Chatham"), "07928");
+  assert.equal(publicZIP("Chatham NJ"), "07928");
+  assert.equal(publicZIP("Chatham, NJ"), "07928");
+  assert.equal(publicZIP("  FLORHAM   PARK ,  New  Jersey "), "07932");
+  assert.equal(publicZIP("07928"), "07928");
+  for (const location of [
+    "Chatham MA",
+    "12 Main Street, Chatham, NJ 07928",
+    "Dad lives near Chatham NJ",
+    "Chatham NJ 07928",
+    "07928-1234",
+    "constructor",
+    "__proto__, NJ",
+    "",
+  ]) {
+    assert.equal(publicZIP(location), "", location);
+  }
+});
 
 const fixtures = JSON.parse(
   readFileSync("docs/concierge-inbox/fixtures.v1.json", "utf8"),
