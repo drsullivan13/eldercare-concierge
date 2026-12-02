@@ -305,6 +305,98 @@ test("browses independently, restores the provider list and returns a preference
   ).toBeEnabled();
 });
 
+test("keeps first-visit suggestions opt-in and the family’s deadline unscheduled", async ({
+  page,
+}) => {
+  const words =
+    "I need to leave by eight. Mom wants breakfast with someone and there’s a dog.";
+  const submissions: string[] = [];
+  await page.route("**/rest/v1/rpc/submit_request", async (route) => {
+    submissions.push(route.request().url());
+    await route.abort();
+  });
+
+  await page.goto("/");
+  await page
+    .getByRole("textbox", { name: "What do you need help with?" })
+    .fill(words);
+  await page.getByRole("button", { name: "Review request" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Breakfast company for Mom" }),
+  ).toBeFocused();
+  const main = page.getByRole("main");
+  const brief = page.getByRole("region", { name: "Your request brief" });
+  const included = brief.getByRole("region", { name: "Included tasks" });
+  const tasks = included.getByRole("listitem");
+  const introduction = "Arrange a first-visit introduction";
+  const householdNote = "Prepare a household note for the first visit";
+
+  await expect(
+    main
+      .getByText(
+        "I need to leave by eight. Mom wants breakfast with someone.",
+        {
+          exact: true,
+        },
+      )
+      .filter({ visible: true }),
+  ).toBeVisible();
+  await expect(brief.getByText("Timing unspecified")).toBeVisible();
+  await expect(main).not.toContainText(
+    /\b8(?::00|\s*a\.?m\.?)|\b(?:confirmed availability|provider is available|visit confirmed)\b/i,
+    { useInnerText: true },
+  );
+  await expect(tasks).toHaveCount(1);
+  await expect(tasks.first()).toContainText("Have breakfast with Mom");
+  await expect(
+    tasks.first().getByText("There’s a dog at home", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    main.getByText(/\bdog\b/i).filter({ visible: true }),
+  ).toHaveCount(1);
+
+  await page.getByText("Suggested tasks", { exact: true }).click();
+  const addIntroduction = page.getByRole("button", { name: introduction });
+  await expect(addIntroduction).toHaveAttribute("aria-pressed", "false");
+  await expect(
+    page.getByRole("button", { name: householdNote }),
+  ).toHaveAttribute("aria-pressed", "false");
+  await expect(
+    page.getByRole("link", { name: "Family Caregiver Alliance" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "ALS Association" }),
+  ).toBeVisible();
+  await addIntroduction.click();
+  await expect(tasks).toHaveCount(2);
+  await expect(included.getByText(introduction, { exact: true })).toBeVisible();
+  await expect(included.getByText(householdNote, { exact: true })).toHaveCount(
+    0,
+  );
+  await page
+    .getByRole("button", { name: "Remove arrange a first-visit introduction" })
+    .click();
+  await expect(addIntroduction).toHaveAttribute("aria-pressed", "false");
+  await page.getByText("Suggested tasks", { exact: true }).click();
+  await expect(addIntroduction).toHaveCount(0);
+  await expect(tasks).toHaveCount(1);
+
+  await page.reload();
+  await expect(tasks).toHaveCount(1);
+  await expect(brief.getByText("Timing unspecified")).toBeVisible();
+  await page.getByText("Your original words", { exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Original description" }),
+  ).toHaveValue(words);
+  await expect(
+    page.getByRole("button", { name: "Send to my Harbor inbox" }),
+  ).toBeEnabled();
+  await expect(
+    page.getByText("Saved to your Harbor inbox", { exact: true }),
+  ).toHaveCount(0);
+  expect(submissions).toEqual([]);
+});
+
 test("opens a recurring exception without requiring a directory choice", async ({
   page,
 }) => {

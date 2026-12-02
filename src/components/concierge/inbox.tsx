@@ -192,6 +192,10 @@ export function ConciergeInbox() {
   );
 }
 
+function comparableReceiptText(value: string) {
+  return value.normalize("NFC").trim().replace(/\s+/g, " ");
+}
+
 function ReceiptView({
   receipt,
   close,
@@ -201,6 +205,24 @@ function ReceiptView({
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const request = receipt.request;
+  const summary = comparableReceiptText(request.what);
+  const showSummary =
+    summary !== "" &&
+    summary !== comparableReceiptText(request.title) &&
+    summary !== comparableReceiptText(request.originalWords);
+  const [firstTask] = request.tasks;
+  const showTasks = !(
+    request.tasks.length === 1 &&
+    firstTask?.text === request.title &&
+    !firstTask.group &&
+    !firstTask.timing &&
+    !firstTask.note
+  );
+  const hasTiming = request.timing.kind !== "unspecified";
+  const hasLocation = request.where.length > 0;
+  const hasFacts =
+    hasTiming || hasLocation || request.forWhom || request.providerPreference;
+
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, []);
@@ -211,9 +233,6 @@ function ReceiptView({
         <h1 ref={heading} tabIndex={-1}>
           {request.title}
         </h1>
-        {request.what !== request.title && (
-          <p className={styles.requestText}>{request.what}</p>
-        )}
         <p className={styles.muted}>
           Received{" "}
           <time dateTime={receipt.receivedAt}>
@@ -234,44 +253,57 @@ function ReceiptView({
         className={`${styles.panel} ${styles.receiptCard}`}
         aria-label="Saved request"
       >
-        <dl className={styles.facts}>
-          <div>
-            <dt>Timing</dt>
-            <dd>
-              <TimingValue timing={request.timing} />
-            </dd>
-          </div>
-          <div>
-            <dt>Location</dt>
-            <dd>
-              <Locations places={request.where} />
-            </dd>
-          </div>
-          {request.forWhom && (
-            <div>
-              <dt>Who it’s for</dt>
-              <dd>
-                <Recipient recipient={request.forWhom} />
-              </dd>
-            </div>
-          )}
-          {request.providerPreference && (
-            <div>
-              <dt>Provider preference</dt>
-              <dd>{request.providerPreference.name}</dd>
-            </div>
-          )}
-        </dl>
-        <div>
-          <h2>Included tasks</h2>
-          <Tasks tasks={request.tasks} />
-        </div>
-        <details className={styles.details}>
+        {showSummary && <p className={styles.requestText}>{request.what}</p>}
+        <details
+          key={receipt.receiptId}
+          className={styles.details}
+          open={!showSummary}
+        >
           <summary>Your original words</summary>
           <div>
             <p className={styles.requestText}>{request.originalWords}</p>
           </div>
         </details>
+        {hasFacts && (
+          <dl className={styles.facts}>
+            {hasTiming && (
+              <div>
+                <dt>Timing</dt>
+                <dd>
+                  <TimingValue timing={request.timing} />
+                </dd>
+              </div>
+            )}
+            {hasLocation && (
+              <div>
+                <dt>Location</dt>
+                <dd>
+                  <Locations places={request.where} />
+                </dd>
+              </div>
+            )}
+            {request.forWhom && (
+              <div>
+                <dt>Who it’s for</dt>
+                <dd>
+                  <Recipient recipient={request.forWhom} />
+                </dd>
+              </div>
+            )}
+            {request.providerPreference && (
+              <div>
+                <dt>Provider preference</dt>
+                <dd>{request.providerPreference.name}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+        {showTasks && (
+          <div>
+            <h2>Included tasks</h2>
+            <Tasks tasks={request.tasks} />
+          </div>
+        )}
       </section>
       <button className={styles.secondary} type="button" onClick={close}>
         View all requests

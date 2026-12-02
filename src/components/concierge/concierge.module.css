@@ -567,6 +567,9 @@
 .receiptCard {
   margin-bottom: 18px;
 }
+.receiptCard > .details:first-child {
+  border-top: 0;
+}
 .requestText {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

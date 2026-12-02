@@ -92,6 +92,17 @@ const finalWeekdaySchedule = new RegExp(
   "i",
 );
 
+function purposeWithoutDogNote(purpose: string) {
+  const standalone =
+    /(?<=[.!?])\s+there(?:['’]s| is) a dog(?: at home)?[.!]?$/i;
+  if (standalone.test(purpose)) return purpose.replace(standalone, "");
+
+  // Anchor the full conjunction so a condition or negation stays in the family's words.
+  const breakfast =
+    /(^|[.!?]\s+)((?:mom|dad|i) (?:wants?|would like) breakfast with someone) and there(?:['’]s| is) a dog(?: at home)?[.!]?$/i;
+  return breakfast.test(purpose) ? purpose.replace(breakfast, "$1$2.") : null;
+}
+
 export function carePurposeWithoutSchedule(words: string, timing: Timing) {
   if (
     !careRequestWords.test(words) ||
@@ -273,10 +284,15 @@ export function interpretRequest(raw: string, context: Context = {}) {
       namedPlace ||
       (() => {
         // A time phrase marks a clause boundary for place extraction only.
-        const placeWords = words.replace(
-          /\b(?:in\s+(?:the\s+)?(?:mornings?|afternoons?|evenings?)|at\s+(?:midday|nights?|noon|midnight))(?=\s*(?:[,.;?!]|$)|\s+(?:and|before|after|on|in|at|when|please)\b)/gi,
-          ",",
-        );
+        const placeWords = words
+          .replace(
+            /\b((?:a|no|any) dog) at home(?=\s*(?:[,.!?;]|$)|\s+and\b)/gi,
+            "$1",
+          )
+          .replace(
+            /\b(?:in\s+(?:the\s+)?(?:mornings?|afternoons?|evenings?)|at\s+(?:midday|nights?|noon|midnight))(?=\s*(?:[,.;?!]|$)|\s+(?:and|before|after|on|in|at|when|please)\b)/gi,
+            ",",
+          );
         const place =
           /\b(?:in|at)\s+(.+?)(?=\s+(?:on\s+)?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|today|tomorrow|after lunch)|\s+and\b|[,.;]|$)/i.exec(
             placeWords,
@@ -395,13 +411,15 @@ export function interpretRequest(raw: string, context: Context = {}) {
       ? `Breakfast company for ${person || "you"}`
       : `Help at home for ${person || "you"}`;
     what = carePurposeWithoutSchedule(words, reading.timing) ?? what;
+    const withoutDog = purposeWithoutDogNote(what);
+    if (withoutDog !== null) what = withoutDog;
     tasks = [
       task(
         /breakfast/i.test(words)
           ? `Have breakfast with ${person || "you"}`
           : `Help ${person || "you"} at home`,
         null,
-        /\bdog\b/i.test(words) ? "There’s a dog at home" : null,
+        withoutDog === null ? null : "There’s a dog at home",
       ),
     ];
   }

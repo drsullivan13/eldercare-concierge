@@ -671,6 +671,58 @@ const carePurpose = "Mom wants breakfast with someone.";
 const careWords = `${carePurpose} Weekdays 8-10 except Friday 1-3.`;
 const careContext = { serviceTimeZone: "America/New_York" };
 
+test("first visit separates an affirmative pet note and leaves the departure unscheduled", () => {
+  const words =
+    "I need to leave by eight. Mom wants breakfast with someone and there’s a dog.";
+  const { request, questions } = interpretRequest(words);
+  assert.equal(
+    request.what,
+    "I need to leave by eight. Mom wants breakfast with someone.",
+  );
+  assert.equal(request.originalWords, words);
+  assert.deepEqual(request.where, []);
+  assert.deepEqual(questions, []);
+  assert.deepEqual(request.timing, { kind: "unspecified" });
+  assert.deepEqual(
+    request.tasks.map(({ text, note }) => [text, note]),
+    [["Have breakfast with Mom", "There’s a dog at home"]],
+  );
+  const separate = interpretRequest(
+    "Mom is returning home. There is a dog at home.",
+  ).request;
+  assert.equal(separate.what, "Mom is returning home.");
+  assert.deepEqual(separate.where, []);
+  assert.equal(separate.tasks[0].note, "There’s a dog at home");
+  for (const words of [
+    "Mom wants breakfast. There is no dog.",
+    "Mom wants breakfast if there’s a dog.",
+    "If Mom wants breakfast with someone and there’s a dog.",
+    "Mom wants breakfast. A dog will arrive later.",
+    "Mom wants breakfast. The dog stays outside.",
+    "Mom wants breakfast. There’s a cat.",
+  ]) {
+    const { request } = interpretRequest(words);
+    assert.equal(request.what, words);
+    assert.equal(request.tasks[0].note, null);
+  }
+  const conditionalDog = "Mom wants breakfast if there’s a dog at home.";
+  for (const town of [undefined, "Madison"]) {
+    const { request } = interpretRequest(conditionalDog, {
+      serviceLocation: town,
+    });
+    assert.equal(request.what, conditionalDog);
+    assert.equal(request.tasks[0].note, null);
+    assert.deepEqual(
+      request.where.map(({ text }) => text),
+      town ? [town] : [],
+    );
+  }
+  assert.ok(
+    interpretRequest("Mom wants breakfast on Monday. I need to leave by eight.")
+      .needsDateReview,
+  );
+});
+
 test("care interpretation omits only a terminal Friday sentence already represented in Timing", () => {
   const { request } = interpretRequest(careWords, careContext);
   assert.equal(request.what, carePurpose);
