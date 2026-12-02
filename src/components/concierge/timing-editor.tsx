@@ -1,14 +1,77 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import {
+  exactJSON,
   weekdays,
   type TimeWindow,
   type Timing,
   type Weekday,
 } from "@/lib/concierge/model";
-import { dayNames, roughPeriods } from "./brief";
+import { dayNames, roughPeriods, windowText } from "./brief";
 import styles from "./concierge.module.css";
+
+const windowChoices = [
+  ["unspecified", "Unspecified"],
+  ["flexible", "Flexible"],
+  ...Object.entries(roughPeriods),
+  ["exact", "Specific time"],
+];
+
+const invalidExactTime =
+  "Enter a start time and make sure any end time comes after it.";
+
+function validWindow(value: TimeWindow) {
+  return (
+    value.kind !== "exact" ||
+    (value.start && (!value.end || value.end > value.start))
+  );
+}
+
+function windowChoice(value: TimeWindow) {
+  return value.kind === "rough" ? value.period : value.kind;
+}
+
+function windowFromChoice(choice: string): TimeWindow {
+  if (choice === "exact") return { kind: "exact", start: "", end: null };
+  if (choice === "unspecified" || choice === "flexible")
+    return { kind: choice };
+  return { kind: "rough", period: choice as keyof typeof roughPeriods };
+}
+
+function ExactTimeFields({
+  value,
+  onChange,
+}: {
+  value: Extract<TimeWindow, { kind: "exact" }>;
+  onChange: (value: TimeWindow) => void;
+}) {
+  return (
+    <div className={styles.fields}>
+      <label>
+        Starts at
+        <input
+          type="time"
+          required
+          value={value.start}
+          onChange={(event) =>
+            onChange({ ...value, start: event.target.value })
+          }
+        />
+      </label>
+      <label>
+        Ends at, if known
+        <input
+          type="time"
+          value={value.end ?? ""}
+          onChange={(event) =>
+            onChange({ ...value, end: event.target.value || null })
+          }
+        />
+      </label>
+    </div>
+  );
+}
 
 function WindowEditor({
   label,
@@ -24,56 +87,128 @@ function WindowEditor({
       <label>
         {label}
         <select
-          value={value.kind === "rough" ? value.period : value.kind}
-          onChange={(event) => {
-            const choice = event.target.value;
-            if (choice === "exact")
-              onChange({ kind: "exact", start: "", end: null });
-            else if (choice === "unspecified" || choice === "flexible")
-              onChange({ kind: choice });
-            else
-              onChange({
-                kind: "rough",
-                period: choice as keyof typeof roughPeriods,
-              });
-          }}
+          value={windowChoice(value)}
+          onChange={(event) => onChange(windowFromChoice(event.target.value))}
         >
-          <option value="unspecified">Unspecified</option>
-          <option value="flexible">Flexible</option>
-          {Object.entries(roughPeriods).map(([period, label]) => (
+          {windowChoices.map(([period, label]) => (
             <option key={period} value={period}>
               {label}
             </option>
           ))}
-          <option value="exact">Specific time</option>
         </select>
       </label>
       {value.kind === "exact" && (
-        <div className={styles.fields}>
-          <label>
-            Starts at
-            <input
-              type="time"
-              required
-              value={value.start}
-              onChange={(event) =>
-                onChange({ ...value, start: event.target.value })
-              }
-            />
-          </label>
-          <label>
-            Ends at, if known
-            <input
-              type="time"
-              value={value.end ?? ""}
-              onChange={(event) =>
-                onChange({ ...value, end: event.target.value || null })
-              }
-            />
-          </label>
-        </div>
+        <ExactTimeFields value={value} onChange={onChange} />
       )}
     </div>
+  );
+}
+
+const exceptionChoices = [
+  ...windowChoices.map(([choice, label]) => [
+    choice,
+    choice === "unspecified" ? "Not sure" : label,
+  ]),
+  ["usual", "Use usual time"],
+];
+
+export function WeekdayTimingEditor({
+  day,
+  initial,
+  usual,
+  save,
+  cancel,
+}: {
+  day: Weekday;
+  initial: TimeWindow;
+  usual: TimeWindow;
+  save: (value: TimeWindow | null) => boolean;
+  cancel: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
+  const [value, setValue] = useState<TimeWindow | null>(initial);
+  const [issue, setIssue] = useState("");
+
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    heading.current?.focus();
+    return () => element?.close();
+  }, []);
+
+  return (
+    <dialog
+      ref={dialog}
+      className={styles.exceptionDialog}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        cancel();
+      }}
+    >
+      <form
+        className={styles.exceptionForm}
+        onSubmit={(event) => {
+          event.preventDefault();
+          setIssue("");
+          if (value && !validWindow(value)) {
+            setIssue(invalidExactTime);
+            return;
+          }
+          if (!save(value))
+            setIssue("Harbor couldn’t save this timing. Try again.");
+        }}
+      >
+        <div className={`${styles.stack} ${styles.exceptionBody}`}>
+          <h2 id={titleId} ref={heading} tabIndex={-1}>
+            Edit {dayNames[day]}
+          </h2>
+          <p className={styles.muted}>
+            Usual time · {windowText(usual) || "Timing unspecified"}
+          </p>
+          <fieldset className={styles.exceptionChoices}>
+            <legend>Time</legend>
+            <div>
+              {exceptionChoices.map(([choice, label]) => (
+                <label key={choice}>
+                  <input
+                    type="radio"
+                    name="weekday-time"
+                    value={choice}
+                    checked={(value ? windowChoice(value) : "usual") === choice}
+                    onChange={() => {
+                      setIssue("");
+                      setValue(
+                        choice === "usual" ? null : windowFromChoice(choice),
+                      );
+                    }}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {value?.kind === "exact" && (
+            <ExactTimeFields value={value} onChange={setValue} />
+          )}
+          {issue && (
+            <p role="alert" className={styles.error}>
+              {issue}
+            </p>
+          )}
+        </div>
+        <div className={`${styles.actions} ${styles.exceptionActions}`}>
+          <button type="submit" className={styles.primary}>
+            Save {dayNames[day]}
+          </button>
+          <button type="button" className={styles.plainButton} onClick={cancel}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 
@@ -151,16 +286,13 @@ export function TimingEditor({
   }
 
   function checkedTiming(): Timing | undefined {
-    const validWindow = (candidate: TimeWindow) =>
-      candidate.kind !== "exact" ||
-      (candidate.start && (!candidate.end || candidate.end > candidate.start));
     if (kind === "unspecified" || kind === "flexible") return { kind };
     if (
       !validWindow(window) ||
       (kind === "recurring" &&
         exceptions.some((item) => !validWindow(item.window)))
     ) {
-      setIssue("Enter a start time and make sure any end time comes after it.");
+      setIssue(invalidExactTime);
       return;
     }
     if (kind === "window" && window.kind !== "exact") {
@@ -199,8 +331,7 @@ export function TimingEditor({
       exceptions: weekdays.flatMap((day) =>
         exceptions.filter(
           (item) =>
-            item.day === day &&
-            JSON.stringify(item.window) !== JSON.stringify(window),
+            item.day === day && exactJSON(item.window) !== exactJSON(window),
         ),
       ),
     };

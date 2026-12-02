@@ -32,7 +32,7 @@ function clockTime(value: string) {
   return `${hours % 12 || 12}${minutes ? `:${String(minutes).padStart(2, "0")}` : ""} ${hours < 12 ? "a.m." : "p.m."}`;
 }
 
-function windowText(window: TimeWindow) {
+export function windowText(window: TimeWindow) {
   switch (window.kind) {
     case "unspecified":
       return "";
@@ -57,15 +57,17 @@ function dateLabel(value: string) {
   }).format(new Date(`${value}T12:00:00Z`));
 }
 
-function timingText(timing: Timing) {
-  if (timing.kind === "unspecified") return ["Timing unspecified"];
-  if (timing.kind === "flexible") return ["Flexible"];
-  if (timing.kind === "window") return [windowText(timing.window)];
+function timingLines(timing: Timing): { text: string; day?: Weekday }[] {
+  if (timing.kind === "unspecified") return [{ text: "Timing unspecified" }];
+  if (timing.kind === "flexible") return [{ text: "Flexible" }];
+  if (timing.kind === "window") return [{ text: windowText(timing.window) }];
   if (timing.kind === "date")
     return [
-      [dateLabel(timing.date), windowText(timing.window)]
-        .filter(Boolean)
-        .join(" · "),
+      {
+        text: [dateLabel(timing.date), windowText(timing.window)]
+          .filter(Boolean)
+          .join(" · "),
+      },
     ];
 
   const frequency =
@@ -80,22 +82,29 @@ function timingText(timing: Timing) {
       : sharedDays.length === 4 && sharedDays.join() === "mon,tue,wed,thu"
         ? "Mon–Thu"
         : sharedDays.map((day) => dayNames[day].slice(0, 3)).join(", ");
+  const shared = [
+    frequency,
+    days,
+    sharedDays.length || !timing.days.length ? windowText(timing.window) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return [
-    [
-      frequency,
-      days,
-      sharedDays.length || !timing.days.length ? windowText(timing.window) : "",
-    ]
-      .filter(Boolean)
-      .join(" · "),
-    ...timing.exceptions.map(
-      ({ day, window }) =>
-        `${dayNames[day]} · ${windowText(window) || "Timing unspecified"}`,
-    ),
-  ].filter(Boolean);
+    ...(shared ? [{ text: shared }] : []),
+    ...timing.exceptions.map(({ day, window }) => ({
+      day,
+      text: `${dayNames[day]} · ${windowText(window) || "Timing unspecified"}`,
+    })),
+  ];
 }
 
-export function TimingValue({ timing }: { timing: Timing }) {
+export function TimingValue({
+  timing,
+  editException,
+}: {
+  timing: Timing;
+  editException?: (day: Weekday, trigger: HTMLButtonElement) => void;
+}) {
   const zone = "timeZone" in timing ? timing.timeZone : null;
   const displayZone =
     zone === "America/New_York"
@@ -109,9 +118,23 @@ export function TimingValue({ timing }: { timing: Timing }) {
             : zone;
   return (
     <span className={styles.factLines}>
-      {timingText(timing).map((line, index) => (
-        <span key={index}>{line}</span>
-      ))}
+      {timingLines(timing).map(({ text, day }) =>
+        day && editException ? (
+          <span key={day} className={styles.timingException}>
+            <span>{text}</span>
+            <button
+              type="button"
+              className={styles.plainButton}
+              aria-haspopup="dialog"
+              onClick={(event) => editException(day, event.currentTarget)}
+            >
+              Edit {dayNames[day]}
+            </button>
+          </span>
+        ) : (
+          <span key={day ?? "shared"}>{text}</span>
+        ),
+      )}
       {displayZone && <small>{displayZone}</small>}
     </span>
   );
@@ -165,7 +188,9 @@ export function Tasks({ tasks }: { tasks: ConciergeTask[] }) {
                         task.timing.days.length > 0 &&
                         !task.timing.frequency &&
                         "Weekly · "}
-                      {timingText(task.timing).join(" · ")}
+                      {timingLines(task.timing)
+                        .map(({ text }) => text)
+                        .join(" · ")}
                     </small>
                   )}
                   {task.note && <small>{task.note}</small>}

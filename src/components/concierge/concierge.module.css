@@ -169,7 +169,7 @@
   font-weight: 600;
 }
 .frame textarea,
-.frame input:not([type="checkbox"]),
+.frame input:not([type="checkbox"], [type="radio"]),
 .frame select {
   background: var(--panel);
   color: var(--text);
@@ -411,6 +411,25 @@
 .factLines small {
   color: var(--subtle);
 }
+.facts > .scheduleFact dt {
+  align-self: center;
+}
+.facts > .scheduleFact dd:not(.action) {
+  grid-column: 1 / -1;
+}
+.facts > .scheduleFact .action {
+  grid-row: 1;
+}
+.timingException {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+.timingException button {
+  font-weight: 600;
+}
 .plainButton {
   display: inline-flex;
   align-items: center;
@@ -515,6 +534,79 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+.exceptionDialog {
+  --dialog-height: calc(100dvh - 24px);
+  --dialog-padding: clamp(12px, 4vw, 24px);
+  position: fixed;
+  margin: auto;
+  width: min(100% - 24px, 30rem);
+  max-height: var(--dialog-height);
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  box-shadow: 0 20px 55px #0d262642;
+}
+.exceptionDialog::backdrop {
+  background: #112c357b;
+}
+.exceptionForm {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--dialog-height) - 2px);
+}
+.exceptionBody {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--dialog-padding);
+}
+.exceptionActions {
+  flex-shrink: 0;
+  padding: 8px var(--dialog-padding);
+  border-top: 1px solid var(--rule);
+}
+.exceptionChoices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.exceptionChoices legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 650;
+}
+.exceptionChoices > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr));
+  gap: 6px;
+}
+.exceptionChoices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 5px 9px;
+  border: 1px solid var(--field-border);
+  border-radius: 8px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.exceptionChoices label:has(input:checked) {
+  background: var(--wash);
+  border-color: var(--accent);
+}
+.exceptionChoices input {
+  flex: 0 0 auto;
+  margin: 0;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent);
 }
 .dayList {
   padding: 0;

@@ -501,6 +501,93 @@ test("opens a recurring exception without requiring a directory choice", async (
   ).toBeEnabled();
 });
 
+test("changes one recurring day directly and keeps the other days after reload", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await page
+    .getByRole("textbox", { name: "What do you need help with?" })
+    .fill(
+      "Mom wants breakfast company in Madison. Weekdays 8–10 except Friday 1–3.",
+    );
+  await page.getByRole("button", { name: "Review request" }).click();
+  const brief = page.getByRole("region", { name: "Your request brief" });
+  const editTiming = brief.getByRole("button", { name: "Edit timing" });
+
+  // Give Wednesday its own time through the full editor before changing Friday.
+  await editTiming.click();
+  await page
+    .getByRole("button", { name: "Change the time for one day" })
+    .click();
+  await page
+    .getByRole("combobox", { name: "Day with different timing" })
+    .selectOption("wed");
+  await page
+    .getByRole("combobox", { name: "Wednesday time", exact: true })
+    .selectOption("evening");
+  await page.getByRole("button", { name: "Save timing" }).click();
+
+  const editFriday = brief.getByRole("button", { name: "Edit Friday" });
+  const dialog = page.getByRole("dialog", { name: "Edit Friday" });
+  const saveFriday = dialog.getByRole("button", { name: "Save Friday" });
+  const usual = brief.getByText(/Mon, Tue, Thu.*8 a\.m\.–10 a\.m\./);
+  await expect(usual).toBeVisible();
+  await expect(brief.getByText("Wednesday · Evening")).toBeVisible();
+  await editFriday.click();
+  await expect(
+    dialog.getByRole("radio", { name: "Specific time" }),
+  ).toBeChecked();
+  await dialog.getByText("After lunch", { exact: true }).click();
+  await expect(
+    dialog.getByRole("radio", { name: "After lunch" }),
+  ).toBeChecked();
+  await expect(saveFriday).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(editFriday).toBeFocused();
+  await expect(brief.getByText(/Friday.*1 p\.m\.–3 p\.m\./)).toBeVisible();
+
+  await editFriday.click();
+  await dialog.getByText("After lunch", { exact: true }).click();
+  await expect(saveFriday).toBeInViewport({ ratio: 1 });
+  await capture(page, "edit-friday", info.project.name);
+  await saveFriday.click();
+  await expect(editFriday).toBeFocused();
+  await page.reload();
+  await expect(usual).toBeVisible();
+  await expect(brief.getByText("Wednesday · Evening")).toBeVisible();
+  await expect(brief.getByText("Friday · After lunch")).toBeVisible();
+  await expect(brief.getByText("Madison", { exact: true })).toBeVisible();
+  await expect(brief.getByText("Have breakfast with Mom")).toBeVisible();
+
+  await editFriday.click();
+  await dialog.getByText("Specific time", { exact: true }).click();
+  await dialog.getByLabel("Starts at", { exact: true }).fill("14:30");
+  await dialog.getByLabel("Ends at, if known", { exact: true }).fill("13:00");
+  await saveFriday.click();
+  await expect(dialog.getByRole("alert")).toContainText(/after/i);
+  await dialog.getByLabel("Ends at, if known", { exact: true }).fill("15:00");
+  await saveFriday.click();
+  await expect(brief.getByText(/Friday.*2:30 p\.m\.–3 p\.m\./)).toBeVisible();
+
+  await editFriday.click();
+  await dialog.getByText("Not sure", { exact: true }).click();
+  await saveFriday.click();
+  await expect(brief.getByText("Friday · Timing unspecified")).toBeVisible();
+  await expect(usual).toBeVisible();
+
+  await editFriday.click();
+  await dialog.getByText("Use usual time", { exact: true }).click();
+  await saveFriday.click();
+  await expect(editTiming).toBeFocused();
+  await page.reload();
+  await expect(editFriday).toHaveCount(0);
+  await expect(brief.getByText("Wednesday · Evening")).toBeVisible();
+  await expect(
+    brief.getByText(/Mon, Tue, Thu, Fri.*8 a\.m\.–10 a\.m\./),
+  ).toBeVisible();
+});
+
 test("keeps the directory available when a reviewed task is custom", async ({
   page,
 }) => {

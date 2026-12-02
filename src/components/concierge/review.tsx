@@ -7,9 +7,12 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { interpretRequest, suggestedTasks } from "@/lib/concierge/interpret";
 import {
+  exactJSON,
   type ConciergeDraft,
   type ConciergeRequest,
+  type TimeWindow,
   type Timing,
+  type Weekday,
   validateRequest,
 } from "@/lib/concierge/model";
 import { useConcierge } from "@/lib/concierge/use-concierge";
@@ -22,7 +25,7 @@ import {
 } from "./brief";
 import type { Service } from "./directory-evidence";
 import { BackLink, ConciergeFrame } from "./frame";
-import { TimingEditor } from "./timing-editor";
+import { TimingEditor, WeekdayTimingEditor } from "./timing-editor";
 import { conciergeReviewReturn } from "./paths";
 import styles from "./concierge.module.css";
 
@@ -134,11 +137,16 @@ function Review({
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
   const timingButton = useRef<HTMLButtonElement>(null);
+  const exceptionButton = useRef<HTMLButtonElement>(null);
   const locationButton = useRef<HTMLButtonElement>(null);
   const locationInput = useRef<HTMLInputElement>(null);
   const details = useRef<HTMLDetailsElement>(null);
   const original = useRef<HTMLDetailsElement>(null);
   const [editingTime, setEditingTime] = useState(false);
+  const [editingException, setEditingException] = useState<{
+    day: Weekday;
+    revision: number;
+  } | null>(null);
   const [editingLocation, setEditingLocation] = useState(false);
   const [proposedTasks, setProposedTasks] = useState<
     ConciergeRequest["tasks"] | null
@@ -147,6 +155,17 @@ function Review({
   const [issue, setIssue] = useState("");
   const request = draft.request;
   const frozen = Boolean(draft.attempt || draft.receiptId || session.busy);
+  const schedule = request.timing.kind === "recurring" ? request.timing : null;
+  const editExceptions =
+    !frozen &&
+    !editingTime &&
+    !draft.needsDateReview &&
+    !draft.interpretationConflict &&
+    Boolean(schedule?.exceptions.length);
+  const selectedException =
+    editExceptions && editingException?.revision === draft.revision
+      ? schedule?.exceptions.find(({ day }) => day === editingException.day)
+      : undefined;
   const applicableSuggestions = suggestedTasks(request);
   const service = directoryService(request);
   const serviceLocation = request.where.find(({ role }) => role === "service");
@@ -181,6 +200,39 @@ function Review({
     requestAnimationFrame(() =>
       timingButton.current?.focus({ preventScroll: true }),
     );
+  }
+
+  function openException(day: Weekday, trigger: HTMLButtonElement) {
+    exceptionButton.current = trigger;
+    setEditingException({ day, revision: draft.revision });
+  }
+
+  function closeException() {
+    const trigger = exceptionButton.current;
+    setEditingException(null);
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      else timingButton.current?.focus();
+    });
+  }
+
+  function saveException(window: TimeWindow | null) {
+    if (!schedule || !selectedException) return false;
+    if (window && exactJSON(window) === exactJSON(selectedException.window)) {
+      closeException();
+      return true;
+    }
+    const replacement =
+      window && exactJSON(window) !== exactJSON(schedule.window)
+        ? [{ day: selectedException.day, window }]
+        : [];
+    const exceptions = schedule.exceptions.flatMap((item) =>
+      item.day === selectedException.day ? replacement : [item],
+    );
+    if (!save({ ...request, timing: { ...schedule, exceptions } }))
+      return false;
+    closeException();
+    return true;
   }
 
   function closeLocation() {
@@ -355,10 +407,13 @@ function Review({
 
           <section className={styles.panel} aria-label="Your request brief">
             <dl className={styles.facts}>
-              <div>
+              <div className={editExceptions ? styles.scheduleFact : undefined}>
                 <dt>Timing</dt>
                 <dd>
-                  <TimingValue timing={request.timing} />
+                  <TimingValue
+                    timing={request.timing}
+                    editException={editExceptions ? openException : undefined}
+                  />
                 </dd>
                 {!frozen && (
                   <dd className={styles.action}>
@@ -769,6 +824,16 @@ function Review({
           )}
         </aside>
       </div>
+      {selectedException && schedule && (
+        <WeekdayTimingEditor
+          key={selectedException.day}
+          day={selectedException.day}
+          initial={selectedException.window}
+          usual={schedule.window}
+          save={saveException}
+          cancel={closeException}
+        />
+      )}
     </>
   );
 }
