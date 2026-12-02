@@ -160,7 +160,13 @@ export function Tasks({ tasks }: { tasks: ConciergeTask[] }) {
                 <span>
                   {task.text}
                   {task.timing && (
-                    <small>{timingText(task.timing).join(" · ")}</small>
+                    <small>
+                      {task.timing.kind === "recurring" &&
+                        task.timing.days.length > 0 &&
+                        !task.timing.frequency &&
+                        "Weekly · "}
+                      {timingText(task.timing).join(" · ")}
+                    </small>
                   )}
                   {task.note && <small>{task.note}</small>}
                 </span>
