@@ -145,7 +145,9 @@ export class ConciergeSession {
   }
   private mutate(fn: (disk: Disk) => Disk): boolean {
     try {
-      this.save(fn(this.readDisk()));
+      const disk = this.readDisk();
+      const next = fn(disk);
+      if (next !== disk) this.save(next);
       return true;
     } catch (e) {
       this.error(
@@ -237,7 +239,10 @@ export class ConciergeSession {
       ? id
       : "";
   };
-  private edit(id: string, fn: (d: ConciergeDraft) => ConciergeDraft): boolean {
+  private edit(
+    id: string,
+    fn: (draft: ConciergeDraft) => ConciergeDraft | undefined,
+  ): boolean {
     if (this.state.busy) return false;
     return this.mutate((disk) => {
       const draft = disk.drafts.find(
@@ -253,12 +258,14 @@ export class ConciergeSession {
         throw Error(
           "Sent requests are read-only. Start another request to make a new one.",
         );
+      const changed = fn(structuredClone(draft));
+      if (!changed) return disk;
       return {
         ...disk,
         drafts: disk.drafts.map((d) =>
           d.id === id
             ? {
-                ...fn(structuredClone(d)),
+                ...changed,
                 revision: d.revision + 1,
                 updatedAt: new Date().toISOString(),
               }
@@ -292,6 +299,7 @@ export class ConciergeSession {
   ): boolean =>
     this.edit(id, (d) => {
       const originalWords = cleanText(words);
+      if (originalWords === d.originalWords) return;
       const r = interpretRequest(originalWords, context);
       return {
         ...d,

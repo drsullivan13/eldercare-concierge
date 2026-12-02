@@ -60,9 +60,13 @@ export function ConciergeDirectory({
   const [checked, setChecked] = useState<string[]>([]);
   const [preferIssue, setPreferIssue] = useState("");
   const returnTo = useRef<{ id: string; scrollY: number } | null>(null);
+  const comparisonScroll = useRef<number | null>(null);
+  const comparisonHeading = useRef<HTMLHeadingElement>(null);
+  const comparisonButton = useRef<HTMLButtonElement>(null);
   const titles = useRef(new Map<string, HTMLButtonElement>());
   const chosen = providers.find(({ id }) => id === selectedId);
   const matchedCompare = providers.filter(({ id }) => checked.includes(id));
+  const showComparison = comparison && matchedCompare.length > 1;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -134,15 +138,24 @@ export function ConciergeDirectory({
   }, []);
 
   useEffect(() => {
-    if (chosen || comparison || !returnTo.current) return;
-    const { id, scrollY } = returnTo.current;
-    returnTo.current = null;
+    if (chosen) return;
     const frame = requestAnimationFrame(() => {
-      window.scrollTo(0, scrollY);
-      titles.current.get(id)?.focus({ preventScroll: true });
+      if (showComparison) {
+        comparisonHeading.current?.focus({ preventScroll: true });
+      } else if (comparisonScroll.current !== null) {
+        window.scrollTo(0, comparisonScroll.current);
+        comparisonScroll.current = null;
+        returnTo.current = null;
+        comparisonButton.current?.focus({ preventScroll: true });
+      } else if (returnTo.current) {
+        const { id, scrollY } = returnTo.current;
+        returnTo.current = null;
+        window.scrollTo(0, scrollY);
+        titles.current.get(id)?.focus({ preventScroll: true });
+      }
     });
     return () => cancelAnimationFrame(frame);
-  }, [chosen, comparison]);
+  }, [chosen, showComparison]);
 
   function changeSearch(next: SearchState) {
     setIssue("");
@@ -178,14 +191,15 @@ export function ConciergeDirectory({
   }
 
   function openCompare() {
-    returnTo.current = { id: checked[0], scrollY: window.scrollY };
+    comparisonScroll.current = window.scrollY;
     window.history.pushState(window.history.state, "", "#compare");
     setComparison(true);
     window.scrollTo(0, 0);
   }
 
   function backToProviders() {
-    if (returnTo.current) window.history.back();
+    if (returnTo.current || comparisonScroll.current !== null)
+      window.history.back();
     else {
       window.history.replaceState(
         window.history.state,
@@ -234,7 +248,7 @@ export function ConciergeDirectory({
               issue={preferIssue}
             />
           </>
-        ) : comparison && matchedCompare.length > 1 ? (
+        ) : showComparison ? (
           <>
             <button
               type="button"
@@ -244,7 +258,9 @@ export function ConciergeDirectory({
               <ArrowLeft size={17} aria-hidden="true" /> Back to providers
             </button>
             <div className={styles.heading}>
-              <h1>Compare providers</h1>
+              <h1 ref={comparisonHeading} tabIndex={-1}>
+                Compare providers
+              </h1>
             </div>
             <div className={styles.compare}>
               {matchedCompare.map((provider) => (
@@ -341,6 +357,7 @@ export function ConciergeDirectory({
             )}
             {checked.length > 1 && (
               <button
+                ref={comparisonButton}
                 className={styles.secondary}
                 type="button"
                 onClick={openCompare}

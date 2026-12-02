@@ -399,10 +399,9 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.facts dt + .action {
+.facts .action {
   grid-column: 2;
   grid-row: 1 / span 2;
-  min-height: 44px;
 }
 .factLines {
   display: grid;

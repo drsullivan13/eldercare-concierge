@@ -30,6 +30,12 @@ const tidy = (value: FormDataEntryValue | null) =>
     .trim()
     .normalize("NFC");
 
+function closeDisclosure(disclosure: HTMLDetailsElement | null) {
+  if (!disclosure) return;
+  disclosure.open = false;
+  disclosure.querySelector("summary")?.focus();
+}
+
 export function ConciergeReview() {
   const session = useConcierge();
   const [entry, setEntry] = useState<string | null>();
@@ -171,7 +177,7 @@ function Review({
           : ({ kind: "other", label: recipient } as const)
         : null,
     };
-    if (save(next) && details.current) details.current.open = false;
+    if (save(next)) closeDisclosure(details.current);
   }
 
   function saveWords(event: FormEvent<HTMLFormElement>) {
@@ -189,10 +195,9 @@ function Review({
       session.updateOriginal(draft.id, words, {
         serviceTimeZone,
         serviceLocation,
-      }) &&
-      original.current
+      })
     )
-      original.current.open = false;
+      closeDisclosure(original.current);
   }
 
   async function send() {
@@ -264,22 +269,24 @@ function Review({
             <dl className={styles.facts}>
               <div>
                 <dt>Timing</dt>
-                {!frozen && (
-                  <button
-                    ref={timingButton}
-                    type="button"
-                    className={`${styles.plainButton} ${styles.action}`}
-                    aria-expanded={editingTime}
-                    onClick={() =>
-                      editingTime ? closeTiming() : setEditingTime(true)
-                    }
-                  >
-                    <Pencil size={15} aria-hidden="true" /> Edit timing
-                  </button>
-                )}
                 <dd>
                   <TimingValue timing={request.timing} />
                 </dd>
+                {!frozen && (
+                  <dd className={styles.action}>
+                    <button
+                      ref={timingButton}
+                      type="button"
+                      className={styles.plainButton}
+                      aria-expanded={editingTime}
+                      onClick={() =>
+                        editingTime ? closeTiming() : setEditingTime(true)
+                      }
+                    >
+                      <Pencil size={15} aria-hidden="true" /> Edit timing
+                    </button>
+                  </dd>
+                )}
               </div>
               <div>
                 <dt>Location</dt>

@@ -44,9 +44,35 @@ test("keeps guest words and multiple reviewed drafts across navigation and reloa
   await page.getByRole("button", { name: "Save timing" }).click();
   await expect(page.getByText("Evening", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Edit timing" })).toBeFocused();
+
+  const details = page
+    .locator("summary")
+    .filter({ hasText: "Edit details and tasks" });
+  await details.press("Enter");
+  await page.getByRole("button", { name: "Save details" }).press("Enter");
+  await expect(details).toBeFocused();
+
+  const original = page
+    .locator("summary")
+    .filter({ hasText: "Your original words" });
+  const originalWords = page.getByRole("textbox", {
+    name: "Original description",
+  });
+  const updateWords = page.getByRole("button", {
+    name: "Update request words",
+  });
+  const send = page.getByRole("button", { name: "Send to my Harbor inbox" });
+  await original.press("Enter");
+  await expect(originalWords).toHaveValue(wifi);
+  await updateWords.press("Enter");
+  await expect(original).toBeFocused();
+  await expect(send).toBeEnabled();
+  await page.reload();
+  await expect(page.getByText("Evening", { exact: true })).toBeVisible();
+  await expect(send).toBeEnabled();
   await capture(page, "review", info.project.name);
 
-  await page.getByRole("button", { name: "Send to my Harbor inbox" }).click();
+  await send.click();
   await expect(
     page.getByRole("heading", { name: "Sign in to Harbor" }),
   ).toBeVisible();
@@ -61,6 +87,17 @@ test("keeps guest words and multiple reviewed drafts across navigation and reloa
   await expect(
     page.getByText("Saved to your Harbor inbox", { exact: true }),
   ).toHaveCount(0);
+
+  await original.press("Enter");
+  await originalWords.fill(
+    "My Wi-Fi drops upstairs. Can someone come at noon?",
+  );
+  await updateWords.press("Enter");
+  await expect(original).toBeFocused();
+  await expect(send).toBeDisabled();
+  await expect(page.getByText("Evening", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Keep my edits" }).click();
+  await expect(send).toBeEnabled();
 
   await page.getByRole("link", { name: "Back to Today" }).click();
   await expect(composer).toHaveValue("");
@@ -116,12 +153,16 @@ test("browses independently, restores the provider list and returns a preference
     .getByRole("checkbox", { name: "Compare MaidPro Morristown" })
     .check();
   await page.getByRole("checkbox", { name: "Compare Clensy" }).check();
-  await page.getByRole("button", { name: "Compare 2 providers" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Compare providers" }),
-  ).toBeVisible();
+  const compare = page.getByRole("button", { name: "Compare 2 providers" });
+  const comparison = page.getByRole("heading", { name: "Compare providers" });
+  await compare.press("Enter");
+  await expect(comparison).toBeFocused();
   await page.getByRole("button", { name: "Back to providers" }).click();
-  await expect(maidPro).toBeFocused();
+  await expect(compare).toBeFocused();
+  await compare.press("Enter");
+  await expect(comparison).toBeFocused();
+  await page.goBack();
+  await expect(compare).toBeFocused();
   await page.getByRole("button", { name: "In-home care" }).click();
   await expect(page.getByText("In-home care serving Chatham")).toBeVisible();
   await expect(

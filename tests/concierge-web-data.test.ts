@@ -362,12 +362,22 @@ test("original-word edits preserve explicit changes and force interpretation con
   const id = h.session.createDraft(words);
   const draft = h.session.getSnapshot().drafts[0];
   h.session.updateDraft(id, { ...draft.request, title: "My explicit title" });
+  const editedDisk = h.data.get(conciergeStorageKey);
+  assert.equal(h.session.updateOriginal(id, `  ${words}  `), true);
+  assert.equal(h.data.get(conciergeStorageKey), editedDisk);
+  assert.equal(
+    h.session.getSnapshot().drafts[0].interpretationConflict,
+    undefined,
+  );
   h.session.updateOriginal(id, "Clean the house");
   assert.equal(
     h.session.getSnapshot().drafts[0].request.title,
     "My explicit title",
   );
   assert.ok(h.session.getSnapshot().drafts[0].interpretationConflict);
+  const conflictDisk = h.data.get(conciergeStorageKey);
+  assert.equal(h.session.updateOriginal(id, "Clean the house"), true);
+  assert.equal(h.data.get(conciergeStorageKey), conflictDisk);
   assert.equal(await h.session.submit(id), null);
   assert.equal(h.calls.length, 0);
   h.session.keepEdits(id);
