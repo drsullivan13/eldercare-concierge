@@ -1,6 +1,6 @@
 # Slice A follow-up verification
 
-Checked December 1, 2026. No live Supabase calls, provisioning, deployment, account changes or commits were performed in this follow-up.
+The initial follow-up on December 1, 2026 was local. The coordinator ran the dedicated hosted preview separately later that day. See the hosted results below.
 
 ## Focused local checks
 
@@ -81,6 +81,13 @@ This inventories **all** non-system/non-auth ordinary, partitioned and foreign t
 If installed, `cron.job`, `cron.job_run_details`, `net.http_request_queue`, `net._http_response` and all `pgmq` queue/archive tables are included automatically, without assuming those schemas exist. Absence of an extension produces no rows for it. Persistent `harbor_inbox.requests` grows by 4 synthetic rows per successful hosted run (3 for A, 1 for B); unrelated table counts should remain unchanged on a quiescent isolated preview.
 
 Count changes require investigation, including background jobs not caused by the inbox. Count equality cannot prove no updates, enqueue-and-drain, deleted transient rows, external messages or uninstrumented integrations. Compare integration configuration/logs separately with privileged operator evidence. Even that does not turn the client script's unconditional GAP into a pass.
+
+## Hosted preview results, December 1, 2026
+
+- Ran the hosted verification against the isolated preview with two synthetic accounts. The run recorded 15 passes and no failures, with explicit gaps for an actually expired JWT and privileged inspection of outbound side effects. The HTTP replay checks used simultaneous requests and confirmed the original receipt on identical replay, a conflict on altered replay, and equivalent responses for missing and other-owner receipts.
+- The database inspection separately showed row-level security enabled, no custom trigger on inbox inserts, and no delivery tables or job/network extensions on the isolated preview. The absence of those objects applies to this isolated project.
+- Verified the expiry probe through real UTC expiry. The same probe received HTTP 401 from the inbox guard just after its JWT expiry and HTTP 401 `PGRST303` with an expiry-specific diagnostic 74 seconds after expiry. A separately expired synthetic server session also received HTTP 401 from the inbox guard. No credentials are included in this record.
+- The local inbox contract and pagination checks later passed 65 cases across the focused and real-connection suites. Hosted backend checks and service-local reads establish the inbox contract. Cross-device readback through both user-facing clients remains a release gate.
 
 ## Sources
 
