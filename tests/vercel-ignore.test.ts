@@ -25,6 +25,15 @@ const env = {
 };
 const researchInput =
   "research/north-jersey/review-catalog-editorial/resident-interview-profiles.json";
+type EnvironmentOverrides = Partial<
+  Record<
+    | "VERCEL_GIT_COMMIT_REF"
+    | "NEXT_PUBLIC_SUPABASE_URL"
+    | "NEXT_PUBLIC_ENABLE_ACCOUNTS"
+    | "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    string | undefined
+  >
+>;
 
 function write(root: string, path: string, contents: string) {
   const file = join(root, path);
@@ -71,7 +80,7 @@ function expectDecision(
   baseline: string | undefined,
   expected: 0 | 1,
   target = "preview",
-  overrides: NodeJS.ProcessEnv = {},
+  overrides: EnvironmentOverrides = {},
 ) {
   const commandEnv: NodeJS.ProcessEnv = {
     ...env,
