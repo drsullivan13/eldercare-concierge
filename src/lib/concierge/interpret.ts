@@ -272,11 +272,16 @@ export function interpretRequest(raw: string, context: Context = {}) {
       context.serviceLocation ||
       namedPlace ||
       (() => {
+        // A time phrase marks a clause boundary for place extraction only.
+        const placeWords = words.replace(
+          /\b(?:in\s+(?:the\s+)?(?:mornings?|afternoons?|evenings?)|at\s+(?:midday|nights?|noon|midnight))(?=\s*(?:[,.;?!]|$)|\s+(?:and|before|after|on|in|at|when|please)\b)/gi,
+          ",",
+        );
         const place =
           /\b(?:in|at)\s+(.+?)(?=\s+(?:on\s+)?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|today|tomorrow|after lunch)|\s+and\b|[,.;]|$)/i.exec(
-            words,
+            placeWords,
           )?.[1];
-        return place && !/^(?:\d|noon\b|midnight\b)/i.test(place)
+        return place && !/^(?:\d|(?:noon|midnight)[!?]?$)/i.test(place)
           ? cleanText(place)
           : undefined;
       })(),

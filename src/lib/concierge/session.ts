@@ -336,7 +336,9 @@ export class ConciergeSession {
         ...d,
         originalWords,
         wordsRevision: d.wordsRevision + 1,
-        request: d.edited ? { ...d.request, originalWords } : r.request,
+        request: d.edited
+          ? { ...d.request, originalWords }
+          : { ...r.request, providerPreference: d.request.providerPreference },
         interpretationConflict: d.edited ? r.request : undefined,
         needsDateReview: r.needsDateReview,
       };
@@ -344,7 +346,12 @@ export class ConciergeSession {
   acceptInterpretation = (id: string): boolean =>
     this.edit(id, (d) => ({
       ...d,
-      request: d.interpretationConflict || d.request,
+      request: d.interpretationConflict
+        ? {
+            ...d.interpretationConflict,
+            providerPreference: d.request.providerPreference,
+          }
+        : d.request,
       interpretationConflict: undefined,
       edited: false,
     }));

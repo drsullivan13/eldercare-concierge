@@ -491,6 +491,62 @@ test("explicit local service town avoids unnecessary timezone clarification with
   assert.equal(unknown.needsDateReview, true);
 });
 
+test("rough timing stays out of the service location and preserves the original words", () => {
+  const cases = [
+    [
+      "My dad needs in-home care and someone to help him get ready in the morning.",
+      null,
+      "morning",
+    ],
+    ["Dad needs care at night.", null, "night"],
+    ["Dad needs care in Chatham in the morning.", "Chatham", "morning"],
+    [
+      "Dad needs care in Springfield in the afternoon.",
+      "Springfield",
+      "afternoon",
+    ],
+    [
+      "In the evening, Dad needs care in Springfield.",
+      "Springfield",
+      "evening",
+    ],
+    [
+      "Dad needs care at Morning Star in the morning.",
+      "Morning Star",
+      "morning",
+    ],
+  ] as const;
+
+  for (const [originalWords, location, period] of cases) {
+    const { request } = interpretRequest(originalWords);
+    assert.equal(request.originalWords, originalWords);
+    assert.deepEqual(
+      request.where,
+      location ? [{ role: "service", text: location }] : [],
+    );
+    assert.deepEqual(request.timing, {
+      kind: "window",
+      timeZone: location === "Chatham" ? "America/New_York" : null,
+      window: { kind: "rough", period },
+    });
+  }
+});
+
+test("noon and midnight end an inferred service location without truncating its name", () => {
+  const cases = [
+    ["Dad needs care in Springfield at noon.", "Springfield"],
+    ["Dad needs care in Springfield at midnight.", "Springfield"],
+    ["Dad needs care at Noon Market at noon.", "Noon Market"],
+  ];
+
+  for (const [originalWords, location] of cases) {
+    const { request } = interpretRequest(originalWords);
+    assert.equal(request.originalWords, originalWords);
+    assert.deepEqual(request.where, [{ role: "service", text: location }]);
+    assert.deepEqual(request.timing, { kind: "unspecified" });
+  }
+});
+
 test("definite transactional validation rejection preserves an editable draft without claiming a receipt", async () => {
   const h = harness();
   await h.session.start();

@@ -19,6 +19,7 @@ import {
   Tasks,
   TimingValue,
 } from "./brief";
+import type { Service } from "./directory-evidence";
 import { BackLink, ConciergeFrame } from "./frame";
 import { TimingEditor } from "./timing-editor";
 import { conciergeReviewReturn } from "./paths";
@@ -29,6 +30,36 @@ const tidy = (value: FormDataEntryValue | null) =>
   String(value ?? "")
     .trim()
     .normalize("NFC");
+
+const careTask =
+  /^(?:Have breakfast with (?:Mom|Dad|you)|Help (?:Mom|Dad|you) at home)$/;
+const explicitCareTask =
+  /^(?:(?:my )?(?:mom|dad|i|we) (?:needs?|wants?) |(?:find|arrange) )?(?:in[- ]home care|companionship)(?=$|[.!?]| (?:for|in|on)\b)/i;
+const tasksOutsideDirectory = new Set([
+  "Pick up groceries",
+  "Put the bins out",
+  "Bring the bins back",
+  "Set up Wi-Fi",
+  "Troubleshoot the Wi-Fi",
+]);
+
+function directoryService(
+  request: ConciergeRequest,
+): Service | "general" | null {
+  const tasks = request.tasks.filter(({ origin }) => origin === "request");
+  if (
+    tasks.some(({ text }) => careTask.test(text) || explicitCareTask.test(text))
+  )
+    return "care";
+  if (tasks.some(({ text }) => text === "Clean the house")) return "cleaning";
+  if (
+    !request.providerPreference &&
+    request.tasks.length &&
+    request.tasks.every(({ text }) => tasksOutsideDirectory.has(text))
+  )
+    return null;
+  return "general";
+}
 
 function closeDisclosure(disclosure: HTMLDetailsElement | null) {
   if (!disclosure) return;
@@ -108,6 +139,7 @@ function Review({
   const request = draft.request;
   const frozen = Boolean(draft.attempt || draft.receiptId || session.busy);
   const applicableSuggestions = suggestedTasks(request);
+  const service = directoryService(request);
 
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -560,36 +592,38 @@ function Review({
             </details>
           )}
 
-          <section className={styles.panel}>
-            <h2>Provider preference</h2>
-            {request.providerPreference ? (
-              <p>{request.providerPreference.name}</p>
-            ) : (
-              <p className={styles.muted}>Optional</p>
-            )}
-            {!frozen && (
-              <div className={styles.actions}>
-                <Link
-                  className={styles.inlineLink}
-                  href={`/providers?from=review${/clean/i.test(request.title) ? "&service=cleaning" : ""}`}
-                  onClick={() => session.setResume(draft.id)}
-                >
-                  Browse providers <ArrowRight size={16} aria-hidden="true" />
-                </Link>
-                {request.providerPreference && (
-                  <button
-                    type="button"
-                    className={styles.plainButton}
-                    onClick={() =>
-                      save({ ...request, providerPreference: null })
-                    }
+          {service && (
+            <section className={styles.panel}>
+              <h2>Provider preference</h2>
+              {request.providerPreference ? (
+                <p>{request.providerPreference.name}</p>
+              ) : (
+                <p className={styles.muted}>Optional</p>
+              )}
+              {!frozen && (
+                <div className={styles.actions}>
+                  <Link
+                    className={styles.inlineLink}
+                    href={`/providers?from=review${service === "general" ? "" : `&service=${service}`}`}
+                    onClick={() => session.setResume(draft.id)}
                   >
-                    Remove preference
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
+                    Browse providers <ArrowRight size={16} aria-hidden="true" />
+                  </Link>
+                  {request.providerPreference && (
+                    <button
+                      type="button"
+                      className={styles.plainButton}
+                      onClick={() =>
+                        save({ ...request, providerPreference: null })
+                      }
+                    >
+                      Remove preference
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
 
           {!frozen && (
             <button
