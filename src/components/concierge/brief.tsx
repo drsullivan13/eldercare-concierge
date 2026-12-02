@@ -119,8 +119,8 @@ export function TimingValue({ timing }: { timing: Timing }) {
 
 export const locationRoles = {
   service: "Service location",
-  from: "Moving from",
-  to: "Moving to",
+  from: "From",
+  to: "To",
 };
 
 export function Locations({ places }: { places: ConciergeRequest["where"] }) {

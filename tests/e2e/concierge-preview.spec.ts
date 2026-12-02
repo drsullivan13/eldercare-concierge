@@ -156,7 +156,9 @@ test("edits the service town from review and resolves a pending local date", asy
   const location = brief.getByRole("textbox", { name: "Service location" });
   const send = page.getByRole("button", { name: "Send to my Harbor inbox" });
   const date = brief.getByText("Wednesday, December 2, 2026 · After lunch");
-  await expect(brief.getByText(/Corner Market/)).toBeVisible();
+  await expect(
+    brief.getByText("From · Corner Market", { exact: true }),
+  ).toBeVisible();
   await expect(send).toBeDisabled();
 
   await addTown.press("Enter");
@@ -191,7 +193,9 @@ test("edits the service town from review and resolves a pending local date", asy
   await page.getByRole("button", { name: "Save details" }).click();
   await page.reload();
   await expect(brief.getByText("Chatham", { exact: true })).toBeVisible();
-  await expect(brief.getByText(/Corner Market/)).toBeVisible();
+  await expect(
+    brief.getByText("From · Corner Market", { exact: true }),
+  ).toBeVisible();
   await expect(date).toBeVisible();
   await expect(send).toBeEnabled();
   await page.getByText("Your original words", { exact: true }).click();
