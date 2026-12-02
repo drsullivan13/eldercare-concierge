@@ -208,20 +208,27 @@ function ReceiptView({
   return (
     <article>
       <header className={styles.heading}>
-        <p className={styles.receiptTitle} role="status">
-          <CheckCircle2 size={20} aria-hidden="true" /> Saved to your Harbor
-          inbox
-        </p>
         <h1 ref={heading} tabIndex={-1}>
           {request.title}
         </h1>
+        {request.what !== request.title && (
+          <p className={styles.requestText}>{request.what}</p>
+        )}
         <p className={styles.muted}>
           Received{" "}
           <time dateTime={receipt.receivedAt}>
             {receivedDate(receipt.receivedAt)}
           </time>
         </p>
-        <p>No provider has been contacted or booked.</p>
+        <div className={styles.receiptConfirmation}>
+          <CheckCircle2 size={20} aria-hidden="true" />
+          <div>
+            <p className={styles.receiptTitle} role="status">
+              Saved to your Harbor inbox
+            </p>
+            <p>No provider has been contacted or booked.</p>
+          </div>
+        </div>
       </header>
       <section
         className={`${styles.panel} ${styles.receiptCard}`}
@@ -258,10 +265,6 @@ function ReceiptView({
         <div>
           <h2>Included tasks</h2>
           <Tasks tasks={request.tasks} />
-        </div>
-        <div>
-          <h2>What Harbor received</h2>
-          <p className={styles.requestText}>{request.what}</p>
         </div>
         <details className={styles.details}>
           <summary>Your original words</summary>

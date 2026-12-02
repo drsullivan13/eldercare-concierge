@@ -543,15 +543,25 @@
   border-left: 3px solid var(--rule);
   padding-left: 14px;
 }
-.receiptTitle {
-  display: flex;
+.receiptConfirmation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
-  gap: 9px;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  background: var(--wash);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+}
+.receiptTitle,
+.receiptConfirmation > svg {
   color: var(--accent);
+}
+.receiptTitle {
   font-weight: 650;
 }
-.receiptTitle svg {
-  flex-shrink: 0;
+.receiptConfirmation > svg {
   margin-top: 2px;
 }
 .receiptCard {
