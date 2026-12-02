@@ -325,6 +325,26 @@ export function interpretRequest(raw: string, context: Context = {}) {
   } else if (/\b(wi[ -]?fi|internet)\b/i.test(words)) {
     const setup = /set up|setup|install/i.test(words);
     title = setup ? "Set up Wi-Fi" : "Wi-Fi help";
+    // Keep the symptom and constraints in the purpose. A standalone terminal
+    // appointment question belongs in Timing and the unchanged original words.
+    const appointment =
+      /^([\s\S]*[.!?])\s+(?:Can|Could)\s+someone\s+come\s+(after lunch|in the morning|in the afternoon|in the evening|at night)\?$/i.exec(
+        words,
+      );
+    const periods: Record<string, string> = {
+      "after lunch": "after_lunch",
+      "in the morning": "morning",
+      "in the afternoon": "afternoon",
+      "in the evening": "evening",
+      "at night": "night",
+    };
+    const window = "window" in reading.timing ? reading.timing.window : null;
+    if (
+      appointment &&
+      window?.kind === "rough" &&
+      periods[appointment[2].toLowerCase()] === window.period
+    )
+      what = appointment[1];
     tasks = [task(setup ? "Set up Wi-Fi" : "Troubleshoot the Wi-Fi")];
   } else if (
     /\b(breakfast|care|first visit|return(?:ing)? home|coming home)\b/i.test(

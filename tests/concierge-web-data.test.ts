@@ -500,3 +500,81 @@ test("definite transactional validation rejection preserves an editable draft wi
     true,
   );
 });
+
+test("Wi-Fi interpretation keeps its symptom without repeating a standalone appointment question", () => {
+  const reading = interpretRequest(words);
+  assert.equal(reading.request.what, "My Wi-Fi keeps dropping.");
+  assert.equal(reading.request.originalWords, words);
+  assert.deepEqual(reading.request.timing, {
+    kind: "window",
+    timeZone: null,
+    window: { kind: "rough", period: "after_lunch" },
+  });
+  const constraints =
+    "My Wi-Fi keeps dropping. Keep the familiar remote working. Could someone come after lunch?";
+  assert.equal(
+    interpretRequest(constraints).request.what,
+    "My Wi-Fi keeps dropping. Keep the familiar remote working.",
+  );
+  const usefulAppointment =
+    "My Wi-Fi keeps dropping. Can someone come after lunch and bring a long cable?";
+  assert.equal(
+    interpretRequest(usefulAppointment).request.what,
+    usefulAppointment,
+  );
+  const middleQuestion =
+    "My Wi-Fi keeps dropping. Can someone come after lunch? Please bring a long cable.";
+  assert.equal(interpretRequest(middleQuestion).request.what, middleQuestion);
+});
+
+test("manual Wi-Fi timing edit submits the symptom with the edited timing and exact original words", async () => {
+  const h = harness();
+  await h.session.start();
+  const id = h.session.createDraft(words);
+  const request = h.session.getSnapshot().drafts[0].request;
+  assert.equal(request.what, "My Wi-Fi keeps dropping.");
+  assert.equal(
+    h.session.updateDraft(
+      id,
+      {
+        ...request,
+        timing: {
+          kind: "window",
+          timeZone: null,
+          window: { kind: "rough", period: "evening" },
+        },
+      },
+      true,
+    ),
+    true,
+  );
+  const receipt = await h.session.submit(id);
+  assert.ok(receipt);
+  assert.equal(receipt.request.what, "My Wi-Fi keeps dropping.");
+  assert.equal(receipt.request.originalWords, words);
+  assert.deepEqual(receipt.request.timing, {
+    kind: "window",
+    timeZone: null,
+    window: { kind: "rough", period: "evening" },
+  });
+});
+
+test("reinterpretation never silently removes a person's explicit Wi-Fi purpose edit", async () => {
+  const h = harness();
+  await h.session.start();
+  const id = h.session.createDraft(words);
+  const request = h.session.getSnapshot().drafts[0].request;
+  const explicit = "Keep the familiar remote working and come after lunch.";
+  h.session.updateDraft(id, { ...request, what: explicit });
+  h.session.updateOriginal(
+    id,
+    "My Wi-Fi keeps dropping upstairs. Could someone come after lunch?",
+  );
+  assert.equal(h.session.getSnapshot().drafts[0].request.what, explicit);
+  assert.equal(
+    h.session.getSnapshot().drafts[0].interpretationConflict?.what,
+    "My Wi-Fi keeps dropping upstairs.",
+  );
+  h.session.keepEdits(id);
+  assert.equal(h.session.getSnapshot().drafts[0].request.what, explicit);
+});
