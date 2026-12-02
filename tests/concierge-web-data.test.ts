@@ -1,0 +1,502 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { test } from "node:test";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  validateRequest,
+  exactJSON,
+  type ConciergeRequest,
+} from "../src/lib/concierge/model";
+import {
+  interpretRequest,
+  interpretTiming,
+  suggestedTasks,
+} from "../src/lib/concierge/interpret";
+import {
+  ConciergeSession,
+  conciergeStorageKey,
+} from "../src/lib/concierge/session";
+
+const fixtures = JSON.parse(
+  readFileSync("docs/concierge-inbox/fixtures.v1.json", "utf8"),
+) as {
+  valid: { name: string; request: ConciergeRequest }[];
+  invalid: { name: string; request: unknown; expected: { message: string } }[];
+};
+for (const f of fixtures.valid)
+  test(`web validates shared request: ${f.name}`, () =>
+    assert.equal(validateRequest(f.request).ok, true));
+for (const f of fixtures.invalid.filter(
+  (f) => f.expected.message !== "inbox.invalid_submission_id",
+))
+  test(`web rejects shared request: ${f.name}`, () =>
+    assert.equal(validateRequest(f.request).ok, false));
+const a = "11111111-1111-4111-8111-111111111111";
+const b = "22222222-2222-4222-8222-222222222222";
+const words = "My Wi-Fi keeps dropping. Can someone come after lunch?";
+function harness(owner: string | null = a) {
+  let account = owner;
+  type AuthListener = (event: string, session: unknown) => void;
+  const authListeners = new Set<AuthListener>();
+  const onAuth = (event: string, session: unknown) =>
+    authListeners.forEach((fn) => fn(event, session));
+  let failStorage = false;
+  const data = new Map<string, string>();
+  const calls: { name: string; body: string; options: RequestInit }[] = [];
+  let handler: (name: string, body: string) => Promise<Response> = async (
+    name,
+    body,
+  ) => {
+    if (name === "list_requests")
+      return Response.json({ items: [], hasMore: false });
+    const v = JSON.parse(body) as {
+      request: ConciergeRequest;
+      submission_id: string;
+    };
+    return Response.json({
+      receiptId: randomUUID(),
+      submissionId: v.submission_id,
+      contractVersion: 1,
+      receivedAt: "2026-12-02T15:04:05.123Z",
+      request: v.request,
+    });
+  };
+  const client = {
+    auth: {
+      getUser: async () => ({
+        data: { user: account ? { id: account } : null },
+        error: null,
+      }),
+      getSession: async () => ({
+        data: {
+          session: account
+            ? { user: { id: account }, access_token: "synthetic" }
+            : null,
+        },
+        error: null,
+      }),
+      onAuthStateChange: (fn: AuthListener) => {
+        authListeners.add(fn);
+        return {
+          data: {
+            subscription: {
+              unsubscribe() {
+                authListeners.delete(fn);
+              },
+            },
+          },
+        };
+      },
+      signOut: async () => {
+        account = null;
+        onAuth("SIGNED_OUT", null);
+        return { error: null };
+      },
+    },
+  } as unknown as Pick<SupabaseClient, "auth">;
+  const dependencies = {
+    storage: {
+      getItem: (key: string) => data.get(key) || null,
+      setItem: (key: string, value: string) => {
+        if (failStorage) throw Error("Storage full");
+        data.set(key, value);
+      },
+    },
+    createClient: async () => client,
+    fetch: (async (url: string | URL | Request, options?: RequestInit) => {
+      const name = String(url).split("/").at(-1)!;
+      const body = String(options?.body);
+      calls.push({ name, body, options: options! });
+      return handler(name, body);
+    }) as typeof fetch,
+    url: "https://preview.example.test",
+    key: "public-synthetic",
+    uuid: randomUUID,
+  };
+  return {
+    session: new ConciergeSession(dependencies),
+    dependencies,
+    data,
+    calls,
+    changeOwner(id: string | null) {
+      account = id;
+      onAuth(id ? "SIGNED_IN" : "SIGNED_OUT", id ? { user: { id } } : null);
+    },
+    failStorage() {
+      failStorage = true;
+    },
+    respond(fn: typeof handler) {
+      handler = fn;
+    },
+  };
+}
+test("guest drafts independently survive reload, auth return never submits, and only explicit send claims chosen draft", async () => {
+  const h = harness(null);
+  await h.session.start();
+  const one = h.session.createDraft(words);
+  const two = h.session.createDraft("Clean my house");
+  assert.ok(one && two && one !== two);
+  h.changeOwner(a);
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.session.getSnapshot().drafts.length, 2);
+  const receipt = await h.session.submit(one);
+  assert.ok(receipt);
+  const disk = JSON.parse(h.data.get(conciergeStorageKey)!);
+  assert.equal(
+    disk.drafts.find((d: { id: string }) => d.id === two).owner,
+    null,
+  );
+  h.changeOwner(b);
+  assert.deepEqual(
+    h.session.getSnapshot().drafts.map((d) => d.id),
+    [two],
+  );
+  assert.equal(h.session.getSnapshot().selectedReceipt, null);
+  assert.equal(await h.session.checkOrRetry(one), null);
+  assert.equal(h.calls.length, 1);
+  const reload = new ConciergeSession(h.dependencies);
+  await reload.start();
+  assert.deepEqual(
+    reload.getSnapshot().drafts.map((d) => d.id),
+    [two],
+  );
+});
+test("storage failure prevents network IO and preserving independent drafts is atomic", async () => {
+  const h = harness();
+  await h.session.start();
+  const id = h.session.createDraft(words);
+  h.failStorage();
+  assert.equal(await h.session.submit(id), null);
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.session.getSnapshot().drafts[0].attempt, undefined);
+});
+test("unknown outcome persists frozen bytes across restart; explicit retry checks then reuses original ID/body", async () => {
+  const h = harness();
+  await h.session.start();
+  const id = h.session.createDraft(words);
+  h.respond(async () => {
+    throw Error("Network interrupted");
+  });
+  assert.equal(await h.session.submit(id), null);
+  const first = h.calls[0].body;
+  const attempt = h.session.getSnapshot().drafts[0].attempt;
+  assert.ok(attempt);
+  assert.equal(
+    h.session.updateDraft(id, interpretRequest("Different need").request),
+    false,
+  );
+  const restarted = new ConciergeSession(h.dependencies);
+  await restarted.start();
+  assert.equal(h.calls.length, 1);
+  h.respond(async (name, body) =>
+    name === "read_request_by_submission"
+      ? Response.json({ code: "PT404" }, { status: 404 })
+      : Response.json({
+          receiptId: randomUUID(),
+          submissionId: JSON.parse(body).submission_id,
+          contractVersion: 1,
+          receivedAt: "2026-12-02T15:04:05.123Z",
+          request: JSON.parse(body).request,
+        }),
+  );
+  assert.ok(await restarted.checkOrRetry(id));
+  assert.deepEqual(
+    h.calls.map((c) => c.name),
+    ["submit_request", "read_request_by_submission", "submit_request"],
+  );
+  assert.equal(h.calls[2].body, first);
+  assert.equal(h.calls[2].options.cache, "no-store");
+  assert.equal(JSON.parse(first).owner, undefined);
+});
+test("a non-inbox 404, 401, conflict, or failure never authorizes retry submission", async () => {
+  for (const [status, code] of [
+    [404, "PGRST202"],
+    [401, "PT401"],
+    [409, "PT409"],
+    [503, "PT503"],
+  ] as const) {
+    const h = harness();
+    await h.session.start();
+    const id = h.session.createDraft(words);
+    h.respond(async () => {
+      throw Error("Lost response");
+    });
+    await h.session.submit(id);
+    h.respond(async () => Response.json({ code }, { status }));
+    await h.session.checkOrRetry(id);
+    assert.equal(h.calls.length, 2);
+    if (status === 401) {
+      assert.equal(h.session.getSnapshot().owner, null);
+      assert.deepEqual(h.session.getSnapshot().receipts, []);
+      h.changeOwner(a);
+    }
+    assert.ok(h.session.getSnapshot().drafts[0].attempt);
+  }
+});
+test("receipt mismatches never clear pending; exact receipt resolves without new submit", async () => {
+  const h = harness();
+  await h.session.start();
+  const id = h.session.createDraft(words);
+  h.respond(async (_name, body) => {
+    const v = JSON.parse(body);
+    return Response.json({
+      receiptId: randomUUID(),
+      submissionId: v.submission_id,
+      contractVersion: 1,
+      receivedAt: "2026-12-02T15:04:05.123Z",
+      request: { ...v.request, title: "Unexpected title" },
+    });
+  });
+  assert.equal(await h.session.submit(id), null);
+  const attempt = h.session.getSnapshot().drafts[0].attempt!;
+  assert.ok(attempt);
+  h.respond(async () =>
+    Response.json({
+      receiptId: randomUUID(),
+      submissionId: attempt.submissionId,
+      contractVersion: 1,
+      receivedAt: "2026-12-02T15:04:05.123Z",
+      request: JSON.parse(attempt.requestJSON),
+    }),
+  );
+  const receipt = await h.session.checkOrRetry(id);
+  assert.ok(receipt);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.session.getSnapshot().drafts[0].attempt, undefined);
+  assert.equal(h.session.updateDraft(id, receipt.request), false);
+});
+test("switching accounts cancels active retry authority and discards late private responses", async () => {
+  const h = harness();
+  await h.session.start();
+  const id = h.session.createDraft(words);
+  let resolve!: (r: Response) => void;
+  h.respond(
+    () =>
+      new Promise((r) => {
+        resolve = r;
+      }),
+  );
+  const pending = h.session.submit(id);
+  await new Promise((r) => setTimeout(r, 0));
+  const body = JSON.parse(h.calls[0].body);
+  h.changeOwner(b);
+  resolve(
+    Response.json({
+      receiptId: randomUUID(),
+      submissionId: body.submission_id,
+      contractVersion: 1,
+      receivedAt: "2026-12-02T15:04:05.123Z",
+      request: body.request,
+    }),
+  );
+  assert.equal(await pending, null);
+  assert.equal(h.session.getSnapshot().drafts.length, 0);
+  assert.equal(h.session.getSnapshot().selectedReceipt, null);
+  h.changeOwner(a);
+  assert.ok(h.session.getSnapshot().drafts[0].attempt);
+  assert.equal(h.calls.length, 1);
+});
+test("service-local dates, explicit flexibility, moving groups, and per-task exceptions survive interpretation", () => {
+  const context = {
+    serviceTimeZone: "America/New_York",
+    now: new Date("2026-12-03T02:00:00Z"),
+  };
+  assert.deepEqual(interpretTiming("tomorrow after lunch", context).timing, {
+    kind: "date",
+    date: "2026-12-03",
+    timeZone: "America/New_York",
+    window: { kind: "rough", period: "after_lunch" },
+  });
+  assert.equal(
+    interpretRequest("Pick up groceries Thursday, flexible on time.")
+      .needsDateReview,
+    true,
+  );
+  const cleaning = interpretRequest(
+    "Mom wants someone to clean three days a week. Any days are fine.",
+    context,
+  ).request;
+  assert.equal(cleaning.timing.kind, "recurring");
+  if (cleaning.timing.kind === "recurring") {
+    assert.deepEqual(cleaning.timing.days, []);
+    assert.deepEqual(cleaning.timing.frequency, { count: 3, per: "week" });
+    assert.deepEqual(cleaning.timing.window, { kind: "flexible" });
+  }
+  const moving = interpretRequest(
+    "Move Dad June 12, get internet set up after the move, and have someone meet him at the new place.",
+    context,
+  ).request;
+  assert.equal(moving.tasks.length, 3);
+  assert.equal(moving.tasks[1].note, "After the move");
+  assert.equal(moving.tasks[1].group, "On arrival");
+  assert.equal(suggestedTasks(moving).length, 2);
+  assert.ok(moving.tasks.every((t) => t.origin === "request"));
+  assert.equal(
+    interpretRequest("Move Dad June 12.", context).request.tasks.length,
+    1,
+  );
+  const weekday = interpretTiming(
+    "weekdays 8–10 except Friday 1–3",
+    context,
+  ).timing;
+  assert.equal(weekday.kind, "recurring");
+  if (weekday.kind === "recurring")
+    assert.deepEqual(weekday.exceptions, [
+      { day: "fri", window: { kind: "exact", start: "13:00", end: "15:00" } },
+    ]);
+  const bins = interpretRequest(
+    "Put my bins out Tuesday night and bring them back Wednesday every week.",
+    context,
+  ).request;
+  assert.equal(bins.tasks.length, 2);
+  assert.equal(bins.timing.kind, "unspecified");
+  assert.notEqual(
+    exactJSON(bins.tasks[0].timing),
+    exactJSON(bins.tasks[1].timing),
+  );
+});
+test("original-word edits preserve explicit changes and force interpretation conflict review", async () => {
+  const h = harness();
+  await h.session.start();
+  const id = h.session.createDraft(words);
+  const draft = h.session.getSnapshot().drafts[0];
+  h.session.updateDraft(id, { ...draft.request, title: "My explicit title" });
+  h.session.updateOriginal(id, "Clean the house");
+  assert.equal(
+    h.session.getSnapshot().drafts[0].request.title,
+    "My explicit title",
+  );
+  assert.ok(h.session.getSnapshot().drafts[0].interpretationConflict);
+  assert.equal(await h.session.submit(id), null);
+  assert.equal(h.calls.length, 0);
+  h.session.keepEdits(id);
+  assert.ok(await h.session.submit(id));
+});
+
+test("signed-out views and a different account never rehydrate the first owner's receipts or pending attempts", async () => {
+  const h = harness();
+  await h.session.start();
+  const savedId = h.session.createDraft(words);
+  const saved = await h.session.submit(savedId);
+  assert.ok(saved);
+  const pendingId = h.session.createDraft("Clean my house");
+  h.respond(async () => {
+    throw Error("Offline");
+  });
+  await h.session.submit(pendingId);
+  await h.session.signOut();
+  assert.equal(h.session.getSnapshot().owner, null);
+  assert.deepEqual(h.session.getSnapshot().drafts, []);
+  assert.deepEqual(h.session.getSnapshot().receipts, []);
+  assert.equal(h.session.getSnapshot().selectedReceipt, null);
+  h.changeOwner(b);
+  assert.deepEqual(h.session.getSnapshot().drafts, []);
+  assert.deepEqual(h.session.getSnapshot().receipts, []);
+  assert.equal(h.session.getSnapshot().selectedReceipt, null);
+  const reload = new ConciergeSession(h.dependencies);
+  await reload.start();
+  assert.deepEqual(reload.getSnapshot().drafts, []);
+  assert.deepEqual(reload.getSnapshot().receipts, []);
+  h.changeOwner(a);
+  assert.equal(h.session.getSnapshot().drafts.length, 2);
+  assert.ok(
+    h.session.getSnapshot().drafts.find((d) => d.id === pendingId)?.attempt,
+  );
+});
+test("inbox pagination posts an owner-scoped cursor; readback requires the exact receipt ID", async () => {
+  const h = harness();
+  await h.session.start();
+  const id = h.session.createDraft(words);
+  const receipt = await h.session.submit(id);
+  assert.ok(receipt);
+  const summary = {
+    receiptId: receipt.receiptId,
+    submissionId: receipt.submissionId,
+    receivedAt: receipt.receivedAt,
+    contractVersion: 1,
+    title: receipt.request.title,
+  };
+  h.respond(async (name) =>
+    name === "list_requests"
+      ? Response.json({ items: [summary], hasMore: true })
+      : name === "list_requests_page"
+        ? Response.json({ items: [], hasMore: false })
+        : Response.json(receipt),
+  );
+  assert.equal(await h.session.loadInbox(), true);
+  assert.equal(await h.session.loadMore(), true);
+  assert.deepEqual(JSON.parse(h.calls.at(-1)!.body), {
+    before_received_at: receipt.receivedAt,
+    before_receipt_id: receipt.receiptId,
+  });
+  assert.ok(await h.session.readReceipt(receipt.receiptId));
+  assert.equal(await h.session.readReceipt(randomUUID()), null);
+});
+test("another tab's unseen edit requires review, and an already frozen draft cannot create a new intent", async () => {
+  const h = harness();
+  await h.session.start();
+  const id = h.session.createDraft(words);
+  const tab = new ConciergeSession(h.dependencies);
+  await tab.start();
+  const request = tab.getSnapshot().drafts[0].request;
+  tab.updateDraft(id, { ...request, title: "A revised title in another tab" });
+  assert.equal(await h.session.submit(id), null);
+  assert.equal(h.calls.length, 0);
+  assert.match(h.session.getSnapshot().error, /another tab/);
+  assert.ok(await h.session.submit(id));
+  assert.equal(h.calls.length, 1);
+  assert.equal(await tab.submit(id), null);
+  assert.equal(h.calls.length, 1);
+});
+test("local deletion affects only the selected draft and never modifies a sent receipt", async () => {
+  const h = harness();
+  await h.session.start();
+  const sentId = h.session.createDraft(words);
+  const receipt = await h.session.submit(sentId);
+  assert.ok(receipt);
+  const one = h.session.createDraft("Clean the house");
+  const two = h.session.createDraft("Pick up groceries");
+  assert.equal(h.session.removeDraft(one), true);
+  assert.deepEqual(
+    h.session.getSnapshot().drafts.map((d) => d.id),
+    [sentId, two],
+  );
+  assert.equal(h.session.removeDraft(sentId), true);
+  assert.equal(
+    h.session.getSnapshot().selectedReceipt?.receiptId,
+    receipt.receiptId,
+  );
+  assert.equal(h.calls.length, 1);
+});
+test("explicit local service town avoids unnecessary timezone clarification without guessing other towns", () => {
+  const known = interpretRequest("Move Dad June 12 in Chatham.", {
+    now: new Date("2026-12-01T10:00:00Z"),
+  });
+  assert.equal(known.needsDateReview, false);
+  assert.equal(known.request.timing.kind, "date");
+  assert.deepEqual(known.request.where, [{ role: "service", text: "Chatham" }]);
+  const unknown = interpretRequest("Move Dad June 12 in Springfield.");
+  assert.equal(unknown.needsDateReview, true);
+});
+
+test("definite transactional validation rejection preserves an editable draft without claiming a receipt", async () => {
+  const h = harness();
+  await h.session.start();
+  const id = h.session.createDraft(words);
+  h.respond(async () =>
+    Response.json(
+      { code: "PT422", details: "/title", hint: "too_long" },
+      { status: 422 },
+    ),
+  );
+  assert.equal(await h.session.submit(id), null);
+  const draft = h.session.getSnapshot().drafts[0];
+  assert.equal(draft.attempt, undefined);
+  assert.equal(draft.originalWords, words);
+  assert.equal(h.session.getSnapshot().selectedReceipt, null);
+  assert.equal(
+    h.session.updateDraft(id, { ...draft.request, title: "Corrected title" }),
+    true,
+  );
+});
