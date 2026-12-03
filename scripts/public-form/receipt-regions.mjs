@@ -1,4 +1,6 @@
 // Runs in the browser via page.evaluate; it must not close over Node state.
+// Keep helpers as object methods: tsx keep-names wraps nested function
+// declarations in __name(), which does not exist in the page.
 export function receiptRegions(widget) {
   const root = document.querySelector(widget ?? "main,[role=main]");
   const scope = root ?? (widget ? document.body : null);
@@ -25,39 +27,41 @@ export function receiptRegions(widget) {
     "footer,nav,aside,script,style,template,[hidden],[aria-hidden=true],[inert]" +
     (widget ? ",[role=contentinfo],[role=navigation],noscript" : "");
 
-  function visibleText(element, owned = false) {
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    const parts = [];
-    for (let node; (node = walker.nextNode());) {
-      if (widget && !node.textContent.trim()) continue;
-      let visible = true;
-      for (let p = node.parentElement; p; p = p.parentElement) {
-        const style = getComputedStyle(p);
-        if (
-          p.matches(excluded) ||
-          style.display === "none" ||
-          style.visibility !== "visible" ||
-          Number(style.opacity) === 0 ||
-          style.contentVisibility === "hidden" ||
-          style.clip !== "auto" ||
-          style.clipPath !== "none" ||
-          (owned &&
-            p !== element &&
-            element.contains(p) &&
-            regions.has(p) &&
-            !p.matches("[role=status],[role=alert]"))
-        ) {
-          visible = false;
-          break;
+  const view = {
+    visibleText(element, owned = false) {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const parts = [];
+      for (let node; (node = walker.nextNode());) {
+        if (widget && !node.textContent.trim()) continue;
+        let visible = true;
+        for (let p = node.parentElement; p; p = p.parentElement) {
+          const style = getComputedStyle(p);
+          if (
+            p.matches(excluded) ||
+            style.display === "none" ||
+            style.visibility !== "visible" ||
+            Number(style.opacity) === 0 ||
+            style.contentVisibility === "hidden" ||
+            style.clip !== "auto" ||
+            style.clipPath !== "none" ||
+            (owned &&
+              p !== element &&
+              element.contains(p) &&
+              regions.has(p) &&
+              !p.matches("[role=status],[role=alert]"))
+          ) {
+            visible = false;
+            break;
+          }
         }
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        if (visible && range.getClientRects().length)
+          parts.push(node.textContent);
       }
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      if (visible && range.getClientRects().length)
-        parts.push(node.textContent);
-    }
-    return parts.join(" ").replace(/\s+/g, " ").trim();
-  }
+      return parts.join(" ").replace(/\s+/g, " ").trim();
+    },
+  };
 
   return {
     url: location.href,
@@ -72,7 +76,7 @@ export function receiptRegions(widget) {
       ),
     widget: Boolean(widget && root),
     regions: [...regions].map((region) => ({
-      text: visibleText(region, true),
+      text: view.visibleText(region, true),
       headings: [...region.querySelectorAll(headingSelector)]
         .filter((heading) => {
           let owner = heading.parentElement;
@@ -80,7 +84,7 @@ export function receiptRegions(widget) {
             while (owner && !regions.has(owner)) owner = owner.parentElement;
           return owner === region;
         })
-        .map((heading) => visibleText(heading)),
+        .map((heading) => view.visibleText(heading)),
     })),
   };
 }
