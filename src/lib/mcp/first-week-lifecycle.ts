@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { postgresInstantMicros } from "@/lib/postgres-instant";
 import { z } from "zod";
+import { structuredResult as result } from "./structured-result";
 
 export const firstWeekStartRequest = z.strictObject({
   case_id: z.uuid().describe("The exact saved care week the family reviewed."),
@@ -55,17 +56,6 @@ const stopSearchReceipt = caseReceipt.extend({
 const receipt = caseReceipt.extend({
   status: z.enum(["active", "fulfilled", "needs_attention", "withdrawn"]),
 });
-
-function result(
-  body: Record<string, unknown>,
-  isError = false,
-): CallToolResult {
-  return {
-    structuredContent: body,
-    content: [{ type: "text", text: JSON.stringify(body) }],
-    ...(isError && { isError: true }),
-  };
-}
 
 const failures: Record<string, { status: number; error: string }> = {
   "22023": {

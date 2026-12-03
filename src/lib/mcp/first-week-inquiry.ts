@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { FunctionsHttpError, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { redactCredentials } from "./redact-credentials";
+import { structuredResult as result } from "./structured-result";
 
 const providerId = z.string().regex(/^north-jersey-hp-hp[0-9]{7}$/);
 const revision = z.number().int().positive().max(2147483647);
@@ -112,17 +113,6 @@ const statements = {
   delivery_unknown: "Harbor cannot confirm whether the inquiry was sent.",
   invalidated: "The inquiry authorization is no longer valid.",
 };
-
-function result(
-  body: Record<string, unknown>,
-  isError = false,
-): CallToolResult {
-  return {
-    structuredContent: body,
-    content: [{ type: "text", text: JSON.stringify(body) }],
-    ...(isError && { isError: true }),
-  };
-}
 
 function failure(status: number, error: string, sending = false) {
   return result(

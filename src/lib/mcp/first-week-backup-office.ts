@@ -1,6 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { structuredResult as result } from "./structured-result";
 
 export const backupOfficeAuthorization = z.strictObject({
   case_id: z.uuid(),
@@ -22,17 +23,6 @@ export const backupOfficeAuthorization = z.strictObject({
       "Set true when the family directs Harbor to try this named office under the reviewed week’s terms. Account permission alone conveys no office selection.",
     ),
 });
-
-function result(
-  body: Record<string, unknown>,
-  isError = false,
-): CallToolResult {
-  return {
-    structuredContent: body,
-    content: [{ type: "text", text: JSON.stringify(body) }],
-    ...(isError && { isError: true }),
-  };
-}
 
 const failures: Record<string, { status: number; error: string }> = {
   "22023": {

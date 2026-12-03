@@ -23,6 +23,7 @@ import { getProviderEntry } from "@/lib/markets";
 import { publicConsultationOfficeName } from "./public-consultation-office-name";
 import { savedWeekInquiryGuidance } from "./public-consultation";
 import { firstWeekDraftRequest } from "./first-week-draft-request";
+import { structuredResult as result } from "./structured-result";
 import {
   firstWeekInquiryRequest,
   firstWeekInquiryLookup,
@@ -289,17 +290,6 @@ function request(
       body: JSON.stringify(body),
     }),
   });
-}
-
-function result(
-  body: Record<string, unknown>,
-  isError = false,
-): CallToolResult {
-  return {
-    structuredContent: body,
-    content: [{ type: "text", text: JSON.stringify(body) }],
-    ...(isError && { isError: true }),
-  };
 }
 
 export function consultationContextResponse(
