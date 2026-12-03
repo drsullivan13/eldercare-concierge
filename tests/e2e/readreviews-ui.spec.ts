@@ -8,7 +8,12 @@ import {
 import { publicExperience } from "../../src/lib/public-experience";
 import type { LocationResearchResponse } from "../../src/lib/location-research-types";
 import type { IndividualReviewsResponse } from "../../src/lib/individual-reviews";
-import { searchByProviderName as search } from "./search-by-provider-name";
+import { searchByProviderName } from "./search-by-provider-name";
+
+async function search(page: Page, zip: string, name: string) {
+  await searchByProviderName(page, zip, name);
+  await expect(page.locator(".result-skeleton")).toHaveCount(0);
+}
 
 async function checkLayout(page: Page) {
   const widths = await page.evaluate(() => ({

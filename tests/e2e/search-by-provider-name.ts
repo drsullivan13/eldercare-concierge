@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 export async function searchByProviderName(
   page: Page,
@@ -22,5 +22,4 @@ export async function searchByProviderName(
   await page
     .getByRole("button", { name: "Apply filters", exact: true })
     .click();
-  await expect(page.locator(".result-skeleton")).toHaveCount(0);
 }
