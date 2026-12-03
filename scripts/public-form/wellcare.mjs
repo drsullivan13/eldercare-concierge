@@ -1,4 +1,5 @@
 import { observeWixReceipt } from "./wix-receipt.mjs";
+import { receiptRegions } from "./receipt-regions.mjs";
 import { randomUUID } from "node:crypto";
 
 const origin = "https://www.wellcarenurses.com";
@@ -450,79 +451,7 @@ async function observeReceipt(page, start, network) {
   for (let sample = 0; sample <= 120; sample++) {
     if (!trustedUrl(page.url())) return result("unknown");
     try {
-      const snapshot = await page.evaluate(() => {
-        const main = document.querySelector("main,[role=main]");
-        if (!main) return { url: location.href, regions: [] };
-        const boundaries =
-          "main,[role=main],section,article,[role=dialog],[role=status],[role=alert]";
-        const regions = new Set([main, ...main.querySelectorAll(boundaries)]);
-        for (const heading of main.querySelectorAll(
-          "h1,h2,h3,h4,[role=heading]",
-        )) {
-          if (heading.parentElement !== document.body)
-            regions.add(heading.parentElement);
-        }
-        const view = {
-          visibleText(element, owned = false) {
-            const walker = document.createTreeWalker(
-              element,
-              NodeFilter.SHOW_TEXT,
-            );
-            const parts = [];
-            for (let node; (node = walker.nextNode());) {
-              let visible = true;
-              for (let p = node.parentElement; p; p = p.parentElement) {
-                const style = getComputedStyle(p);
-                if (
-                  p.matches(
-                    "footer,nav,aside,script,style,template,[hidden],[aria-hidden=true],[inert]",
-                  ) ||
-                  style.display === "none" ||
-                  style.visibility !== "visible" ||
-                  Number(style.opacity) === 0 ||
-                  style.contentVisibility === "hidden" ||
-                  style.clip !== "auto" ||
-                  style.clipPath !== "none" ||
-                  (owned &&
-                    p !== element &&
-                    element.contains(p) &&
-                    regions.has(p) &&
-                    !p.matches("[role=status],[role=alert]"))
-                ) {
-                  visible = false;
-                  break;
-                }
-              }
-              const range = document.createRange();
-              range.selectNodeContents(node);
-              if (visible && range.getClientRects().length)
-                parts.push(node.textContent);
-            }
-            return parts.join(" ").replace(/\s+/g, " ").trim();
-          },
-        };
-        return {
-          url: location.href,
-          invalid: [
-            ...main.querySelectorAll("[aria-invalid=true],:user-invalid"),
-          ].some((field) =>
-            field.checkVisibility({
-              checkOpacity: true,
-              checkVisibilityCSS: true,
-            }),
-          ),
-          regions: [...regions].map((region) => ({
-            text: view.visibleText(region, true),
-            headings: [...region.querySelectorAll("h1,h2,h3,h4,[role=heading]")]
-              .filter(
-                (heading) =>
-                  regions.has(heading.parentElement) &&
-                  heading.parentElement === region,
-              )
-              .map((heading) => view.visibleText(heading)),
-          })),
-        };
-      });
+      const snapshot = await page.evaluate(receiptRegions);
       if (!trustedUrl(snapshot.url) || !trustedUrl(page.url()))
         return result("unknown");
       if (snapshot.url !== page.url()) continue;

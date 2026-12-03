@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { receiptRegions } from "./receipt-regions.mjs";
 // This adapter drives the same public, mobile calendar a family uses. It has no agency API credentials.
 const bookingUrl = "https://elderlysaviorhc.com/book-now";
 const widget = "#calendarAppointmentBookingMain";
@@ -78,96 +79,7 @@ async function observeReceipt(page, start) {
   for (let sample = 0; sample <= 60; sample++) {
     if (!trustedReceiptUrl(page.url())) return receiptResult("unknown");
     try {
-      const snapshot = await page.evaluate((widget) => {
-        const root = document.querySelector(widget);
-        const scope = root || document.body;
-        if (!scope) return { url: location.href, regions: [] };
-        const boundaries =
-          "main, [role=main], section, article, [role=dialog], [role=status], [role=alert]";
-        const regions = new Set(scope.querySelectorAll(boundaries));
-        if (root) regions.add(root);
-        // A plain div wrapping a receipt heading is also a region, never the whole body.
-        const headings = scope.querySelectorAll(
-          "h1,h2,h3,h4,h5,h6,[role=heading]",
-        );
-        for (const heading of headings) {
-          const parent = heading.parentElement;
-          if (parent !== document.body && parent !== document.documentElement)
-            regions.add(
-              parent.matches("header") ? parent.closest(boundaries) : parent,
-            );
-        }
-        regions.delete(null);
-        const excluded =
-          "footer,nav,aside,[role=contentinfo],[role=navigation],script,style,template,noscript,[hidden],[aria-hidden=true],[inert]";
-        const rendered = {
-          text(element, owned = false) {
-            const walker = document.createTreeWalker(
-              element,
-              NodeFilter.SHOW_TEXT,
-            );
-            const parts = [];
-            for (let node; (node = walker.nextNode());) {
-              if (!node.textContent.trim()) continue;
-              let visible = true;
-              for (let p = node.parentElement; p; p = p.parentElement) {
-                const style = getComputedStyle(p);
-                if (
-                  p.matches(excluded) ||
-                  style.display === "none" ||
-                  style.visibility !== "visible" ||
-                  Number(style.opacity) === 0 ||
-                  style.contentVisibility === "hidden" ||
-                  style.clip !== "auto" ||
-                  style.clipPath !== "none" ||
-                  (owned &&
-                    p !== element &&
-                    element.contains(p) &&
-                    regions.has(p) &&
-                    !p.matches("[role=status],[role=alert]"))
-                ) {
-                  visible = false;
-                  break;
-                }
-              }
-              const range = document.createRange();
-              range.selectNodeContents(node);
-              if (visible && range.getClientRects().length)
-                parts.push(node.textContent);
-            }
-            return parts.join(" ").replace(/\s+/g, " ").trim();
-          },
-        };
-        return {
-          url: location.href,
-          invalid:
-            root &&
-            [
-              ...root.querySelectorAll("[aria-invalid=true], :user-invalid"),
-            ].some((field) =>
-              field.checkVisibility({
-                checkOpacity: true,
-                checkVisibilityCSS: true,
-              }),
-            ),
-          regions: [...regions].map((region) => {
-            const text = rendered.text(region, true);
-            const confirmed = [
-              ...region.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]"),
-            ].some((heading) => {
-              let owner = heading.parentElement;
-              while (owner && !regions.has(owner)) owner = owner.parentElement;
-              return (
-                owner === region &&
-                /^(?:your )?(?:appointment|meeting|booking|consultation) (?:is |has been )?confirmed[!.]?$/i.test(
-                  rendered.text(heading),
-                )
-              );
-            });
-            return { text, confirmed, widget: !!root };
-          }),
-        };
-      }, widget);
+      const snapshot = await page.evaluate(receiptRegions, widget);
       if (!trustedReceiptUrl(snapshot.url) || !trustedReceiptUrl(page.url()))
         return receiptResult("unknown");
       if (snapshot.url !== page.url()) continue;
@@ -176,9 +88,14 @@ async function observeReceipt(page, start) {
       let rejected = Boolean(snapshot.invalid);
       for (const region of snapshot.regions) {
         const text = normalize(region.text);
+        const headingConfirmed = region.headings.some((heading) =>
+          /^(?:your )?(?:appointment|meeting|booking|consultation) (?:is |has been )?confirmed[!.]?$/i.test(
+            heading,
+          ),
+        );
         if (
-          !region.widget &&
-          !region.confirmed &&
+          !snapshot.widget &&
+          !headingConfirmed &&
           !/\b(?:appointment|meeting|booking|consultation)\b/i.test(text)
         )
           continue;
@@ -200,7 +117,7 @@ async function observeReceipt(page, start) {
             (times.length === 2 &&
               times[1] === timeFormat.format(new Date(+start + 30 * 60_000))));
         confirmed ||=
-          region.confirmed &&
+          headingConfirmed &&
           dates.some((date) =>
             new RegExp(`(?:^|[^\\w])${date}(?=$|[^\\w])`).test(text),
           ) &&
