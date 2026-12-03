@@ -1,9 +1,8 @@
 import { parseOutreachResult } from "@/lib/outreach";
+import { PayloadTooLarge, readBoundedJson } from "@/lib/read-bounded-json";
 import { isSameOriginRequest } from "@/lib/request-origin";
 
 type Capability = { requestId: string; readKey: string };
-
-class BodyTooLarge extends Error {}
 
 function response(body: unknown, status = 200) {
   return Response.json(body, {
@@ -21,40 +20,6 @@ function isJson(headers: Headers): boolean {
 
 function cancelBody(body: ReadableStream<Uint8Array> | null) {
   void body?.cancel().catch(() => {});
-}
-
-async function boundedJson(
-  body: ReadableStream<Uint8Array> | null,
-  maxBytes: number,
-  signal?: AbortSignal,
-): Promise<unknown> {
-  if (!body) throw new Error("Missing body");
-  const reader = body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let size = 0;
-  let text = "";
-  let onAbort = () => {};
-  const aborted = new Promise<never>((_, reject) => {
-    onAbort = () => reject(signal?.reason);
-    signal?.addEventListener("abort", onAbort, { once: true });
-    if (signal?.aborted) onAbort();
-  });
-  try {
-    while (true) {
-      const { value, done } = await Promise.race([reader.read(), aborted]);
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) throw new BodyTooLarge();
-      text += decoder.decode(value, { stream: true });
-    }
-    return JSON.parse(text + decoder.decode()) as unknown;
-  } catch (error) {
-    void reader.cancel().catch(() => {});
-    throw error;
-  } finally {
-    signal?.removeEventListener("abort", onAbort);
-    reader.releaseLock();
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -84,16 +49,18 @@ export async function POST(request: Request) {
 
   let capability: Capability | null;
   try {
-    capability = parseCapability(await boundedJson(request.body, 1024));
+    capability = parseCapability(
+      await readBoundedJson(request, 1024, { fatal: true }),
+    );
   } catch (error) {
+    const oversized = error instanceof PayloadTooLarge;
     return response(
       {
-        error:
-          error instanceof BodyTooLarge
-            ? "Request payload is too large."
-            : "Invalid capability request.",
+        error: oversized
+          ? "Request payload is too large."
+          : "Invalid capability request.",
       },
-      error instanceof BodyTooLarge ? 413 : 400,
+      oversized ? 413 : 400,
     );
   }
   if (!capability)
@@ -119,7 +86,10 @@ export async function POST(request: Request) {
         return response({ error: "Outreach result is not available." }, 404);
       throw new Error("Unavailable upstream");
     }
-    const payload = await boundedJson(upstream.body, 256 * 1024, signal);
+    const payload = await readBoundedJson(upstream, 256 * 1024, {
+      fatal: true,
+      signal,
+    });
     if (!isRecord(payload)) throw new Error("Invalid result");
     const { state, updatedAt, findings, nextSteps } = payload;
     for (const [items, max] of [

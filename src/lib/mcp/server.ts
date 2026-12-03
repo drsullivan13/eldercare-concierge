@@ -1,5 +1,6 @@
 import { careDetails } from "./consultation-email";
 import { redactCredentials } from "./redact-credentials";
+import { PayloadTooLarge, readBoundedJson } from "@/lib/read-bounded-json";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
@@ -96,42 +97,6 @@ const write = {
   idempotentHint: false,
   openWorldHint: false,
 } satisfies ToolAnnotations;
-
-class BodyTooLarge extends Error {}
-
-async function readJson(
-  message: Request | Response,
-  maxBytes: number,
-  signal: AbortSignal,
-): Promise<unknown> {
-  if (Number(message.headers.get("content-length")) > maxBytes) {
-    void message.body?.cancel().catch(() => {});
-    throw new BodyTooLarge();
-  }
-  if (!message.body) throw new Error("Missing body");
-  const reader = message.body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let size = 0;
-  let text = "";
-  const cancel = () => void reader.cancel().catch(() => {});
-  signal.addEventListener("abort", cancel, { once: true });
-  try {
-    for (;;) {
-      signal.throwIfAborted();
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) throw new BodyTooLarge();
-      text += decoder.decode(value, { stream: true });
-    }
-    signal.throwIfAborted();
-    return JSON.parse(text + decoder.decode());
-  } finally {
-    signal.removeEventListener("abort", cancel);
-    cancel();
-    reader.releaseLock();
-  }
-}
 
 function toolResult(data: Record<string, unknown>): CallToolResult {
   return {
@@ -268,7 +233,10 @@ async function callFirstWeek(
       return unavailable(name);
     }
     const envelope = JSONRPCResultResponseSchema.safeParse(
-      await readJson(response, maxResultBodySize, deadline),
+      await readBoundedJson(response, maxResultBodySize, {
+        fatal: true,
+        signal: deadline,
+      }),
     );
     if (!envelope.success || envelope.data.id !== requestId)
       return unavailable(name);
@@ -592,9 +560,12 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
 
   let input: unknown;
   try {
-    input = await readJson(request, maxRequestBodySize, request.signal);
+    input = await readBoundedJson(request, maxRequestBodySize, {
+      fatal: true,
+      signal: request.signal,
+    });
   } catch (error) {
-    return error instanceof BodyTooLarge
+    return error instanceof PayloadTooLarge
       ? rpcError(413, -32000, "Request body must not exceed 65536 bytes.")
       : rpcError(400, -32700, "Invalid JSON.");
   }

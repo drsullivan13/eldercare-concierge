@@ -1,5 +1,6 @@
 import { familyScenarios } from "@/lib/home-care-rehearsal";
 import { getProviderEntry } from "@/lib/markets";
+import { PayloadTooLarge, readBoundedJson } from "@/lib/read-bounded-json";
 import { isSameOriginRequest } from "@/lib/request-origin";
 import { bookingAdmin } from "@/lib/supabase/booking-admin";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
@@ -20,31 +21,6 @@ const BRIEF_KEYS = [
   "outstandingQuestions",
 ];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-class BodyTooLarge extends Error {}
-
-async function readBody(request: Request): Promise<unknown> {
-  if (!request.body) throw new Error("Missing body");
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let bytes = 0;
-  let text = "";
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > MAX_BODY_BYTES) throw new BodyTooLarge();
-      text += decoder.decode(value, { stream: true });
-    }
-    return JSON.parse(text + decoder.decode()) as unknown;
-  } catch (error) {
-    void reader.cancel().catch(() => {});
-    throw error;
-  } finally {
-    reader.releaseLock();
-  }
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -175,9 +151,9 @@ async function serve(request: Request, write: boolean) {
     if (write) {
       let body: unknown;
       try {
-        body = await readBody(request);
+        body = await readBoundedJson(request, MAX_BODY_BYTES, { fatal: true });
       } catch (error) {
-        return error instanceof BodyTooLarge
+        return error instanceof PayloadTooLarge
           ? send({ error: "Request payload is too large." }, 413)
           : send({ error: "Invalid JSON payload." }, 400);
       }
