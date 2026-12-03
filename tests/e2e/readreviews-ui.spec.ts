@@ -8,31 +8,7 @@ import {
 import { publicExperience } from "../../src/lib/public-experience";
 import type { LocationResearchResponse } from "../../src/lib/location-research-types";
 import type { IndividualReviewsResponse } from "../../src/lib/individual-reviews";
-
-async function search(page: Page, zip: string, name: string) {
-  await page.goto("/dashboard?demo=1");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "Find in-home care for your family.",
-  );
-  await page
-    .getByRole("combobox", { name: "Care type", exact: true })
-    .selectOption("all");
-
-  await page.getByRole("textbox", { name: "Search ZIP code" }).fill(zip);
-  await page
-    .getByRole("combobox", { name: "Search radius" })
-    .selectOption("50");
-  await page
-    .locator("form.quick-search")
-    .getByRole("button", { name: "Find care" })
-    .click();
-  await page.getByRole("button", { name: "Filters", exact: true }).click();
-  await page.getByRole("combobox", { name: "Provider or town" }).fill(name);
-  await page
-    .getByRole("button", { name: "Apply filters", exact: true })
-    .click();
-  await expect(page.locator(".result-skeleton")).toHaveCount(0);
-}
+import { searchByProviderName as search } from "./search-by-provider-name";
 
 async function checkLayout(page: Page) {
   const widths = await page.evaluate(() => ({

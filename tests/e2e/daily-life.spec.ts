@@ -2,31 +2,12 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import type { SearchProvider, SearchResponse } from "../../src/lib/providers";
 import type { LocationResearchResponse } from "../../src/lib/location-research-types";
 import type { NursingStaffingResearch } from "../../src/lib/nursing-staffing-types";
+import { searchByProviderName } from "./search-by-provider-name";
 
 test.describe.configure({ timeout: 180_000 });
 
 async function openProfile(page: Page, provider: SearchProvider, zip: string) {
-  await page.goto("/dashboard?demo=1");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "Find in-home care for your family.",
-  );
-  await page
-    .getByRole("combobox", { name: "Care type", exact: true })
-    .selectOption("all");
-
-  await page.getByRole("textbox", { name: "Search ZIP code" }).fill(zip);
-  await page
-    .getByRole("combobox", { name: "Search radius" })
-    .selectOption("50");
-  await page
-    .locator("form.quick-search")
-    .getByRole("button", { name: "Find care" })
-    .click();
-  await page.getByRole("button", { name: "Filters", exact: true }).click();
-  await page.getByPlaceholder("Search by name or town").fill(provider.name);
-  await page
-    .getByRole("button", { name: "Apply filters", exact: true })
-    .click();
+  await searchByProviderName(page, zip, provider.name);
   const card = page.locator("article.provider-card").filter({
     has: page.getByRole("button", { name: provider.name, exact: true }),
   });
