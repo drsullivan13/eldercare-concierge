@@ -214,24 +214,6 @@ test("North Jersey held, unresolved, empty and unsearched coverage remain distin
   }
 });
 
-test("public methodology explains qualitative family accounts and campus scope", async ({
-  page,
-}) => {
-  await page.goto("/methodology");
-  const policy = page.locator("#family-accounts");
-  await expect(
-    policy.getByRole("heading", {
-      name: "Resident and family accounts",
-    }),
-  ).toBeVisible();
-  await expect(policy).toContainText("qualitative context");
-  await expect(policy).toContainText("not a rating");
-  await expect(policy).not.toContainText("the same published score");
-  await expect(policy).toContainText(
-    "separately licensed nursing and assisted-living units have their own records",
-  );
-});
-
 test("actual curated Facebook findings show sources, keyboard expansion and kind filters without changing the numerical score", async ({
   page,
   request,

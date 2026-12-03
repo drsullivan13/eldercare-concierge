@@ -35,7 +35,7 @@ test("public pages, research downloads and loaded client scripts keep scoring de
     "original platform averages and review counts remain visible",
   );
   await expect(page.locator("main")).not.toContainText(
-    /square root|weighted|threshold|EXPERIENCE V2|scores tie|five each/i,
+    /square root|weighted|threshold|EXPERIENCE V2|scores tie|same published score|five each/i,
   );
   await page.goto("/dashboard?demo=1");
   await page
