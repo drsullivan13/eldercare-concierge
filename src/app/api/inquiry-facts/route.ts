@@ -1,4 +1,5 @@
 import { PayloadTooLarge, readBoundedJson } from "@/lib/read-bounded-json";
+import { privateCookieJson as response } from "@/lib/private-cookie-json";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import { isSameOriginRequest } from "@/lib/request-origin";
 import {
@@ -8,11 +9,6 @@ import {
 } from "@/lib/inquiry-facts";
 
 export const dynamic = "force-dynamic";
-function response(body: unknown, status = 200, headers = new Headers()) {
-  headers.set("Cache-Control", "private, no-store, max-age=0");
-  headers.set("Vary", "Cookie");
-  return Response.json(body, { status, headers });
-}
 async function authenticate(headers: Headers) {
   if (!isSupabaseConfigured())
     return {

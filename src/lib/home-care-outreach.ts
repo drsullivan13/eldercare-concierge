@@ -1,4 +1,5 @@
 import type { Provider } from "./providers";
+import { keys, object } from "./outreach-validation";
 
 type SuitableInterview = {
   status: "completed";
@@ -44,20 +45,17 @@ export const HOME_CARE_INTERVIEW_LABELS = {
   reschedule: "Needs rescheduling",
 } as const;
 
-function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function keys(value: Record<string, unknown>, allowed: string[]) {
-  return Object.keys(value).every((key) => allowed.includes(key));
-}
-
 function text(value: unknown, max: number, min = 0): value is string {
   return (
     typeof value === "string" &&
     value.length <= max &&
     value.trim().length >= min &&
-    !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)
+    ![...value].some((char) => {
+      const code = char.charCodeAt(0);
+      return (
+        code === 0x7f || (code < 0x20 && ![0x09, 0x0a, 0x0d].includes(code))
+      );
+    })
   );
 }
 

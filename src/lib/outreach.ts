@@ -1,3 +1,5 @@
+import { keys, object } from "./outreach-validation";
+
 export type OutreachProvider = {
   providerId: string;
   providerName: string;
@@ -39,14 +41,6 @@ const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const READ_KEY = /^[0-9a-f]{64}$/i;
 const RANK = { requested: 0, opened: 1, connected: 2, completed: 3, failed: 3 };
-
-function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function keys(value: Record<string, unknown>, allowed: string[]) {
-  return Object.keys(value).every((key) => allowed.includes(key));
-}
 
 function text(value: unknown, max: number, min = 0): value is string {
   return (
