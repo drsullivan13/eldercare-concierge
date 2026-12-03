@@ -3,8 +3,11 @@ import test, { type TestContext } from "node:test";
 import { runInNewContext } from "node:vm";
 import { NextRequest } from "next/server";
 import { GET, HEAD, POST } from "../src/app/first-week-office-reply/route";
+import {
+  officeReplyOrigin as origin,
+  officeReplyRequest,
+} from "./helpers/office-reply";
 
-const origin = "https://eldercare-concierge-one.vercel.app";
 const path = "/first-week-office-reply";
 const endpoint = origin + path;
 const backend =
@@ -55,18 +58,7 @@ function request(
   headers?: HeadersInit,
   url = endpoint,
 ) {
-  const allHeaders = new Headers({
-    origin,
-    "content-type": "application/json",
-  });
-  new Headers(headers).forEach((value, key) => allHeaders.set(key, value));
-  const init = {
-    method: "POST",
-    headers: allHeaders,
-    body,
-    duplex: "half" as const,
-  };
-  return new Request(url, init);
+  return officeReplyRequest(url, body, headers);
 }
 
 function security(response: Response) {

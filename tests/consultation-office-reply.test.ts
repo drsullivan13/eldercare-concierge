@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GET, HEAD, POST } from "../src/app/consultation-office-reply/route";
+import {
+  officeReplyOrigin as origin,
+  officeReplyRequest,
+} from "./helpers/office-reply";
 
-const origin = "https://eldercare-concierge-one.vercel.app";
 const endpoint = origin + "/consultation-office-reply";
 const backend =
   "https://bewwwrokhfowjmzqrglo.supabase.co/functions/v1/first-week-agent/consultation-office-reply";
@@ -23,18 +26,7 @@ function request(
   headers?: HeadersInit,
   url = endpoint,
 ) {
-  const allHeaders = new Headers({
-    origin,
-    "content-type": "application/json",
-  });
-  new Headers(headers).forEach((value, key) => allHeaders.set(key, value));
-  const init = {
-    method: "POST",
-    headers: allHeaders,
-    body,
-    duplex: "half" as const,
-  };
-  return new Request(url, init);
+  return officeReplyRequest(url, body, headers);
 }
 
 function security(response: Response) {
