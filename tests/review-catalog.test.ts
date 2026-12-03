@@ -119,36 +119,6 @@ test("sources distinguish reported ratings from acquired original records", () =
   }
 });
 
-test("the real 38-count mixed listing supplies four exact nursing accounts, not 38", () => {
-  const record = getReviewCatalog("cms-225281")!;
-  const source = record.sources.find((s) =>
-    s.url.endsWith("/skilled-nursing-facility-at-north-hill-the"),
-  )!;
-  assert.equal(source.reportedCount, 38);
-  assert.equal(source.retainedCount, 4);
-  assert.equal(source.pagesChecked, 1);
-  assert.match(
-    source.scopeNote ?? "",
-    /38 ratings across North Hill.*Pines Edge/,
-  );
-  assert.match(source.scopeNote ?? "", /four accounts shown.*Pines Edge rehab/);
-  assert.match(
-    source.scopeNote ?? "",
-    /broader source.*not.*nursing-unit rating.*score/,
-  );
-  assert.doesNotMatch(
-    source.scopeNote ?? "",
-    /release only|do not assign|copy its aggregate/i,
-  );
-  assert.equal(
-    record.accounts.filter((a) => a.sourceId === source.id).length,
-    4,
-  );
-  assert.ok(
-    !record.accounts.some((a) => a.nativeReviewId === "mlc-external-301320"),
-  );
-});
-
 test("approved retained aliases resolve to one stable account with its original link history", () => {
   const aliases = JSON.parse(
     readFileSync(

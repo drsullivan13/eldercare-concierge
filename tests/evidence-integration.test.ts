@@ -61,12 +61,30 @@ test("the actual 38-rating mixed-campus source publishes only four explicit nurs
   )!;
   assert.equal(source.reportedCount, 38);
   assert.equal(source.retainedCount, 4);
-  assert.match(source.scopeNote ?? "", /campus|mixed.scope|Pines Edge/i);
+  assert.equal(source.pagesChecked, 1);
+  assert.match(
+    source.scopeNote ?? "",
+    /38 ratings across North Hill.*Pines Edge/,
+  );
+  assert.match(source.scopeNote ?? "", /four accounts shown.*Pines Edge rehab/);
+  assert.match(
+    source.scopeNote ?? "",
+    /broader source.*not.*nursing-unit rating.*score/,
+  );
+  assert.doesNotMatch(
+    source.scopeNote ?? "",
+    /release only|do not assign|copy its aggregate/i,
+  );
   assert.equal(
     catalog.accounts.filter((account) => account.sourceId === source.id).length,
     4,
   );
   assert.ok(catalog.notes.some((note) => /campus|Pines Edge/i.test(note)));
+  assert.ok(
+    !catalog.accounts.some(
+      (account) => account.nativeReviewId === "mlc-external-301320",
+    ),
+  );
   const detail = getLocationResearch(providerId, asOf);
   const originalIds = detail.sources
     .filter((original) => original.url === source.url)
