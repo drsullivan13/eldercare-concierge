@@ -14,7 +14,11 @@ const offices = [
 const email = "ada@example.test",
   id = "00000000-0000-4000-8000-000000000001";
 for (const { providerId, consentVersion } of offices) {
-  test(`public-form route scopes ${providerId} reads and approved terms to the account and office`, async () => {
+  test(`public-form route scopes ${providerId} reads and approved terms to the account and office`, async (t) => {
+    t.mock.timers.enable({
+      apis: ["Date"],
+      now: new Date("2027-01-31T16:00:00Z"),
+    });
     let verified = true;
     let anonymous = false;
     let signedIn = true;

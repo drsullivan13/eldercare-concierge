@@ -293,11 +293,13 @@ test("only 404 is relayed and upstream errors, redirects and media types stay pr
 });
 
 test("the ten-second deadline covers headers and stalled body reads", async (t) => {
-  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  let timeout = new AbortController();
   t.mock.method(AbortSignal, "timeout", (milliseconds: number) => {
     assert.equal(milliseconds, 10_000);
-    return timeout(20);
+    return timeout.signal;
   });
+  const upstreamStarted = Promise.withResolvers<void>();
+  const bodyRead = Promise.withResolvers<void>();
   let stalledBody = false;
   let cancelled = false;
   let body: ReadableStream<Uint8Array> | undefined;
@@ -312,10 +314,14 @@ test("the ten-second deadline covers headers and stalled body reads", async (t) 
           signal?.addEventListener("abort", () => reject(signal?.reason), {
             once: true,
           });
+          upstreamStarted.resolve();
         });
       body = new ReadableStream<Uint8Array>({
         start(controller) {
           controller.enqueue(encoder.encode('{"state":'));
+        },
+        pull() {
+          bodyRead.resolve();
         },
         cancel() {
           cancelled = true;
@@ -327,16 +333,21 @@ test("the ten-second deadline covers headers and stalled body reads", async (t) 
       );
     },
   );
-  const keepAlive = setTimeout(() => {}, 1000);
-  try {
-    assert.deepEqual(await invoke(request(), 503), retry);
-    assert.equal(signal?.aborted, true);
-    stalledBody = true;
-    assert.deepEqual(await invoke(request(), 503), retry);
-    assert.equal(signal?.aborted, true);
-    assert.equal(cancelled, true);
-    assert.equal(body?.locked, false);
-  } finally {
-    clearTimeout(keepAlive);
-  }
+  const headers = invoke(request(), 503);
+  await Promise.race([upstreamStarted.promise, headers]);
+  assert.equal(signal, timeout.signal);
+  timeout.abort(new DOMException("Deadline exceeded", "TimeoutError"));
+  assert.deepEqual(await headers, retry);
+  assert.equal(signal?.aborted, true);
+
+  stalledBody = true;
+  timeout = new AbortController();
+  const read = invoke(request(), 503);
+  await Promise.race([bodyRead.promise, read]);
+  assert.equal(signal, timeout.signal);
+  timeout.abort(new DOMException("Deadline exceeded", "TimeoutError"));
+  assert.deepEqual(await read, retry);
+  assert.equal(signal?.aborted, true);
+  assert.equal(cancelled, true);
+  assert.equal(body?.locked, false);
 });

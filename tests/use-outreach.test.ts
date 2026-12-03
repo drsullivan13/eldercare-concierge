@@ -21,6 +21,7 @@ type Harness = {
   reject: boolean;
   blockedStorage: boolean;
   demo: boolean;
+  ready: boolean;
   updates: number;
   openings: {
     url: string;
@@ -73,7 +74,7 @@ async function mount(
       loader: "tsx",
       contents: `
         import { createRoot } from "react-dom/client";
-        import { useState, useRef, useCallback } from "react";
+        import { useState, useRef, useCallback, useEffect } from "react";
         import { useOutreach } from "./src/hooks/use-outreach";
         import { OutreachEditor } from "./src/components/dashboard/outreach";
         import { createEmptyWorkspace, validateWorkspace } from "./src/lib/workspace";
@@ -136,6 +137,7 @@ async function mount(
             return true;
           }, [demo, revision]);
           h.api = useOutreach(workspace, update, ready, demo);
+          useEffect(() => { h.ready = ready; }, [ready]);
           h.demo = demo;
           h.workspace = workspace;
           h.setReady = setReady;
@@ -1076,7 +1078,7 @@ test("outreach hook refuses unsaved launches and untrusted parent detail", async
       window.__outreach.reject = false;
       window.__outreach.setReady(false);
     });
-    await page.waitForTimeout(20);
+    await page.waitForFunction(() => window.__outreach.ready === false);
     assert.equal(
       await page.evaluate(
         (p) => window.__outreach.api.launch(p, [], ""),
@@ -1085,7 +1087,7 @@ test("outreach hook refuses unsaved launches and untrusted parent detail", async
       false,
     );
     await page.evaluate(() => window.__outreach.setReady(true));
-    await page.waitForTimeout(20);
+    await page.waitForFunction(() => window.__outreach.ready);
     assert.equal(
       await page.evaluate(
         (p) => window.__outreach.api.launch(p, [], "Start"),
@@ -1278,14 +1280,12 @@ test("a late result cannot write after the workspace becomes unready", async () 
       (p) => window.__outreach.api.launch(p, [], "Ask"),
       provider,
     );
-    await page.evaluate(() => {
-      void window.__outreach.api.refresh();
-    });
+    const refreshing = page.evaluate(() => window.__outreach.api.refresh());
     await started;
     await page.evaluate(() => window.__outreach.setReady(false));
-    await page.waitForTimeout(20);
+    await page.waitForFunction(() => window.__outreach.ready === false);
     release();
-    await page.waitForTimeout(20);
+    await refreshing;
     assert.equal(
       await page.evaluate(
         () => window.__outreach.workspace.outreach?.[0].state,
@@ -1400,7 +1400,15 @@ test("failed records refresh manually and on focus, obey automatic backoff and s
     const page = await browser.newPage();
     let calls = 0;
     let unavailable = false;
-    let result = {
+    let result: Pick<
+      OutreachRecord,
+      | "state"
+      | "updatedAt"
+      | "findings"
+      | "nextSteps"
+      | "activity"
+      | "commitments"
+    > = {
       state: "failed",
       updatedAt: "2026-11-13T10:00:00.000Z",
       findings: ["Interrupted"],
@@ -1484,7 +1492,8 @@ test("failed records refresh manually and on focus, obey automatic backoff and s
       ...result,
       state: "completed",
       updatedAt: "2026-11-13T10:00:04.000Z",
-      ...{ activity: [], commitments: [] },
+      activity: [],
+      commitments: [],
     };
     await page.clock.fastForward(15_000);
     await page.waitForFunction(
