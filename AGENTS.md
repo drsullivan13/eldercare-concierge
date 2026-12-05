@@ -12,6 +12,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Read `CONTRIBUTING.md` for the code organization and check commands, `docs/architecture.md` for the application/data flow, and `GLOSSARY.md` for domain terms. Keep evidence meaning and source provenance intact when simplifying the UI. The full released Matt Pocock plugin is installed in this environment; its installation and review conventions are documented in the contributor guide.
 
+The backend is [harbor-backend](https://github.com/drsullivan13/harbor-backend): every `/api` request goes to `HARBOR_BACKEND_URL`, and the API, workers, booking robot and production migrations live there. Do not add Supabase functions, workers or production SQL here; `supabase/` keeps only `schema.sql` and the concierge inbox preview migrations.
+
 ## Coordinate coding work through local Droid agents
 
 The coordinating agent delegates every coding task, including small fixes, to local Factory Droid agents when available. An assigned Droid implements its bounded task directly. The coordinator manages further delegation. Choose a plain prompt for straightforward assignments and research. Use `/poteto-mode` when its roles help with complex implementation or review. Droid supports automatic model routing with `droid exec --model auto --auto medium --cwd "$PWD" "<research task>"`. The coordinating agent owns the result: inspect the code, define acceptance criteria, give each agent a bounded scope, and review the combined changes. Run independent tasks in parallel with separate file ownership. Assign a follow-up implementation or independent review when gaps remain.

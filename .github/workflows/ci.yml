@@ -24,7 +24,7 @@ jobs:
           fetch-depth: 0
           filter: blob:none
       - id: scope
-        run: node scripts/ci/selection.mjs plan
+        run: bun scripts/ci/selection.mjs plan
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -53,7 +53,7 @@ jobs:
         with: *checkout-options
       - uses: ./.github/actions/install-dependencies
       - run: bunx playwright install --with-deps --only-shell chromium
-      - run: node scripts/ci/selection.mjs unit
+      - run: bun scripts/ci/selection.mjs unit
   build-browser:
     needs: selection
     if: needs.selection.outputs.browser == 'true'
@@ -74,7 +74,7 @@ jobs:
       - run: bunx playwright install --with-deps --only-shell chromium
       - run: bun run build
       - id: browser-e2e
-        run: node scripts/ci/selection.mjs browser
+        run: bun scripts/ci/selection.mjs browser
         env:
           PLAYWRIGHT_START_SERVER: "1"
           BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
