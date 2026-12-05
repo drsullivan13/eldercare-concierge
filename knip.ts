@@ -13,19 +13,13 @@ const config: KnipConfig = {
     "scripts/office-evidence-review.ts",
     "scripts/release-activated-insights-office-directory.ts",
     "scripts/release-home-care-office-identifiers.ts",
-    "supabase/functions/research-collector/index.ts",
   ],
   project: [
     "*.{ts,mjs}",
     "src/**/*.{ts,tsx}",
     "tests/**/*.{ts,tsx}",
     "scripts/**/*.{ts,mjs}",
-    "supabase/functions/**/*.ts",
   ],
-  // Knip reads Deno's `npm:@supabase/supabase-js@2.119.0` protocol as an
-  // unlisted package named `npm`. Deno resolves that import through deno.lock;
-  // the actual @supabase/supabase-js dependency remains audited normally.
-  ignoreDependencies: ["npm"],
 };
 
 export default config;
