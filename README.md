@@ -31,12 +31,12 @@ The [regional workflow](docs/region-workflow.md) covers refreshing source data, 
 - Research filters, category-specific score sorting, and a property overview with rooms, pricing, amenities and attributed resident or family accounts. Facebook and unrated filters plus a downloadable 521-location checklist make research gaps visible.
 - Three-option comparison, research notes, task creation/completion/deletion and Markdown plan export.
 - A configured Supabase database where each signed-in user can access only their own `user_workspaces` row. Account UI is off unless the build enables it; no service-role key is used by the app.
-- A private research collection service with a 521-record registry, source coverage, daily CMS checks, retries, request budgets and a review queue. A completed Yelp evaluation checked listing identity and API access without retaining review content; Yelp collection is now paused under the free-sources-only plan.
+- Research collection moved to harbor-backend's catalog refresh script; the 521-record registry and source coverage ship with the backend catalog. Yelp collection stays paused under the free-sources-only plan.
 - A strict CSV importer for Facebook research batches, plus 31 curated findings across 10 locations in the Reviews tab. Promotion, recommendations, tours and resident/family accounts are labeled separately; 32 unresolved or unsuitable observations remain withheld. Facebook findings never change scores.
 
 Published offerings and consumer reviews are a research snapshot. Current vacancies and personalized prices still require confirmation. Individual caregivers have not been vetted, reference checks have not been completed, and no automated social-review feeds are connected. The consumer experience index summarizes eligible published ratings; clinical and regulatory evidence remains separate. See [location research coverage](docs/location-research.md) and [the score policy](docs/experience-score.md).
 
-Collection setup and operating queries are in [research automation](docs/research-automation.md). Read [the Facebook publication audit](docs/facebook-publication.md) for the current editorial selection and [the pilot import review](docs/facebook-pilot-review.md) for the original private batch, and [data access](docs/data-access.md) for the requirements and inquiry draft for licensed review analysis.
+The scheduled research collector was retired; its source adapters live in [harbor-backend](https://github.com/drsullivan13/harbor-backend). Read [the Facebook publication audit](docs/facebook-publication.md) for the current editorial selection and [the pilot import review](docs/facebook-pilot-review.md) for the original private batch, and [data access](docs/data-access.md) for the requirements and inquiry draft for licensed review analysis.
 
 For a code walkthrough and development checks, start with [CONTRIBUTING](CONTRIBUTING.md), [the architecture map](docs/architecture.md), and [the documentation index](docs/README.md).
 
@@ -120,7 +120,10 @@ For E2E tests, start the production server first, or use `PLAYWRIGHT_START_SERVE
 - `src/hooks/use-workspace.ts`: separate local-demo and cloud persistence paths.
 - `src/app/api/workspace/`: authenticated workspace reads/writes.
 - `supabase/schema.sql`: database setup and owner policies, applied to the dedicated Harbor project.
-- `supabase/research-*.sql` and `supabase/functions/`: private collection queue, single-use worker authentication, CMS collector and Yelp capability checks.
+- `supabase/migrations/`: only the concierge inbox preview migrations (see [preview setup](docs/concierge-inbox/preview-setup.md)).
+
+The API, workers, booking robot, catalog refresh and every production database migration live in [harbor-backend](https://github.com/drsullivan13/harbor-backend). This repository holds no Supabase functions, workers or production SQL.
+
 - `scripts/import-research.ts`: dry-run validation and optional private staging of research-kit CSVs.
 - `tests/`: data, security-boundary and browser-flow tests.
 

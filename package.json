@@ -11,8 +11,7 @@
     "test": "tsx --test --test-concurrency=2 tests/*.test.ts",
     "test:e2e": "playwright test",
     "format": "prettier --write src scripts tests docs README.md next.config.ts playwright.config.ts knip.ts",
-    "hooks:install": "lefthook install",
-    "worker:bookings": "node scripts/public-form/worker.mjs"
+    "hooks:install": "lefthook install"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
