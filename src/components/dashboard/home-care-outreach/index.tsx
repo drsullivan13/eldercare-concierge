@@ -205,9 +205,8 @@ export function HomeCareOutreach({
     <section className={styles.workflow} aria-labelledby={`${uid}-title`}>
       <h3 id={`${uid}-title`}>Agency interview & in-home introduction</h3>
       <p>
-        Your family contacts the agency and records what actually happens. This
-        is separate from voice rehearsal. Harbor does not send, dial or book
-        anything.
+        Your family contacts the agency and records what actually happens.
+        Harbor does not send, dial or book anything.
       </p>
       {action && (
         <p className={styles.next}>
@@ -420,7 +419,7 @@ export function HomeCareOutreachPlan({
       aria-label="Agency interviews and introductions"
     >
       <h2>Agency interviews & introductions</h2>
-      <p>Actual family-recorded activity, separate from voice rehearsal.</p>
+      <p>Actual family-recorded activity.</p>
       {Object.entries(records).map(([id, record]) => {
         const action = homeCareNextAction(record);
         return (

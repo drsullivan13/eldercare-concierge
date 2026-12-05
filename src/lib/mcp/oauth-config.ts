@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { backendOrigin } from "@/lib/backend";
 
 export const scopeDescriptions = {
   "harbor:first-week:read":
@@ -32,7 +33,7 @@ export const scopeDescriptions = {
     "Stop looking for more care for this week at your direction, without requesting cancellation of any care already booked.",
 } as const;
 
-export const scopes = Object.keys(
+const scopes = Object.keys(
   scopeDescriptions,
 ) as (keyof typeof scopeDescriptions)[];
 const scope = z.enum(scopes);
@@ -47,12 +48,15 @@ const claude = {
   redirect: "https://claude.ai/api/mcp/auth_callback",
 };
 
-function exactHttps(value: string | undefined, originOnly = false) {
+function exactUrl(value: string | undefined, originOnly = false) {
   if (!value || value.length > 2048) return null;
   try {
     const url = new URL(value);
+    const loopback =
+      url.protocol === "http:" &&
+      ["localhost", "127.0.0.1"].includes(url.hostname);
     if (
-      url.protocol !== "https:" ||
+      (url.protocol !== "https:" && !loopback) ||
       url.username ||
       url.password ||
       value.includes("#")
@@ -65,48 +69,24 @@ function exactHttps(value: string | undefined, originOnly = false) {
   }
 }
 
-function isPublishableKey(key: string) {
-  if (/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) return true;
-  if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(key)) return false;
-  try {
-    // Legacy project keys are only eligible if they declare the anon role.
-    const claims = JSON.parse(
-      Buffer.from(key.split(".")[1], "base64url").toString("utf8"),
-    );
-    return claims?.role === "anon";
-  } catch {
-    return false;
-  }
-}
-
+/** Consent runs on this site (HARBOR_MCP_ORIGIN); the backend issues codes and tokens for its own issuer and resource. */
 export function oauthConfig() {
-  const harbor = exactHttps(process.env.HARBOR_MCP_ORIGIN, true);
-  const supabase = exactHttps(process.env.NEXT_PUBLIC_SUPABASE_URL, true);
-  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  const brokerKey = process.env.HARBOR_MCP_BROKER_KEY ?? "";
-  const encoded = process.env.HARBOR_MCP_OAUTH_KEY ?? "";
+  const origin = exactUrl(process.env.HARBOR_MCP_ORIGIN, true);
+  const issuer = exactUrl(process.env.HARBOR_MCP_ISSUER, true);
+  const resource = exactUrl(process.env.HARBOR_MCP_RESOURCE);
+  const backend = backendOrigin();
   if (
     process.env.NEXT_PUBLIC_ENABLE_ACCOUNTS !== "true" ||
-    !harbor ||
-    !supabase ||
-    !publishableKey ||
-    !isPublishableKey(publishableKey) ||
-    !/^[A-Za-z0-9_-]{43}$/.test(brokerKey) ||
-    !/^(?:[A-Za-z0-9+/]{43}=|[A-Za-z0-9_-]{43})$/.test(encoded)
-  )
-    return null;
-  const key = Buffer.from(encoded, "base64");
-  if (
-    key.length !== 32 ||
-    ![key.toString("base64"), key.toString("base64url")].includes(encoded) ||
-    Buffer.from(brokerKey, "base64url").toString("base64url") !== brokerKey ||
-    brokerKey === key.toString("base64url")
+    !origin ||
+    !issuer ||
+    !resource ||
+    !backend
   )
     return null;
 
   const clients = new Map([["harbor-claude", claude]]);
   const callback = process.env.HARBOR_MCP_CHATGPT_REDIRECT_URI;
-  const chatgpt = exactHttps(callback);
+  const chatgpt = exactUrl(callback);
   if (
     callback &&
     (!chatgpt ||
@@ -120,13 +100,10 @@ export function oauthConfig() {
     clients.set("harbor-chatgpt", { name: "ChatGPT", redirect: chatgpt.href });
 
   return {
-    origin: harbor.origin,
-    issuer: `${harbor.origin}/api/mcp-auth`,
-    resource: `${harbor.origin}/api/mcp`,
-    supabase: supabase.origin,
-    publishableKey,
-    brokerKey,
-    key,
+    origin: origin.origin,
+    issuer: issuer.origin,
+    resource: resource.href,
+    backend,
     clients,
   };
 }

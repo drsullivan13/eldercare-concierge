@@ -8,7 +8,6 @@ import {
   validateWorkspace,
   type Workspace,
 } from "../src/lib/workspace";
-import { nextWorkspaceRevision } from "../src/lib/account-workspace";
 import {
   homeCareProvider as provider,
   suitableHomeCareInterview as suitable,
@@ -94,27 +93,9 @@ test(
         status: "todo",
       },
     ];
-    legacy.outreach = [
-      {
-        brief: {
-          providerId: "facility",
-          providerName: "Existing facility",
-          phone: "",
-          requestId: "33333333-3333-4333-8333-333333333333",
-          readKey: "ab".repeat(32),
-          topics: ["Pricing"],
-          question: "What are the fees?",
-        },
-        state: "completed",
-        findings: ["A rehearsal only"],
-        nextSteps: [],
-        createdAt: "2026-11-13T00:00:00.000Z",
-        updatedAt: "2026-11-13T00:00:01.000Z",
-      },
-    ];
     workspaces.set(A, {
       workspace: legacy,
-      revision: "2026-11-14T00:00:00.000001+00:00",
+      revision: "1",
     });
     const writes: { owner: string; workspace: Workspace }[] = [];
     const errors: string[] = [];
@@ -143,8 +124,11 @@ test(
           status: 503,
           json: { error: "Test save unavailable" },
         });
-      const revision = nextWorkspaceRevision(body.expectedRevision);
-      const workspace = { ...body.workspace, updatedAt: revision };
+      const revision = String(Number(body.expectedRevision ?? 0) + 1);
+      const workspace = {
+        ...body.workspace,
+        updatedAt: new Date().toISOString(),
+      };
       workspaces.set(owner, { workspace, revision });
       writes.push({ owner, workspace });
       return route.fulfill({ json: { owner, revision, workspace } });
@@ -199,7 +183,6 @@ test(
         }, provider.id),
         "confirmed",
       );
-      assert.deepEqual(workspaces.get(A)!.workspace.outreach, legacy.outreach);
       assert.deepEqual(workspaces.get(A)!.workspace.tasks, legacy.tasks);
       assert.deepEqual(workspaces.get(A)!.workspace.notes, legacy.notes);
       const before = writes.length;

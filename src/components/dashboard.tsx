@@ -41,8 +41,6 @@ import { ACCOUNTS_ENABLED } from "@/lib/features";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { fetchSearchProvider, useCareSearch } from "@/hooks/use-care-search";
 import { useSavedProviders } from "@/hooks/use-saved-providers";
-import { useOutreach } from "@/hooks/use-outreach";
-import type { OutreachProvider, OutreachRecord } from "@/lib/outreach";
 import { createClient } from "@/lib/supabase/client";
 import {
   type Provider,
@@ -61,12 +59,7 @@ import {
   HomeCareOutreach,
   HomeCareOutreachPlan,
 } from "./dashboard/home-care-outreach";
-import { OutreachEditor, OutreachHistory } from "./dashboard/outreach";
-import {
-  AccountOutreachHistory,
-  accountOutreachUnavailable,
-  type AccountOutreachBrief,
-} from "./dashboard/account-outreach";
+import { AccountOutreachHistory } from "./dashboard/account-outreach";
 import { ComparisonTray, useComparison } from "./dashboard/compare-dialog";
 import { ProfileDialog } from "./dashboard/profile-dialog";
 import { DemoImportDialog } from "./dashboard/demo-import-dialog";
@@ -97,12 +90,10 @@ const NAV = [
 ] as const;
 export function Dashboard({
   demo,
-  accountOutreachAvailable = false,
   consultationOffice,
   consultationWindow,
 }: {
   demo: boolean;
-  accountOutreachAvailable?: boolean;
   consultationOffice?: Provider;
   consultationWindow?: ConsultationWindow;
 }) {
@@ -128,7 +119,6 @@ export function Dashboard({
     <WorkspaceDashboard
       key={`${demo ? "demo" : state.owner}:${workspaceVersion}:${consultationOffice?.id ?? ""}`}
       demo={demo}
-      accountOutreachAvailable={accountOutreachAvailable}
       consultationOffice={consultationOffice}
       consultationWindow={consultationWindow}
       state={state}
@@ -138,14 +128,12 @@ export function Dashboard({
 }
 function WorkspaceDashboard({
   demo,
-  accountOutreachAvailable,
   consultationOffice,
   consultationWindow,
   state,
   resetViews,
 }: {
   demo: boolean;
-  accountOutreachAvailable: boolean;
   consultationOffice?: Provider;
   consultationWindow?: ConsultationWindow;
   state: ReturnType<typeof useWorkspace>;
@@ -253,55 +241,6 @@ function WorkspaceDashboard({
   const homeCareProviders = useSavedProviders(
     Object.keys(workspace.homeCareOutreach ?? {}),
   );
-  const outreach = useOutreach(workspace, update, state.ready, demo);
-  const [outreachDraft, setOutreachDraft] = useState<{
-    provider: OutreachProvider;
-    homeCare?: boolean;
-    parent?: OutreachRecord;
-    account?: boolean;
-  } | null>(null);
-  const accountRequestIds = useRef(new Map<string, string>());
-  function accountRequestId(draft: {
-    providerId: string;
-    brief: AccountOutreachBrief;
-  }) {
-    const key = JSON.stringify(draft);
-    const prior = accountRequestIds.current.get(key);
-    if (prior) return prior;
-    const id = crypto.randomUUID();
-    accountRequestIds.current.set(key, id);
-    return id;
-  }
-  const outreachReturnFocus = useRef<HTMLElement | null>(null);
-  function prepareOutreach(
-    provider: OutreachProvider,
-    parent?: OutreachRecord,
-    homeCare?: boolean,
-    account?: boolean,
-  ) {
-    outreachReturnFocus.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    setOutreachDraft({ provider, parent, homeCare, account });
-  }
-  function closeOutreach() {
-    setOutreachDraft(null);
-    requestAnimationFrame(() => {
-      const target = outreachReturnFocus.current;
-      if (target?.isConnected && !target.closest("[inert], [hidden]"))
-        target.focus({ preventScroll: true });
-    });
-  }
-  const isAccountAgencyRehearsal = (record: OutreachRecord) =>
-    !demo && record.brief.providerId.startsWith("north-jersey-hp-");
-  const followUp = (record: OutreachRecord) => {
-    const account = isAccountAgencyRehearsal(record);
-    if (account && !accountOutreachAvailable) return;
-    prepareOutreach(record.brief, record, undefined, account);
-  };
-  const followUpUnavailable = (record: OutreachRecord) =>
-    isAccountAgencyRehearsal(record) && !accountOutreachAvailable;
   const [selected, setSelected] = useState<Provider | null>(
     consultationOffice ?? null,
   );
@@ -362,10 +301,6 @@ function WorkspaceDashboard({
     !!email &&
     !!selectedProvider &&
     !!publicFormProvider(selectedProvider.id);
-  const selectedAccountOutreach =
-    !demo &&
-    selectedProvider?.state === "NJ" &&
-    selectedProvider.category === "home-care";
   const openProvider = useCallback(
     (
       provider: Provider,
@@ -1041,18 +976,8 @@ function WorkspaceDashboard({
                   <AccountOutreachHistory
                     key={email ?? ""}
                     email={email ?? ""}
-                    available={accountOutreachAvailable}
                   />
                 )}
-                <OutreachHistory
-                  {...outreach}
-                  followUp={followUp}
-                  followUpUnavailable={followUpUnavailable}
-                  addTask={(title, providerId) =>
-                    addTask(title, providerId, "Outreach")
-                  }
-                  findCare={() => navigate("search")}
-                />
               </div>
             </>
           )}
@@ -1202,63 +1127,10 @@ function WorkspaceDashboard({
               }))
             }
             onTask={(title) => addTask(title, selectedProvider.id)}
-            outreachUnavailable={
-              !selectedConcierge &&
-              selectedAccountOutreach &&
-              !accountOutreachAvailable
-                ? accountOutreachUnavailable
-                : undefined
-            }
-            onOutreach={
-              selectedAccountOutreach && !accountOutreachAvailable
-                ? undefined
-                : () =>
-                    prepareOutreach(
-                      {
-                        providerId: selectedProvider.id,
-                        providerName: selectedProvider.name,
-                        phone: selectedProvider.phone || "",
-                      },
-                      undefined,
-                      selectedProvider.category === "home-care",
-                      selectedAccountOutreach,
-                    )
-            }
-            outreachHistory={
-              <OutreachHistory
-                {...outreach}
-                records={outreach.records.filter(
-                  (record) => record.brief.providerId === selectedProvider.id,
-                )}
-                followUp={followUp}
-                followUpUnavailable={followUpUnavailable}
-                viewPlan={() => {
-                  closeProvider();
-                  openOutreachHistory();
-                }}
-                addTask={(title, providerId) =>
-                  addTask(title, providerId, "Outreach")
-                }
-              />
-            }
             close={closeProvider}
           />
         </Suspense>
       )}
-      {outreachDraft &&
-        (!outreachDraft.account || accountOutreachAvailable) && (
-          <OutreachEditor
-            provider={outreachDraft.provider}
-            homeCare={outreachDraft.homeCare}
-            parent={outreachDraft.parent}
-            launch={outreach.launch}
-            accountRequestId={
-              outreachDraft.account ? accountRequestId : undefined
-            }
-            error={outreach.error}
-            close={closeOutreach}
-          />
-        )}
       {profileOpen && (
         <ProfileDialog
           profile={workspace.profile}

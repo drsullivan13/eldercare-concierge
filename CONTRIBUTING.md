@@ -4,16 +4,16 @@ Start with [the architecture map](docs/architecture.md) and [domain terms](GLOSS
 
 ## Local workflow
 
-Use Node 24 and the committed npm lockfile.
+Use Node 24, Bun and the committed `bun.lock`.
 
 ```sh
-npm ci
-npm run dev
+bun install
+bun run dev
 ```
 
 Provider research works without secrets. Accounts are off by default, so the dashboard opens the browser-local demo at `/dashboard?demo=1`. Do not turn on accounts just to test care search. To work on the account flow, follow "Enable accounts" in the README; account workspaces are stored per user in Supabase, separate from demo storage.
 
-Install Bun for local hooks, then run `bunx --no-install lefthook install` from the checkout after `npm ci`. On commit, Harbor formats staged files with Prettier and runs Oxlint on staged JavaScript and TypeScript. Oxlint prints agent-format diagnostics and treats warnings as failures. The hook uses the locked project tools and preserves unstaged edits.
+Install Bun for local hooks, then run `bunx --no-install lefthook install` from the checkout after `bun install`. On commit, Harbor formats staged files with Prettier and runs Oxlint on staged JavaScript and TypeScript. Oxlint prints agent-format diagnostics and treats warnings as failures. The hook uses the locked project tools and preserves unstaged edits.
 
 On push, Harbor checks formatting, Oxlint and types on changed source. The hook uses Bun 1.4.4 through `bunx` and may download it on first use. It reads the commits being pushed. If your working files differ, it checks an isolated copy. For new branches it compares against the common ancestor with `origin/HEAD` when available.
 
@@ -22,11 +22,11 @@ For a focused React review, run `bunx react-doctor@0.9.23 src/components/brand.t
 Before publishing a code change:
 
 ```sh
-npm run lint
-npm run knip
-npm test
-npm run build
-PLAYWRIGHT_START_SERVER=1 npm run test:e2e
+bun run lint
+bunx knip
+bun run test
+bun run build
+PLAYWRIGHT_START_SERVER=1 bun run test:e2e
 ```
 
 Stop any server using `.next` before rebuilding it. Playwright uses system Chromium when available; otherwise install its browser with `bunx --no-install playwright install chromium`. Use Node 24 for these local checks.

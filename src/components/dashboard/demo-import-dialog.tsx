@@ -19,9 +19,9 @@ export function DemoImportDialog({
     <Modal title="Import your demo plan" close={close}>
       <h2>Copy this browser&apos;s demo plan?</h2>
       <p className="muted">
-        This copies your profile, saved providers, notes, tasks and private
-        rehearsal history into this account. It only works while your account
-        workspace is empty. Your demo stays in this browser.
+        This copies your profile, saved providers, notes, tasks and interview
+        records into this account. It only works while your account workspace is
+        empty. Your demo stays in this browser.
       </p>
       <form
         className="dialog-form"
@@ -49,8 +49,7 @@ export function DemoImportDialog({
             disabled={pending || blocked}
             onChange={(event) => setConfirmed(event.target.checked)}
           />
-          I want to copy my private local plan and rehearsal history to this
-          account.
+          I want to copy my private local plan to this account.
         </label>
         {(error || failure) && (
           <p className="form-error" role="alert">

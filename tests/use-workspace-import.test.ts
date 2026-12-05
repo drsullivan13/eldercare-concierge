@@ -65,24 +65,6 @@ function demoPlan(name = "Local family"): Workspace {
       status: "todo",
     },
   ];
-  plan.outreach = [
-    {
-      brief: {
-        providerId: "care-1",
-        providerName: "Care",
-        phone: "",
-        requestId: "33333333-3333-4333-8333-333333333333",
-        readKey: "ab".repeat(32),
-        topics: ["Pricing"],
-        question: "What is included?",
-      },
-      state: "completed",
-      findings: ["Confirm fees"],
-      nextSteps: [],
-      createdAt: "2026-11-13T00:00:00.000Z",
-      updatedAt: "2026-11-13T00:00:01.000Z",
-    },
-  ];
   return plan;
 }
 
@@ -311,7 +293,6 @@ test(
         "savedProviderIds",
         "notes",
         "tasks",
-        "outreach",
       ] as const) {
         await t.test(`${field} alone makes a demo meaningful`, () =>
           scenario(async (page) => {
@@ -320,7 +301,7 @@ test(
               () => window.__workspaceImport.api.ready,
             );
             await page.evaluate(
-              ({ field, key, outreach }) => {
+              ({ field, key }) => {
                 const workspace = structuredClone(
                   window.__workspaceImport.api.workspace,
                 );
@@ -334,12 +315,11 @@ test(
                   workspace.savedProviderIds = ["care-1"];
                 else if (field === "notes")
                   workspace.notes = { "care-1": "Ask about costs" };
-                else if (field === "tasks") workspace.tasks[0].status = "done";
-                else workspace.outreach = outreach;
+                else workspace.tasks[0].status = "done";
                 localStorage.setItem(key, JSON.stringify(workspace));
                 window.__workspaceImport.mode(false);
               },
-              { field, key: KEY, outreach: demoPlan().outreach },
+              { field, key: KEY },
             );
             await ready(page);
             await checked(page);
@@ -399,7 +379,6 @@ test(
                 const plan =
                   window.__workspaceImport.requests[1].body!.workspace;
                 return (
-                  plan.outreach?.[0].brief.readKey === "ab".repeat(32) &&
                   plan.notes["care-1"] === "Ask about evening support" &&
                   plan.tasks[0].id === "family-task" &&
                   plan.savedProviderIds[0] === "care-1"

@@ -42,20 +42,20 @@ For a code walkthrough and development checks, start with [CONTRIBUTING](CONTRIB
 
 ## Run locally
 
-Requires Node 24 and npm. All npm dependencies are locked in `package-lock.json`.
+Requires Node 24 and Bun. All dependencies are locked in `bun.lock`.
 
 ```bash
-npm ci
-npm run dev
+bun install
+bun run dev
 ```
 
-Open `http://localhost:3000`, then choose **Open your care workspace**. Or open `http://localhost:3000/dashboard?demo=1` directly. No secrets are needed for provider research and the demo plan. Demo storage uses `harbor.demo.workspace.v1`; clearing browser storage removes it. Real-account state is never written to that storage key, and a demo plan is never imported into an account silently.
+Open `http://localhost:3000`, then choose **Open your care workspace**. Or open `http://localhost:3000/dashboard?demo=1` directly. Set `HARBOR_BACKEND_URL` to the Harbor backend (`https://harbor-booking-api.fly.dev`, or a local backend such as `http://localhost:8080`); every `/api` request goes there. No secrets are needed for provider research and the demo plan. Demo storage uses `harbor.demo.workspace.v1`; clearing browser storage removes it. Real-account state is never written to that storage key, and a demo plan is never imported into an account silently.
 
 For a production-mode local check:
 
 ```bash
-npm run build
-npm run start
+bun run build
+bun run start
 ```
 
 Do not run a fresh build while serving the previous `.next` build from the same directory. Stop the server, build, then start it again.
@@ -101,13 +101,13 @@ This rebuilds the catalog from retained, reviewed input snapshots. It does not r
 ## Checks
 
 ```bash
-npm run lint
-npm run test
-npm run build
-npm run test:e2e
+bun run lint
+bun run test
+bun run build
+bun run test:e2e
 ```
 
-For E2E tests, start the production server first, or use `PLAYWRIGHT_START_SERVER=1 npm run test:e2e`. Install the browser once with `npx playwright install chromium`. Desktop and mobile cases use the actual provider API and data.
+For E2E tests, start the production server first, or use `PLAYWRIGHT_START_SERVER=1 bun run test:e2e`. Install the browser once with `bunx playwright install chromium`. Desktop and mobile cases use the actual provider API and data.
 
 `node scripts/check-accessibility.mjs` checks public and demo screens with axe against a running server and writes a local report under `artifacts/`.
 `node scripts/check-location-research.mjs` checks the four research sections on desktop and mobile, verifies the close control after scrolling, and captures review/price screenshots.

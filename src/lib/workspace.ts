@@ -1,4 +1,3 @@
-import { parseOutreachRecord, type OutreachRecord } from "./outreach";
 import {
   parseHomeCareOutreach,
   type HomeCareOutreachRecord,
@@ -13,22 +12,32 @@ type WorkspaceTask = {
   providerId?: string;
 };
 
+const careNeeds = [
+  "Still deciding",
+  "Companion care",
+  "Personal care",
+  "Companion & personal care",
+] as const;
+
 export type Workspace = {
   profile: {
     name: string;
     relationship: string;
     zip: string;
     careTypes: string[];
+    // The iPhone care brief keeps these in the same document.
+    town?: string;
+    need?: (typeof careNeeds)[number];
+    schedule?: string;
   };
   savedProviderIds: string[];
   notes: Record<string, string>;
   tasks: WorkspaceTask[];
-  outreach?: OutreachRecord[];
   homeCareOutreach?: Record<string, HomeCareOutreachRecord>;
   updatedAt: string;
 };
 
-export const MAX_WORKSPACE_BYTES = 2 * 1024 * 1024;
+const MAX_WORKSPACE_BYTES = 2 * 1024 * 1024;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -57,7 +66,7 @@ function boundedString(value: unknown, max: number, min = 0): value is string {
     typeof value === "string" &&
     value.length <= max &&
     value.trim().length >= min &&
-    !/[\u0000]/.test(value)
+    !value.includes("\u0000")
   );
 }
 
@@ -94,19 +103,31 @@ export function validateWorkspace(value: unknown): WorkspaceValidation {
       "savedProviderIds",
       "notes",
       "tasks",
+      // Retired voice-lab rehearsal results: accepted from older documents, never kept.
       "outreach",
       "homeCareOutreach",
       "updatedAt",
     ])
   ) {
     return invalid(
-      "Workspace must contain only profile, savedProviderIds, notes, tasks, outreach, homeCareOutreach and updatedAt.",
+      "Workspace must contain only profile, savedProviderIds, notes, tasks, homeCareOutreach and updatedAt.",
     );
   }
   const p = value.profile;
   if (
     !object(p) ||
-    !keys(p, ["name", "relationship", "zip", "careTypes"]) ||
+    !keys(p, [
+      "name",
+      "relationship",
+      "zip",
+      "careTypes",
+      "town",
+      "need",
+      "schedule",
+    ]) ||
+    !(p.town === undefined || boundedString(p.town, 1024)) ||
+    !(p.need === undefined || careNeeds.some((need) => need === p.need)) ||
+    !(p.schedule === undefined || boundedString(p.schedule, 16384)) ||
     !boundedString(p.name, 120) ||
     !boundedString(p.relationship, 80) ||
     typeof p.zip !== "string" ||
@@ -166,20 +187,6 @@ export function validateWorkspace(value: unknown): WorkspaceValidation {
     }
     taskIds.add(task.id);
   }
-  let outreach: OutreachRecord[] | undefined;
-  if (value.outreach !== undefined) {
-    if (!Array.isArray(value.outreach) || value.outreach.length > 100)
-      return invalid("Use at most 100 outreach records.");
-    outreach = [];
-    const requests = new Set<string>();
-    for (const valueRecord of value.outreach) {
-      const record = parseOutreachRecord(valueRecord);
-      if (!record || requests.has(record.brief.requestId))
-        return invalid("Outreach records need valid, distinct requests.");
-      requests.add(record.brief.requestId);
-      outreach.push(record);
-    }
-  }
   const homeCareOutreach =
     value.homeCareOutreach === undefined
       ? undefined
@@ -211,6 +218,11 @@ export function validateWorkspace(value: unknown): WorkspaceValidation {
         relationship: p.relationship,
         zip: p.zip,
         careTypes: [...p.careTypes] as string[],
+        ...(p.town === undefined ? {} : { town: p.town }),
+        ...(p.need === undefined
+          ? {}
+          : { need: p.need as (typeof careNeeds)[number] }),
+        ...(p.schedule === undefined ? {} : { schedule: p.schedule }),
       },
       savedProviderIds: [...value.savedProviderIds] as string[],
       notes: Object.fromEntries(Object.entries(value.notes)) as Record<
@@ -228,7 +240,6 @@ export function validateWorkspace(value: unknown): WorkspaceValidation {
           : { providerId: task.providerId }),
       })) as WorkspaceTask[],
       updatedAt: value.updatedAt,
-      ...(outreach === undefined ? {} : { outreach }),
       ...(homeCareOutreach === undefined ? {} : { homeCareOutreach }),
     },
   };
@@ -244,7 +255,7 @@ export function safeRelativeRedirect(
     value.length > 2048 ||
     !value.startsWith("/") ||
     value.startsWith("//") ||
-    /[\\\u0000-\u0020\u007f]/.test(value) ||
+    [...value].some((c) => c === "\\" || c <= " " || c === "\u007f") ||
     /%(?:2f|5c|0[0-9a-f]|1[0-9a-f]|20|7f)/i.test(value)
   )
     return fallback;

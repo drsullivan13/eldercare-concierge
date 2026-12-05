@@ -1,4 +1,3 @@
-import { postgresInstantMicros } from "./postgres-instant";
 import { validateWorkspace, type Workspace } from "./workspace";
 
 export type AccountSnapshot = {
@@ -16,25 +15,9 @@ export function isWorkspaceOwner(value: unknown): value is string {
   );
 }
 
-export function isWorkspaceRevision(value: unknown): value is string {
-  return postgresInstantMicros(value) !== null;
-}
-
-export function nextWorkspaceRevision(
-  previous: string | null,
-  now = Date.now(),
-): string {
-  const prior = previous === null ? null : postgresInstantMicros(previous);
-  if (previous !== null && prior === null) throw new Error("Invalid revision.");
-  const clock = BigInt(now) * BigInt(1000);
-  const next = prior !== null && prior >= clock ? prior + BigInt(1) : clock;
-  const timestamp = new Date(Number(next / BigInt(1000))).toISOString();
-  return (
-    timestamp.slice(0, 19) +
-    "." +
-    (next % BigInt(1000000)).toString().padStart(6, "0") +
-    "Z"
-  );
+// The backend owns the revision format; the site only returns it unchanged as expectedRevision.
+function isWorkspaceRevision(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 64;
 }
 
 export function parseAccountSnapshot(value: unknown): AccountSnapshot {

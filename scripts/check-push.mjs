@@ -95,10 +95,21 @@ for (const line of (await Bun.stdin.text()).split("\n").filter(Boolean)) {
 }
 
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
-const installed = [...tips.values()].some(({ selected }) => selected.size)
-  ? json(join(root, "node_modules/.package-lock.json"))
+const localLock = [...tips.values()].some(({ selected }) => selected.size)
+  ? readFileSync(join(root, "bun.lock"), "utf8")
   : null;
-const localLock = installed ? json(join(root, "package-lock.json")) : null;
+// bun.lock keys name the install path: "a/@s/b" is node_modules/a/node_modules/@s/b.
+const installPath = (key) =>
+  key
+    .split("/")
+    .reduce(
+      (names, part) =>
+        names.at(-1)?.startsWith("@") && !names.at(-1).includes("/")
+          ? [...names.slice(0, -1), `${names.at(-1)}/${part}`]
+          : [...names, part],
+      [],
+    )
+    .flatMap((name) => ["node_modules", name]);
 let temporary;
 const cleanup = () => {
   if (!temporary) return;
@@ -138,43 +149,39 @@ for (const [signal, code] of [
 tipsLoop: for (const [tip, { selected, refs }] of tips) {
   if (!selected.size) continue;
   const manifest = JSON.parse(git("show", `${tip}:package.json`));
-  const lock = JSON.parse(git("show", `${tip}:package-lock.json`));
+  const lockText = git("show", `${tip}:bun.lock`);
   const mismatch = () => {
     throw new Error(
-      `Dependencies do not match ${tip}. Run npm ci in a separate checkout of that tip; shared node_modules was not changed.`,
+      `Dependencies do not match ${tip}. Run bun install --frozen-lockfile in a separate checkout of that tip; shared node_modules was not changed.`,
     );
   };
-  if (
-    !isDeepStrictEqual(lock, localLock) ||
-    !lock.packages ||
-    !installed?.packages
-  ) {
-    mismatch();
-  }
+  if (lockText !== localLock) mismatch();
+  const lock = Bun.JSONC.parse(lockText);
   for (const field of [
     "dependencies",
     "devDependencies",
     "optionalDependencies",
     "peerDependencies",
   ]) {
-    if (!isDeepStrictEqual(manifest[field], lock.packages[""]?.[field])) {
+    if (!isDeepStrictEqual(manifest[field], lock.workspaces[""]?.[field])) {
       mismatch();
     }
   }
-  for (const [path, entry] of Object.entries(lock.packages)) {
-    if (!path) continue;
-    if (!installed.packages[path] && entry.optional) continue;
-    if (
-      entry.link ||
-      !isDeepStrictEqual(entry, installed.packages[path]) ||
-      !existsSync(join(root, path, "package.json")) ||
-      json(join(root, path, "package.json")).version !== entry.version
-    ) {
+  // Packages reached only through optional or other-platform dependencies stay uninstalled.
+  const direct = new Set(
+    ["dependencies", "devDependencies"].flatMap((field) =>
+      Object.keys(manifest[field] ?? {}),
+    ),
+  );
+  for (const [key, [spec]] of Object.entries(lock.packages)) {
+    const path = join(root, ...installPath(key), "package.json");
+    if (!existsSync(path)) {
+      if (direct.has(key)) mismatch();
+      continue;
+    }
+    if (json(path).version !== spec.slice(spec.lastIndexOf("@") + 1)) {
       mismatch();
     }
-  }
-  for (const path of Object.keys(installed.packages)) {
-    if (!lock.packages[path]) mismatch();
   }
 
   const files = new Set(

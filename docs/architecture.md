@@ -1,13 +1,13 @@
 # Architecture
 
-Harbor is a Next.js application with a family workspace, server-side search over reviewed snapshots, and a separate private research collector. The workspace is saved per user in Supabase, or in the browser for the explicit local demo. The public app does not read unreviewed collection results.
+Harbor is a Next.js application with a family workspace and a separate private research collector. Every `/api` route is served by the Harbor backend (`HARBOR_BACKEND_URL`) through one proxy, `src/app/api/[...path]/route.ts`, which forwards the signed-in family's Supabase session as a bearer token. The workspace is saved per user by the backend, or in the browser for the explicit local demo. The public app does not read unreviewed collection results.
 
 ```mermaid
 flowchart LR
   Inputs[Reviewed source inputs] --> Rebuild[Offline Python rebuilds]
   Rebuild --> Snapshots[Application JSON snapshots]
   Snapshots --> Search[Search and evidence modules]
-  Search --> Routes[Read-only Next routes]
+  Search --> Routes[Harbor backend API via the /api proxy]
   Routes --> Dashboard[Care search and provider details]
   Dashboard <--> Workspace[Account or browser-demo plan]
   CMS[Official CMS sources] --> Worker[Private scheduled collector]
@@ -21,13 +21,13 @@ flowchart LR
 
 The modules under `src/components/dashboard/` own search, overview, shortlist, plan and dialogs. Search request state lives in `use-care-search`; it separates form edits from submitted filters and cancels superseded requests. `use-saved-providers` resolves the shortlist's IDs to current catalog records. The workspace remains the source of truth for saved IDs and notes when that lookup is loading or fails.
 
-`use-workspace` validates every change before storing it. The demo path writes to browser storage. The account path loads and saves through the authenticated `/api/workspace` route, which reads and writes only the signed-in user's `user_workspaces` row under owner-only row-level security. Demo data is never imported into an account silently. A failed write in either path does not claim a save succeeded. The browser loads the Supabase SDK when a cloud account action requests a client.
+`use-workspace` validates every change before storing it. The demo path writes to browser storage. The account path loads and saves through `/api/workspace`, which the backend answers for the signed-in user only. The site treats the returned revision as opaque and sends it back unchanged as `expectedRevision`. Demo data is never imported into an account silently. A failed write in either path does not claim a save succeeded. The browser loads the Supabase SDK when a cloud account action requests a client.
 
 Provider cards show the information needed to choose which options to investigate. Details expose source-linked offerings, costs, availability, consumer reviews, Facebook findings and applicable CMS evidence. Location research and home-health panels share a request hook that checks the returned provider ID, cancels superseded requests and supports retry. The provider detail disclosure preserves the complete list of source-reported services. Material care warnings remain visible on cards.
 
 ### Account outreach requests
 
-Apply `supabase/outreach-requests.sql` before `supabase/outreach-handoffs.sql`, then apply `supabase/outreach-rehearsal-receipts.sql` in the dashboard’s Supabase project. Apply `supabase/outreach-brief-v2.sql` after `outreach-requests.sql` before deploying the v2 form/API. It replaces the existing brief check without changing legacy rows. Deploy the v2 voice handoff reader before enabling the family form. Empty optional context still sends the legacy brief; explicit fictional answers or other questions send `briefVersion: 2`, with at most three nonblank 160-codepoint items per list. No previous rehearsal answers are copied into those fields. Each simulated run can have one terminal receipt. The account retains it after the run credential expires or is purged. The authenticated `/api/outreach-requests` endpoint creates a request for a published North Jersey home-care office and returns a receipt. The caller supplies a stable request UUID. Retrying with the same brief and office returns the original receipt. Changing either under the same UUID returns a conflict.
+The backend's `/api/outreach-requests` endpoint creates a request for a published North Jersey home-care office and returns a receipt. The caller supplies a stable request UUID. Retrying with the same brief and office returns the original receipt. Changing either under the same UUID returns a conflict.
 
 Families can read their own requests and events. The initial event records when Harbor accepted the request. A real agency confirmation comes through the consultation workflow. Existing demo and workspace history retain their original provenance.
 
@@ -44,7 +44,7 @@ Families can read their own requests and events. The initial event records when 
 | `src/lib/research-coverage.ts` | Produces a complete catalog checklist with missing-score reasons and a spreadsheet-safe CSV export.                                                                          |
 | `src/lib/workspace.ts`         | Validates the complete plan and its limits; callers do not bypass that validation.                                                                                           |
 
-The route handlers under `src/app/api/` validate request shape and delegate to these modules. They are intentionally small. The published registry indexes stable provider IDs once for search and coverage lookups. The scorer evaluates freshness against the requested date, defaulting to the current UTC date.
+The backend's catalog routes run its port of these modules; the site's copies still render server pages. The published registry indexes stable provider IDs once for search and coverage lookups. The scorer evaluates freshness against the requested date, defaulting to the current UTC date.
 
 `location-research` exposes the same optional `familyExperience` object in detail and compact research. It counts only editorially released exact-provider resident-family findings with recognized original thread links. Missing coverage stays unsearched, distinct from a covered zero. Search uses this qualitative count only to break equal non-null numeric experience scores within the selected care category. Unrated, unequal-score, distance and CMS ordering remain unchanged. Cards and detail disclose the selected scope and lack of prevalence or positivity inference. See [the experience policy](experience-score.md#family-experience-evidence-and-tie-only-ordering).
 
@@ -61,3 +61,7 @@ Collection does not publish evidence. Review the exact care unit, source, date a
 ## Verification
 
 Unit and actual local PostgreSQL tests cover domain behavior and database rules. Playwright covers desktop/mobile flows against the built app, including failed requests, wrong-location evidence, storage failures and export. Knip checks unused exports and dependencies, including standalone tools and the separately deployed Deno entrypoint. See [CONTRIBUTING](../CONTRIBUTING.md) for commands and [verification](verification.md) for observed results.
+
+## Assistant connections
+
+The backend serves MCP, OAuth metadata, token and revocation. Consent stays on this site: `/api/mcp-auth/authorize` and `/mcp-consent` keep the browser-bound transaction cookie and same-origin decision check, then record the family's decision at the backend's `/oauth/authorizations` with the family's bearer token. `HARBOR_MCP_ORIGIN` is this site; `HARBOR_MCP_ISSUER` and `HARBOR_MCP_RESOURCE` are the backend's issuer and `/mcp` resource.

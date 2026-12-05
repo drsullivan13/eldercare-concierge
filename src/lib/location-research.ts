@@ -24,7 +24,7 @@ import {
   type ResearchSummary,
 } from "./location-research-types";
 
-export class ResearchInputError extends Error {
+class ResearchInputError extends Error {
   constructor(
     message: string,
     public readonly status: 400 | 404 = 400,

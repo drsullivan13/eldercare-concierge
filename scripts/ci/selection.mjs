@@ -102,14 +102,8 @@ if (process.argv[2] === "plan") {
   if (plan.mode === "full") {
     command =
       lane === "unit"
-        ? ["npm", "test"]
-        : [
-            "npm",
-            "run",
-            "test:e2e",
-            "--",
-            "--shard=" + process.env.BROWSER_SHARD,
-          ];
+        ? ["bun", "run", "test"]
+        : ["bun", "run", "test:e2e", "--shard=" + process.env.BROWSER_SHARD];
   } else {
     const paths = plan[lane];
     if (
