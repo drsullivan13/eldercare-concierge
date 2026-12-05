@@ -10,7 +10,6 @@ import {
 import { createEmptyWorkspace, validateWorkspace } from "../src/lib/workspace";
 import { parseDemoImport } from "../src/lib/demo-workspace-import";
 import { parseAccountSnapshot } from "../src/lib/account-workspace";
-import { mergeOutreach } from "../src/lib/outreach";
 import { carePlanText } from "../src/components/dashboard/export-plan";
 import {
   homeCareProvider as provider,
@@ -241,7 +240,6 @@ test("home-care-outreach survives JSON, account parser, demo import, per-provide
   );
   const merged = {
     ...workspace,
-    outreach: mergeOutreach([], []),
     homeCareOutreach: {
       ...workspace.homeCareOutreach,
       [id]: suitable,
@@ -257,7 +255,7 @@ test("home-care-outreach survives JSON, account parser, demo import, per-provide
     "2026-11-15T10:00:00.000Z",
     "Family-recorded confirmation: confirmed",
     suitable.notes,
-    "separate from voice rehearsal",
+    "Harbor has not contacted or booked an agency.",
     "Next action: Attend",
   ]) {
     assert.ok(exportText.includes(expected), expected);

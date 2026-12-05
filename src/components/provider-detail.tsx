@@ -55,9 +55,6 @@ export function ProviderDetail({
   onSave,
   onNote,
   onTask,
-  onOutreach,
-  outreachUnavailable,
-  outreachHistory,
   homeCareOutreach,
   initialHomeCareOpen = false,
   concierge = false,
@@ -72,9 +69,6 @@ export function ProviderDetail({
   onSave: () => void;
   onNote: (note: string) => boolean;
   onTask: (title: string) => boolean;
-  onOutreach?: () => void;
-  outreachUnavailable?: string;
-  outreachHistory?: ReactNode;
   homeCareOutreach?: ReactNode;
   initialHomeCareOpen?: boolean;
   concierge?: boolean;
@@ -195,18 +189,7 @@ export function ProviderDetail({
                     : "Agency interview & introduction"}
                 </button>
               )}
-              {onOutreach && (
-                <button
-                  className={`button ${agencyWorkflow ? "button-outline" : "button-primary"}`}
-                  onClick={onOutreach}
-                >
-                  {agencyWorkflow ? "Voice rehearsal" : "Prepare outreach"}
-                </button>
-              )}
             </div>
-            {outreachUnavailable && (
-              <p className="small muted">{outreachUnavailable}</p>
-            )}
           </div>
           <TabsList className="place-sections" aria-label="Provider profile">
             {destinations.map(({ key, label }) => (
@@ -426,7 +409,6 @@ export function ProviderDetail({
               </div>
             )}
           </TabsPanel>
-          {outreachHistory}
           <details className="detail-notes">
             <summary>Your questions & notes</summary>
             <p className="small muted">

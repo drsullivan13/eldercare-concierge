@@ -11,6 +11,8 @@ const config: KnipConfig = {
     "scripts/check-location-research.mjs",
     "scripts/import-research.ts",
     "scripts/office-evidence-review.ts",
+    "scripts/release-activated-insights-office-directory.ts",
+    "scripts/release-home-care-office-identifiers.ts",
     "supabase/functions/research-collector/index.ts",
   ],
   project: [

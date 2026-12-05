@@ -99,12 +99,8 @@ function mocks(server = false) {
         return {
           contents: `export function createBrowserClient() {
               const h = window.__accountTest;
-              const accessToken = "family-account-test-token";
               function hasAccountSession() {
                 return h.userId === "family-user";
-              }
-              function canReadAssistantAccess(token) {
-                return token === accessToken && hasAccountSession() && !h.userError;
               }
               function request(method, args, result = {}) {
                 h.calls.push({ method, args });
@@ -113,28 +109,11 @@ function mocks(server = false) {
                   ? { status: 400, code: h.requestError, message: "private provider text" } : null, ...result });
               }
               return {
-                rpc(method, ...args) {
-                  return {
-                    async setHeader(name, value) {
-                      if (method === "harbor_family_assistant_access" && args.length === 0
-                        && name === "Authorization" && value === "Bearer " + accessToken
-                        && canReadAssistantAccess(accessToken)) {
-                        return { data: [], error: null };
-                      }
-                      return { data: null, error: new Error("Unsupported or unauthorized test RPC") };
-                    },
-                  };
-                },
                 auth: {
                   async getSession() {
-                    return { data: { session: hasAccountSession() ? { access_token: accessToken } : null }, error: null };
+                    return { data: { session: hasAccountSession() ? { user: { id: h.userId, is_anonymous: false } } : null }, error: null };
                   },
                   getUser(...args) {
-                    if (args.length > 0) {
-                      return Promise.resolve(canReadAssistantAccess(args[0])
-                        ? { data: { user: { id: h.userId, email: "family@example.test", is_anonymous: false } }, error: null }
-                        : { data: { user: null }, error: new Error("Invalid test session") });
-                    }
                     return request("getUser", [], {
                       data: { user: h.userId ? { id: h.userId, email: "family@example.test" } : null },
                       error: h.userError,
@@ -197,6 +176,9 @@ async function mount(
   });
   await page.route("https://harbor.test/", (route) =>
     route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' }),
+  );
+  await page.route("https://harbor.test/api/assistant-access", (route) =>
+    route.fulfill({ json: { assistants: [], grants: [] } }),
   );
   await page.goto("https://harbor.test/");
   for (const file of bundle.outputFiles) {

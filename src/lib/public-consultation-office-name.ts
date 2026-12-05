@@ -1,4 +1,4 @@
-import type { Provider } from "../providers";
+import type { Provider } from "./providers";
 
 // Match HarborMobile's CareStore.swift catalogueName branch names and sources.
 const branches = new Map<string, { name: string; url: string }>([

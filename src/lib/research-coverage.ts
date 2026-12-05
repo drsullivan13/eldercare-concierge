@@ -123,7 +123,7 @@ export function getResearchCoverage(
   };
 }
 
-export class ResearchCoverageInputError extends Error {
+class ResearchCoverageInputError extends Error {
   constructor(
     message: string,
     readonly status: 400 | 404 = 400,
@@ -159,96 +159,4 @@ export function publicResearchCoverage(
         "Read the linked sources and confirm current care needs and availability directly.",
     })),
   };
-}
-
-function coverageCsv(columns: string[], rows: unknown[][]): string {
-  const cell = (value: unknown) => {
-    let text = value === null || value === undefined ? "" : String(value);
-    // Quoting alone does not stop spreadsheet formula evaluation.
-    if (/^[\s]*[=+@-]/.test(text) || /^[\t\r\n]/.test(text)) text = `'${text}`;
-    return `"${text.replace(/"/g, '""')}"`;
-  };
-  return (
-    [columns, ...rows].map((row) => row.map(cell).join(",")).join("\r\n") +
-    "\r\n"
-  );
-}
-
-export function publicResearchCoverageCsv(
-  coverage: ReturnType<typeof getResearchCoverage>,
-): string {
-  const columns = [
-    "provider_id",
-    "name",
-    "care_category",
-    "address",
-    "city",
-    "zip",
-    "experience_score_0_to_10",
-    "score_status",
-    "rating_source_urls",
-    "facebook_status",
-    "facebook_findings",
-    "next_research_action",
-    "assessment_date",
-  ];
-  const rows = publicResearchCoverage(coverage).locations.map((row) => [
-    row.providerId,
-    row.name,
-    row.category,
-    row.address,
-    row.city,
-    row.zip,
-    row.score,
-    row.status,
-    row.ratingSourceUrls.join(" | "),
-    row.facebookStatus,
-    row.facebookFindings,
-    row.nextAction,
-    coverage.asOfDate,
-  ]);
-  return coverageCsv(columns, rows);
-}
-
-export function researchCoverageCsv(
-  coverage: ReturnType<typeof getResearchCoverage>,
-): string {
-  return coverageCsv(
-    [
-      "provider_id",
-      "name",
-      "care_category",
-      "address",
-      "city",
-      "zip",
-      "experience_score_0_to_10",
-      "score_status",
-      "eligible_reported_reviews",
-      "source_families",
-      "rating_source_urls",
-      "facebook_status",
-      "facebook_findings",
-      "facebook_withheld_observations",
-      "next_research_action",
-      "assessment_date",
-    ],
-    coverage.locations.map((row) => [
-      row.providerId,
-      row.name,
-      row.category,
-      row.address,
-      row.city,
-      row.zip,
-      row.score,
-      row.status,
-      row.eligibleReviews,
-      row.sourceFamilies,
-      row.ratingSourceUrls.join(" | "),
-      row.facebookStatus,
-      row.facebookFindings,
-      row.facebookWithheldObservations,
-      row.nextAction,
-      coverage.asOfDate,
-    ]),
-  );
 }

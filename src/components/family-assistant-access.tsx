@@ -52,40 +52,40 @@ export function FamilyAssistantAccess({
           error: sessionError,
         } = await client.auth.getSession();
         if (sessionError) throw sessionError;
-        if (!session) throw new SessionChanged();
-
-        const token = session.access_token;
-        const { data: owner, error: ownerError } =
-          await client.auth.getUser(token);
-        if (ownerError) throw ownerError;
-        if (owner.user?.id !== userId || owner.user.is_anonymous) {
+        if (session?.user.id !== userId || session.user.is_anonymous)
           throw new SessionChanged();
-        }
         if (current !== version.current) return;
-        // Use the verified token even if another tab switches accounts.
-        const rpc = assistant
-          ? client.rpc("harbor_family_end_assistant_access", {
-              p_assistant: assistant,
-            })
-          : client.rpc("harbor_family_assistant_access");
-        const { data, error } = await rpc.setHeader(
-          "Authorization",
-          `Bearer ${token}`,
+        const response = await fetch(
+          assistant ? "/api/assistant-access/end" : "/api/assistant-access",
+          {
+            method: assistant ? "POST" : "GET",
+            cache: "no-store",
+            credentials: "same-origin",
+            redirect: "error",
+            ...(assistant && {
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ assistant }),
+            }),
+          },
         );
         if (current !== version.current) return;
-        if (error) throw error;
+        if (response.status === 401) throw new SessionChanged();
+        if (!response.ok) throw new Error("Assistant access request failed.");
+        const data: unknown = await response.json();
+        if (current !== version.current) return;
         setCheckedAt(new Date());
+        if (
+          !data ||
+          typeof data !== "object" ||
+          Array.isArray(data) ||
+          !("assistants" in data)
+        )
+          throw new Error("Invalid assistant access response.");
         if (!assistant) {
-          setAssistants(assistantList(data));
+          setAssistants(assistantList(data.assistants));
         } else {
-          if (
-            !data ||
-            typeof data !== "object" ||
-            Array.isArray(data) ||
-            typeof data.ended !== "boolean"
-          ) {
+          if (!("ended" in data) || typeof data.ended !== "boolean")
             throw new Error("Invalid end access response.");
-          }
           const active = assistantList(data.assistants);
           setAssistants(active);
 

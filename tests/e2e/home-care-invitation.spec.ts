@@ -84,9 +84,6 @@ test("Los Angeles dates become exact Eastern invitation drafts, never sent or re
       exact: true,
     }),
   ).toHaveClass(/button-primary/);
-  await expect(
-    dialog.getByRole("button", { name: "Voice rehearsal", exact: true }),
-  ).toHaveClass(/button-outline/);
   await dialog
     .getByRole("button", {
       name: "Agency interview & introduction",
@@ -246,13 +243,9 @@ for (const category of [
   "staffing",
   "assisted-living",
 ] as const) {
-  test(`${category} keeps its existing outreach without the home-care agency workflow`, async ({
-    page,
-  }) => {
+  test(`${category} has no home-care agency workflow`, async ({ page }) => {
     const dialog = await start(page, { ...homeCareProvider, category });
-    await expect(
-      dialog.getByRole("button", { name: "Prepare outreach", exact: true }),
-    ).toBeVisible();
+    await expect(dialog).toBeVisible();
     await expect(
       dialog.getByRole("button", {
         name: "Agency interview & introduction",

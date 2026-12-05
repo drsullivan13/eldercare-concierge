@@ -56,7 +56,7 @@ export function carePlanText(
     ),
     "",
     "## Agency interviews and in-home introductions",
-    "Actual family-recorded activity, separate from voice rehearsal. Harbor has not contacted or booked an agency.",
+    "Actual family-recorded activity. Harbor has not contacted or booked an agency.",
     ...Object.entries(workspace.homeCareOutreach ?? {}).flatMap(
       ([id, record]) => {
         const interview = record.interview;

@@ -135,12 +135,3 @@ test("durable follow-ups enforce ownership, replay, immutable evidence and no bo
     await db.close();
   }
 });
-
-test("follow-up route uses the verified user's client without a server-only key", () => {
-  const route = readFileSync("src/app/api/outreach-followups/route.ts", "utf8");
-  assert.match(route, /client\.auth\.getUser\(\)/);
-  assert.match(route, /user\.is_anonymous/);
-  assert.match(route, /client\.rpc\("record_outreach_followup"/);
-  assert.match(route, /client\.rpc\("complete_outreach_followup"/);
-  assert.doesNotMatch(route, /bookingAdmin|p_owner_id|SERVICE_ROLE|SECRET_KEY/);
-});

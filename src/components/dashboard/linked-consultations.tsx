@@ -130,7 +130,7 @@ function LinkedHistory({
     <div>
       <p>
         These are real consultation requests linked to this office and outreach
-        request. Simulated rehearsals do not contact the office or arrange care.
+        request.
       </p>
       {loading ? (
         <p role="status">Loading linked consultations…</p>

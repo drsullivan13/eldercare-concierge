@@ -8,7 +8,7 @@ import {
 import type { Provider } from "./providers";
 import type { Market } from "./market-types";
 
-export type HomeHealthMetric = {
+type HomeHealthMetric = {
   value: number | null;
   unit: string;
   sourceColumn: string;
@@ -115,7 +115,7 @@ export type HomeHealthEvidenceSnapshot = Omit<
 >;
 
 /** Verified catalog identity -> exact CMS reporting entities; never a network average. */
-export const HOME_HEALTH_PROVIDER_CCNS = {
+const HOME_HEALTH_PROVIDER_CCNS = {
   "vna-care": ["227068", "227098"],
   "south-shore-vna": ["227082"],
   "mgb-home-care": ["227207"],
@@ -124,7 +124,7 @@ export const HOME_HEALTH_PROVIDER_CCNS = {
   "bilh-at-home": ["227495"],
 } as const;
 type HomeHealthProviderId = keyof typeof HOME_HEALTH_PROVIDER_CCNS;
-export class HomeHealthEvidenceError extends Error {
+class HomeHealthEvidenceError extends Error {
   constructor(
     message: string,
     public readonly status: 400 | 404 = 400,

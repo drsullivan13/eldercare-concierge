@@ -1,7 +1,6 @@
 import { currentNjCoreqValue } from "./nj-coreq";
 import { providerDistanceMiles } from "./distance";
 import {
-  getMarket,
   getProviderEntry,
   getProviderMarket,
   marketIdentity,
@@ -37,12 +36,8 @@ export type SearchOptions = {
   q?: string;
   evidence?: string;
 };
-export { SearchInputError } from "./search-scope";
-export { BOSTON } from "./markets";
-export const catalog: Provider[] = getMarket()!.providers;
 const categoryKeys = Object.keys(CATEGORY_LABELS) as CareCategory[];
 
-export { distanceMiles } from "./distance";
 type MatchDetails = Pick<
   SearchProvider,
   "distanceMiles" | "serviceAreaMatch" | "research"

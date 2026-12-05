@@ -17,8 +17,7 @@ export type InquiryFact = {
   validUntil: string | null;
   source: "family_reported_office_response";
 };
-export const MAX_INQUIRY_FACTS = 200;
-export function isInquiryId(value: unknown): value is string {
+function isInquiryId(value: unknown): value is string {
   return (
     typeof value === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(

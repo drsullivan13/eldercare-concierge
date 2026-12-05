@@ -1,6 +1,6 @@
 import type { CompactSearchResponse, Provider } from "@/lib/providers";
 import type { LocationResearchResponse } from "@/lib/location-research-types";
-import { publicConsultationOfficeName } from "@/lib/mcp/public-consultation-office-name";
+import { publicConsultationOfficeName } from "@/lib/public-consultation-office-name";
 import { providerDisplayName } from "../provider-display-name";
 
 export type Service = "cleaning" | "care";

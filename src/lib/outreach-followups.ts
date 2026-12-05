@@ -1,6 +1,4 @@
-export const FOLLOWUP_COLUMNS =
-  "followup_id,request_id,kind,assignee,note,due_at,source,channel,status,created_at,completed_at";
-export const FOLLOWUP_UUID =
+const FOLLOWUP_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function parseFollowup(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -51,20 +49,5 @@ export function parseFollowup(value: unknown) {
     note: b.note,
     dueAt: b.dueAt ? new Date(b.dueAt as string).toISOString() : null,
     channel: b.channel,
-  };
-}
-export function serializeFollowup(r: Record<string, unknown>) {
-  return {
-    followupId: r.followup_id,
-    requestId: r.request_id,
-    kind: r.kind,
-    assignee: r.assignee,
-    note: r.note,
-    dueAt: r.due_at,
-    source: r.source,
-    channel: r.channel,
-    status: r.status,
-    createdAt: r.created_at,
-    completedAt: r.completed_at,
   };
 }

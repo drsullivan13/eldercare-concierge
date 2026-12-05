@@ -22,7 +22,6 @@ type AccountState = {
   error: string;
 };
 type DashboardHarness = {
-  accountOutreachAvailable: boolean;
   consultationOffice?: Provider;
   state: AccountState;
   checks: number;
@@ -60,24 +59,6 @@ const original: Workspace = {
       status: "todo",
     },
   ],
-  outreach: [
-    {
-      brief: {
-        providerId: "care-1",
-        providerName: "Test care",
-        phone: "2015550100",
-        requestId: "aabbee11-2233-4455-8899-aabbccddeeff",
-        readKey: "ab".repeat(32),
-        topics: ["Pricing"],
-        question: "Can we visit?",
-      },
-      createdAt: "2026-11-01T12:00:00.000Z",
-      updatedAt: "2026-11-01T12:00:00.000Z",
-      state: "completed",
-      findings: ["Confirm the price with the provider."],
-      nextSteps: [],
-    },
-  ],
 };
 
 let bundle: Promise<{ js: string; css: string }> | undefined;
@@ -99,7 +80,7 @@ function dashboardBundle(realHook = false) {
           import { Dashboard } from "./src/components/dashboard";
           import "./src/app/globals.css";
           createRoot(document.getElementById("root")).render(
-            <Dashboard demo={false} consultationOffice={window.__dashboardAccount.consultationOffice} accountOutreachAvailable={window.__dashboardAccount.accountOutreachAvailable} />
+            <Dashboard demo={false} consultationOffice={window.__dashboardAccount.consultationOffice} />
           );
         `,
       },
@@ -242,7 +223,6 @@ async function mount(
   patch: Partial<AccountState> = {},
   realHook = false,
   providers: readonly Provider[] = [],
-  accountOutreachAvailable = true,
   consultationOffice?: Provider,
 ) {
   const errors: Error[] = [];
@@ -329,10 +309,9 @@ async function mount(
     });
   await page.goto("https://harbor.test/");
   await page.evaluate(
-    ({ initial, latest, accountOutreachAvailable, consultationOffice }) => {
+    ({ initial, latest, consultationOffice }) => {
       Object.assign(window, {
         __dashboardAccount: {
-          accountOutreachAvailable,
           consultationOffice,
           initial,
           latest,
@@ -344,7 +323,7 @@ async function mount(
         },
       });
     },
-    { initial, latest: original, accountOutreachAvailable, consultationOffice },
+    { initial, latest: original, consultationOffice },
   );
   if (realHook)
     await page.evaluate((demo) => {
@@ -404,7 +383,7 @@ test("account dashboard preserves the plan and requires deliberate import and co
             id: "north-jersey-hp-hp0104400",
             name: "Senior Helpers Madison",
           };
-          await mount(page, {}, false, [], true, office);
+          await mount(page, {}, false, [], office);
           const dialog = page.getByRole("dialog", {
             name: office.name,
             exact: true,
@@ -432,381 +411,6 @@ test("account dashboard preserves the plan and requires deliberate import and co
           assert.deepEqual(writes, []);
         } finally {
           await page.close();
-        }
-      },
-    );
-    await t.test(
-      "account agency rehearsal retries one request and reopens it from owner history",
-      async () => {
-        const context = await browser.newContext();
-        try {
-          const page = await context.newPage();
-          page.setDefaultTimeout(7000);
-          const workspace = {
-            ...original,
-            savedProviderIds: [homeCareProvider.id],
-          };
-          await mount(page, { workspace }, false, [homeCareProvider]);
-          const requests: Array<{ providerId: string; requestId: string }> = [];
-          const handoffs: unknown[] = [];
-          const createdAt = "2026-11-18T12:00:00.000Z";
-          const token = "b".repeat(64);
-          let owner = "account-a";
-          let handoffAttempt = 0;
-          let historyReads = 0;
-          await page.route("**/api/outreach-requests", async (route) => {
-            if (route.request().method() === "GET") {
-              historyReads++;
-              const request = requests.at(-1);
-              return route.fulfill({
-                json: {
-                  requests:
-                    request && owner === "account-a"
-                      ? [
-                          {
-                            requestId: request.requestId,
-                            providerId: request.providerId,
-                            providerName: homeCareProvider.name,
-                            status: "requested",
-                            createdAt,
-                          },
-                        ]
-                      : [],
-                },
-              });
-            }
-            const body = route.request().postDataJSON();
-            requests.push(body);
-            return route.fulfill({
-              status: requests.length === 1 ? 201 : 200,
-              json: {
-                requestId: body.requestId,
-                providerId: body.providerId,
-                status: "requested",
-                createdAt,
-                replayed: requests.length > 1,
-              },
-            });
-          });
-          await page.route("**/api/outreach-handoff", (route) => {
-            handoffs.push(route.request().postDataJSON());
-            handoffAttempt++;
-            return handoffAttempt === 1
-              ? route.fulfill({ status: 503, json: { error: "Unavailable" } })
-              : route.fulfill({
-                  json: {
-                    token: handoffAttempt === 2 ? "malformed" : token,
-                    expiresAt: "2026-11-18T12:05:00.000Z",
-                  },
-                });
-          });
-          await context.route(
-            "https://harbor-voice-lab.vercel.app/**",
-            (route) =>
-              route.fulfill({
-                contentType: "text/html",
-                body: "<p>Mock rehearsal</p>",
-              }),
-          );
-
-          await page.getByRole("button", { name: /^Your shortlist/ }).click();
-          await page
-            .getByRole("button", { name: "View details", exact: true })
-            .click();
-          await page
-            .getByRole("button", { name: "Voice rehearsal", exact: true })
-            .click();
-          const editor = page.getByRole("dialog", {
-            name: "Prepare outreach",
-            exact: true,
-          });
-          await editor.getByLabel("Care ZIP code (optional)").fill("07928");
-          await editor.getByLabel("ZIP coverage", { exact: true }).check();
-          await editor
-            .getByLabel("Your question or another goal")
-            .fill("Are Tuesday visits available?");
-          const open = editor.getByRole("button", { name: "Open rehearsal" });
-          await open.evaluate((button: HTMLButtonElement) => {
-            button.form?.requestSubmit(button);
-            button.form?.requestSubmit(button);
-          });
-          await expect(editor.getByRole("alert")).toHaveText(
-            "Could not open the rehearsal. Please retry.",
-          );
-          await open.click();
-          await expect(editor.getByRole("alert")).toHaveText(
-            "Could not confirm the rehearsal link. Please retry.",
-          );
-          await expect(page).toHaveURL("https://harbor.test/");
-          assert.equal(context.pages().length, 1);
-          assert.match(requests[0].requestId, /^[0-9a-f-]{36}$/);
-          assert.deepEqual(requests[0], {
-            requestId: requests[0].requestId,
-            providerId: homeCareProvider.id,
-            brief: {
-              scenarioId: "home-care-chris",
-              topics: ["ZIP coverage"],
-              timing: "Within 48–72 hours",
-              situation: await editor
-                .getByLabel("Fictional family situation")
-                .inputValue(),
-              question: "Are Tuesday visits available?",
-              careZip: "07928",
-            },
-          });
-          assert.deepEqual(requests, [requests[0], requests[0]]);
-          assert.deepEqual(
-            await page.evaluate(
-              () => window.__dashboardAccount.state.workspace.outreach,
-            ),
-            original.outreach,
-          );
-
-          await editor
-            .getByRole("button", { name: "Cancel", exact: true })
-            .click();
-          await page
-            .getByRole("dialog", {
-              name: homeCareProvider.name,
-              exact: true,
-            })
-            .getByRole("button", { name: "Close dialog", exact: true })
-            .click();
-          await page
-            .getByRole("button", { name: "Your plan", exact: true })
-            .click();
-          const history = page.getByRole("region", {
-            name: "Account outreach requests",
-          });
-          await expect(history).toContainText(homeCareProvider.name);
-          await expect(history).toContainText("Requested");
-          await history
-            .getByRole("button", { name: "Refresh account requests" })
-            .click();
-          await expect.poll(() => historyReads).toBe(2);
-          await expect(history).toContainText(homeCareProvider.name);
-          owner = "account-b";
-          await page.evaluate(() =>
-            window.__dashboardAccount.patch({ owner: "account-b" }),
-          );
-          await page
-            .getByRole("button", { name: "Your plan", exact: true })
-            .click();
-          await expect(history).toContainText(
-            "No account outreach requests yet.",
-          );
-          await expect(history).not.toContainText(homeCareProvider.name);
-          owner = "account-a";
-          await page.evaluate(() =>
-            window.__dashboardAccount.patch({ owner: "account-a" }),
-          );
-          await page
-            .getByRole("button", { name: "Your plan", exact: true })
-            .click();
-          await expect(history).toContainText(homeCareProvider.name);
-          await history
-            .getByRole("button", { name: "Reopen rehearsal" })
-            .click();
-          await expect(page).toHaveURL(
-            `https://harbor-voice-lab.vercel.app/rehearsal.html#handoff=${token}`,
-          );
-          assert.equal(context.pages().length, 1);
-          assert.deepEqual(
-            handoffs,
-            Array(3).fill({ requestId: requests[0].requestId }),
-          );
-        } finally {
-          await context.close();
-        }
-      },
-    );
-
-    await t.test(
-      "unconfigured account outreach shows the owner’s simulated reports and offers no new handoff",
-      async () => {
-        const context = await browser.newContext();
-        try {
-          const page = await context.newPage();
-          page.setDefaultTimeout(7000);
-          const agency = {
-            ...homeCareProvider,
-            id: "north-jersey-hp-hp0000216",
-          };
-          const message = "Account voice rehearsal is temporarily unavailable.";
-          const residential = original.outreach?.[0];
-          assert.ok(residential);
-          const previous = {
-            ...residential,
-            brief: {
-              ...residential.brief,
-              requestId: "aabbee22-2233-4455-8899-aabbccddeeff",
-              providerId: agency.id,
-              providerName: agency.name,
-            },
-          };
-          const workspace = {
-            ...original,
-            savedProviderIds: [agency.id],
-            outreach: [residential, previous],
-          };
-          await mount(page, { workspace }, false, [agency], false);
-          let postCalls = 0;
-          const reportRequestId = "11111111-1111-4111-8111-111111111144";
-          const firstRunId = "22222222-2222-4222-8222-222222222266";
-          const olderRunId = "22222222-2222-4222-8222-222222222255";
-          const newestTime = "2026-11-18T19:22:00.000Z";
-          const cursor = `${newestTime}|${firstRunId}`;
-          let reportReads = 0;
-          let owner = "account-a";
-          await page.route("**/api/outreach-rehearsal-receipts?**", (route) => {
-            const query = new URL(route.request().url()).searchParams;
-            assert.equal(query.get("requestId"), reportRequestId);
-            reportReads++;
-            if (reportReads === 1) return route.fulfill({ status: 503 });
-            if (owner === "account-b")
-              return route.fulfill({
-                json: { receipts: [], nextCursor: null },
-              });
-            const before = query.get("before");
-            assert.equal(before, reportReads === 2 ? null : cursor);
-            return route.fulfill({
-              json: {
-                receipts: [
-                  {
-                    requestId: reportRequestId,
-                    runId: before ? olderRunId : firstRunId,
-                    createdAt: before ? "2026-11-17T09:05:00.000Z" : newestTime,
-                    outcome: {
-                      status: before ? "failed" : "completed",
-                      takeaways: before
-                        ? []
-                        : ["The simulated agent asked about weekend coverage."],
-                      nextSteps: before
-                        ? []
-                        : ["Ask the actual agency about fit."],
-                    },
-                  },
-                ],
-                nextCursor: before ? null : cursor,
-              },
-            });
-          });
-          await page.route("**/api/outreach-{requests,handoff}", (route) => {
-            if (route.request().method() !== "GET") {
-              postCalls++;
-              return route.abort();
-            }
-            return route.fulfill({
-              json: {
-                requests: [
-                  {
-                    requestId: reportRequestId,
-                    providerId: agency.id,
-                    providerName: agency.name,
-                    status: "requested",
-                    createdAt: "2026-11-18T12:00:00.000Z",
-                  },
-                ],
-              },
-            });
-          });
-          await page.getByRole("button", { name: /^Your shortlist/ }).click();
-          await page
-            .getByRole("button", { name: "View details", exact: true })
-            .click();
-          const profile = page.getByRole("dialog", {
-            name: agency.name,
-            exact: true,
-          });
-          await expect(
-            profile.getByText(message, { exact: true }).first(),
-          ).toBeVisible();
-          await expect(
-            profile.getByRole("button", {
-              name: "Voice rehearsal",
-              exact: true,
-            }),
-          ).toHaveCount(0);
-          await expect(
-            profile.getByRole("button", {
-              name: "Agency interview & introduction",
-            }),
-          ).toBeVisible();
-          await profile
-            .getByRole("button", { name: "Close dialog", exact: true })
-            .click();
-          await page
-            .getByRole("button", { name: "Your plan", exact: true })
-            .click();
-          const history = page.getByRole("region", {
-            name: "Account outreach requests",
-          });
-          await expect(history).toContainText(agency.name);
-          await expect(history).toContainText("Requested");
-          await expect(history).toContainText(message);
-          await expect(
-            history.getByRole("button", { name: "Reopen rehearsal" }),
-          ).toHaveCount(0);
-          assert.equal(reportReads, 0);
-          await history
-            .getByText("Simulated rehearsal reports", { exact: true })
-            .click();
-          await expect(history.getByRole("alert")).toHaveText(
-            "Could not load simulated rehearsal reports.",
-          );
-          await expect(history).toContainText("Requested");
-          await history.getByRole("button", { name: "Retry reports" }).click();
-          await expect(
-            history.getByRole("heading", { name: "Simulation completed" }),
-          ).toBeVisible();
-          const localized = await page.evaluate(
-            (timestamp) => new Date(timestamp).toLocaleString(),
-            newestTime,
-          );
-          await expect(
-            history.locator(`time[datetime="${newestTime}"]`),
-          ).toHaveText(localized);
-          await expect(history).toContainText(
-            "The simulated agent asked about weekend coverage.",
-          );
-          await history
-            .getByRole("button", { name: "Load older reports" })
-            .click();
-          await expect(
-            history.getByRole("heading", { name: "Simulation interrupted" }),
-          ).toBeVisible();
-          await expect(
-            history.getByRole("heading", { name: "Simulation completed" }),
-          ).toBeVisible();
-          await expect(
-            history.getByRole("button", { name: "Load older reports" }),
-          ).toHaveCount(0);
-          const legacy = page.getByRole("region", {
-            name: "Outreach history",
-            exact: true,
-          });
-          await expect(
-            legacy.getByRole("button", { name: "Prepare follow-up" }),
-          ).toHaveCount(1);
-          owner = "account-b";
-          await page.evaluate(() =>
-            window.__dashboardAccount.patch({ owner: "account-b" }),
-          );
-          await page
-            .getByRole("button", { name: "Your plan", exact: true })
-            .click();
-          await history
-            .getByText("Simulated rehearsal reports", { exact: true })
-            .click();
-          await expect(
-            history.getByText("No simulated rehearsal reports yet."),
-          ).toBeVisible();
-          await expect(history).not.toContainText(
-            "The simulated agent asked about weekend coverage.",
-          );
-          assert.equal(postCalls, 0);
-        } finally {
-          await context.close();
         }
       },
     );
@@ -856,7 +460,6 @@ test("account dashboard preserves the plan and requires deliberate import and co
           );
           assert.deepEqual(writes[0].workspace.notes, original.notes);
           assert.deepEqual(writes[0].workspace.tasks, original.tasks);
-          assert.deepEqual(writes[0].workspace.outreach, original.outreach);
           assert.deepEqual(
             await page.evaluate(() =>
               JSON.parse(localStorage.getItem("harbor.demo.workspace.v1")!),
@@ -895,7 +498,6 @@ test("account dashboard preserves the plan and requires deliberate import and co
             assert.deepEqual(saved.savedProviderIds, original.savedProviderIds);
             assert.deepEqual(saved.notes, original.notes);
             assert.deepEqual(saved.tasks, original.tasks);
-            assert.deepEqual(saved.outreach, original.outreach);
             await page
               .getByText("About your workspace", { exact: true })
               .click();
@@ -981,7 +583,7 @@ test("account dashboard preserves the plan and requires deliberate import and co
             name: "Import your demo plan",
             exact: true,
           });
-          await expect(dialog).toContainText("private rehearsal history");
+          await expect(dialog).toContainText("interview records");
           await expect(dialog).toContainText("Your demo stays in this browser");
           const submit = dialog.getByRole("button", {
             name: "Import demo plan",

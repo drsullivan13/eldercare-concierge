@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { brokerRpc } from "./oauth-broker-store";
 import {
   oauthConfig,
   scopeDescriptions,
@@ -10,12 +9,9 @@ import {
 import {
   challengePattern,
   digest,
-  now,
   sameSecret,
-  sealGrant,
   secret,
   secretPattern,
-  uuid,
 } from "./oauth-crypto";
 import {
   exactParams,
@@ -24,20 +20,28 @@ import {
   oauthRedirect,
   readForm,
 } from "./oauth-http";
-import { projectClient, rpc, sessionClaims, verifiedUser } from "./oauth-store";
 
+// Consent stays on this origin with its browser-bound transaction cookie; the backend's
+// /oauth/authorizations stores the transaction and issues the code for the signed-in family.
 const statePattern = /^[\x21-\x7e]{1,512}$/;
+const requestShape = z.strictObject({
+  client_id: z.string(),
+  redirect_uri: z.string(),
+  scopes: scopeList,
+  state: z.string().regex(statePattern),
+  code_challenge: z.string().regex(challengePattern),
+});
+type AuthorizationRequest = z.infer<typeof requestShape>;
 const pendingShape = z.strictObject({
-  client: z.string(),
-  redirect: z.string(),
+  client_id: z.string(),
+  client_name: z.string(),
+  redirect_uri: z.string(),
   resource: z.string(),
   scopes: scopeList,
   state: z.string().regex(statePattern),
-  owner: uuid.nullable(),
-  session: uuid.nullable(),
-  sessionLimit: z.number().int().nullable(),
 });
 type Pending = z.infer<typeof pendingShape>;
+type Session = NonNullable<Awaited<ReturnType<typeof webSession>>>;
 
 const firstWeekRead = "harbor:first-week:read";
 const compactScopeLimit = 4;
@@ -83,110 +87,165 @@ function consentChoices(scopes: Pending["scopes"]) {
   );
 }
 
+function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
 function callback(
   config: OAuthConfig,
-  pending: Pick<Pending, "redirect" | "state">,
+  target: { redirect: string; state: string },
   headers: Headers,
-  result: { error: string; error_description?: string } | { code: string },
-  browserSubmission = false,
+  result: { error: string; error_description?: string },
 ) {
-  const url = new URL(pending.redirect);
-  url.searchParams.set("state", pending.state);
+  const url = new URL(target.redirect);
+  url.searchParams.set("state", target.state);
   url.searchParams.set("iss", config.issuer);
   for (const [key, value] of Object.entries(result))
     url.searchParams.set(key, value);
-  return browserSubmission
-    ? Response.json({ redirect: url.href }, { headers })
-    : oauthRedirect(url, headers);
+  return oauthRedirect(url, headers);
 }
 
 function cookieName(transaction: string) {
   return `__Host-harbor-mcp-${transaction}`;
 }
 
-function cookie(headers: Headers, id: string, value: string) {
+// The cookie carries the browser secret and, until the family signs in, the validated request.
+function cookie(
+  headers: Headers,
+  id: string,
+  browser: string,
+  request?: AuthorizationRequest,
+) {
+  const value = browser
+    ? [
+        browser,
+        ...(request
+          ? [Buffer.from(JSON.stringify(request)).toString("base64url")]
+          : []),
+      ].join(".")
+    : "";
   headers.append(
     "Set-Cookie",
     `${cookieName(id)}=${value}; Max-Age=${value ? 600 : 0}; Path=/; Secure; HttpOnly; SameSite=Lax`,
   );
 }
 
-function browserSecret(request: Request, transaction: string) {
+function browserCookie(request: Request, transaction: string) {
   const name = `${cookieName(transaction)}=`;
   const matches = (request.headers.get("cookie") ?? "")
     .split(";")
     .map((part) => part.trim())
     .filter((part) => part.startsWith(name));
-  const value = matches[0]?.slice(name.length);
-  return matches.length === 1 && secretPattern.test(value) ? value : null;
+  if (matches.length !== 1) return null;
+  const [browser, encoded, ...rest] = matches[0].slice(name.length).split(".");
+  if (!secretPattern.test(browser) || rest.length) return null;
+  if (encoded === undefined) return { browser };
+  try {
+    const parsed = requestShape.safeParse(
+      JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")),
+    );
+    return parsed.success ? { browser, request: parsed.data } : null;
+  } catch {
+    return null;
+  }
 }
 
-function csrf(
-  transaction: string,
-  browser: string,
-  owner: string,
-  session: string,
-) {
+function csrf(transaction: string, browser: string, session: Session) {
   return digest(
-    `Harbor MCP consent v1:${transaction}:${browser}:${owner}:${session}`,
+    `Harbor MCP consent v1:${transaction}:${browser}:${session.owner}:${session.session}`,
   );
 }
 
-async function webSession(config: OAuthConfig, headers: Headers) {
+async function webSession(headers: Headers) {
   const client = await createClient(headers);
-  const { data, error } = await client.auth.getSession();
+  const { data, error } = await client.auth.getClaims();
   if (
     error &&
     ![400, 401, 403, 404, 422].includes(error.status ?? 0) &&
     error.name !== "AuthSessionMissingError"
   )
     throw new Error("Harbor sign-in unavailable");
-  const token = data.session?.access_token;
-  if (error || !token) return null;
-  const claims = sessionClaims(config, token);
-  if (!claims || !(await verifiedUser(config, token, claims.sub))) return null;
+  const claims = data?.claims;
+  if (error || !claims?.sub || typeof claims.session_id !== "string")
+    return null;
+  const {
+    data: { session },
+  } = await client.auth.getSession();
+  if (!session?.access_token) return null;
   return {
     owner: claims.sub,
     session: claims.session_id,
-    exp: claims.exp,
-    token,
+    token: session.access_token,
   };
 }
 
-async function readPending(
+type Operation =
+  | { operation: "start"; input: AuthorizationRequest & { resource: string } }
+  | { operation: "pending"; input: object }
+  | {
+      operation: "decide";
+      input: { decision: "approve" | "deny"; scopes: string[] };
+    };
+
+async function authorizations(
   config: OAuthConfig,
+  session: Session,
+  transaction: string,
+  browser: string,
+  call: Operation,
+) {
+  const response = await fetch(`${config.backend}/oauth/authorizations`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${session.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      operation: call.operation,
+      input: { ...call.input, transaction, browser_digest: digest(browser) },
+    }),
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (response.status >= 500) throw new Error("Harbor backend unavailable");
+  return {
+    status: response.status,
+    body: (await response.json().catch(() => null)) as unknown,
+  };
+}
+
+async function openTransaction(
+  config: OAuthConfig,
+  session: Session,
   id: string,
   browser: string,
-  session?: NonNullable<Awaited<ReturnType<typeof webSession>>>,
+  request: AuthorizationRequest | undefined,
 ) {
-  const parsed = pendingShape.safeParse(
-    await brokerRpc(config, "pending", {
-      p_id: id,
-      p_browser_digest: digest(browser),
-      p_owner: session?.owner ?? null,
-      p_session: session?.session ?? null,
-    }),
-  );
-  if (
-    !parsed.success ||
-    parsed.data.resource !== config.resource ||
-    config.clients.get(parsed.data.client)?.redirect !== parsed.data.redirect
-  )
-    return null;
-  return parsed.data;
+  let result = await authorizations(config, session, id, browser, {
+    operation: "pending",
+    input: {},
+  });
+  if (result.status === 403 && request)
+    result = await authorizations(config, session, id, browser, {
+      operation: "start",
+      input: { ...request, resource: config.resource },
+    });
+  const pending = pendingShape.safeParse(result.body);
+  return result.status === 200 && pending.success ? pending.data : null;
 }
 
 function consent(
-  config: OAuthConfig,
   pending: Pending,
   id: string,
   nonce: string,
   headers: Headers,
 ) {
-  const callbackHost = new URL(pending.redirect).hostname
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  const callbackHost = escapeHtml(new URL(pending.redirect_uri).hostname);
   // A native form on a no-referrer page can send Origin: null. Use a
   // same-origin fetch and navigate separately without a callback referrer.
   const scriptNonce = secret();
@@ -225,7 +284,7 @@ button[value=approve]{background:#214638;color:#fff;flex:1}
 :focus-visible{outline:2px solid #214638;outline-offset:2px}
 [role=status]:not(:empty){margin-top:.75rem}
 </style>
-<main><h1>Connect ${config.clients.get(pending.client)?.name} to Harbor</h1>
+<main><h1>Connect ${escapeHtml(pending.client_name)} to Harbor</h1>
 <p>Harbor will return you to <strong>${callbackHost}</strong>.</p>
 <p>Access to your signed-in Harbor account lasts up to 10 minutes. You can reconnect when it expires.</p>
 <form method="post" action="/api/mcp-auth/authorize">
@@ -274,6 +333,21 @@ buttons.forEach((button) => button.disabled = false);
 </script></html>`,
     { headers },
   );
+}
+
+async function showConsent(
+  config: OAuthConfig,
+  headers: Headers,
+  id: string,
+  browser: string,
+  request?: AuthorizationRequest,
+) {
+  const session = await webSession(headers);
+  if (!session) return null;
+  const pending = await openTransaction(config, session, id, browser, request);
+  if (!pending) return oauthError("access_denied", 403, headers);
+  cookie(headers, id, browser);
+  return consent(pending, id, csrf(id, browser, session), headers);
 }
 
 export async function authorize(request: Request) {
@@ -339,33 +413,25 @@ export async function authorize(request: Request) {
 
     const id = secret();
     const browser = secret();
-    await brokerRpc(config, "start", {
-      p_id: id,
-      p_browser_digest: digest(browser),
-      p_client: client,
-      p_redirect: redirect,
-      p_resource: config.resource,
-      p_scopes: requested.data,
-      p_state: state,
-      p_challenge: challenge,
-    });
-    const session = await webSession(config, headers);
-    if (!session) {
-      const login = new URL("/login", config.origin);
-      login.searchParams.set("next", `/mcp-consent?transaction=${id}`);
-      cookie(headers, id, browser);
-      return oauthRedirect(login, headers, 302);
-    }
-    const pending = await readPending(config, id, browser, session);
-    if (!pending) return oauthError("access_denied", 403, headers);
-    cookie(headers, id, browser);
-    return consent(
+    const authorization: AuthorizationRequest = {
+      client_id: client,
+      redirect_uri: redirect,
+      scopes: requested.data,
+      state,
+      code_challenge: challenge,
+    };
+    const shown = await showConsent(
       config,
-      pending,
-      id,
-      csrf(id, browser, session.owner, session.session),
       headers,
+      id,
+      browser,
+      authorization,
     );
+    if (shown) return shown;
+    const login = new URL("/login", config.origin);
+    login.searchParams.set("next", `/mcp-consent?transaction=${id}`);
+    cookie(headers, id, browser, authorization);
+    return oauthRedirect(login, headers, 302);
   } catch {
     return oauthError("temporarily_unavailable", 503, headers);
   }
@@ -382,8 +448,8 @@ export async function resumeConsent(request: Request) {
   const id = params.get("transaction") ?? "";
   if (!exactParams(params, ["transaction"]) || !secretPattern.test(id))
     return oauthError("invalid_request", 400, headers);
-  const browser = browserSecret(request, id);
-  if (!browser) return oauthError("access_denied", 403, headers);
+  const stored = browserCookie(request, id);
+  if (!stored) return oauthError("access_denied", 403, headers);
   // The login router probes for RSC before making a document navigation.
   // Do not bind the transaction or render consent on speculative requests.
   if (routerNavigation) {
@@ -391,16 +457,14 @@ export async function resumeConsent(request: Request) {
     return new Response(null, { headers });
   }
   try {
-    const session = await webSession(config, headers);
-    if (!session) return oauthError("access_denied", 403, headers);
-    const pending = await readPending(config, id, browser, session);
-    if (!pending) return oauthError("access_denied", 403, headers);
-    return consent(
-      config,
-      pending,
-      id,
-      csrf(id, browser, session.owner, session.session),
-      headers,
+    return (
+      (await showConsent(
+        config,
+        headers,
+        id,
+        stored.browser,
+        stored.request,
+      )) ?? oauthError("access_denied", 403, headers)
     );
   } catch {
     return oauthError("temporarily_unavailable", 503, headers);
@@ -429,81 +493,43 @@ export async function decideConsent(request: Request) {
       (key) => !["transaction", "csrf", "decision", "scope"].includes(key),
     ) ||
     !secretPattern.test(id) ||
-    !["approve", "deny"].includes(decision ?? "")
+    (decision !== "approve" && decision !== "deny")
   )
     return oauthError("invalid_request", 400, headers);
-  const browser = browserSecret(request, id);
-  if (!browser) return oauthError("access_denied", 403, headers);
+  const stored = browserCookie(request, id);
+  if (!stored) return oauthError("access_denied", 403, headers);
+  const selected = scopeList.safeParse(form.getAll("scope"));
+  if (decision === "approve" && !selected.success)
+    return oauthError("invalid_scope", 400, headers);
   try {
-    const session = await webSession(config, headers);
-    if (
-      !session ||
-      !sameSecret(nonce, csrf(id, browser, session.owner, session.session))
-    )
+    const session = await webSession(headers);
+    if (!session || !sameSecret(nonce, csrf(id, stored.browser, session)))
       return oauthError("access_denied", 403, headers);
-    const pending = await readPending(config, id, browser);
-    if (
-      !pending ||
-      pending.owner !== session.owner ||
-      pending.session !== session.session
-    )
-      return oauthError("access_denied", 403, headers);
-    const selected = scopeList.safeParse(form.getAll("scope"));
-    if (
-      decision === "approve" &&
-      (!selected.success ||
-        selected.data.some((scope) => !pending.scopes.includes(scope)))
-    )
-      return oauthError("invalid_scope", 400, headers);
-
-    const scopes =
-      selected.success && decision === "approve"
-        ? pending.scopes.filter((scope) => selected.data.includes(scope))
-        : [];
-    // Use a one-second clock margin against the database's independent ten-minute cap.
-    const exp = Math.min(
-      session.exp,
-      now() + 599,
-      pending.sessionLimit ?? Infinity,
-    );
-    if (exp <= now()) return oauthError("access_denied", 403, headers);
-    const code = decision === "approve" ? secret() : null;
-    const grantId = code ? crypto.randomUUID() : null;
-    const envelope = grantId
-      ? sealGrant(config, {
-          id: grantId,
-          owner: session.owner,
-          session: session.session,
-          exp,
-          client: pending.client,
-          redirect: pending.redirect,
-          resource: pending.resource,
-          scopes,
-          accessToken: session.token,
-        })
-      : null;
-    const consumed = await rpc(
-      projectClient(config, session.token),
-      "harbor_mcp_decide",
-      {
-        p_id: id,
-        p_browser_digest: digest(browser),
-        p_scopes: scopes,
-        p_grant: grantId,
-        p_exp: code ? exp : null,
-        p_code_digest: code ? digest(code) : null,
-        p_envelope: envelope,
+    const result = await authorizations(config, session, id, stored.browser, {
+      operation: "decide",
+      input: {
+        decision,
+        scopes: decision === "approve" && selected.success ? selected.data : [],
       },
-    );
-    if (consumed !== true) return oauthError("access_denied", 403, headers);
+    });
+    const redirect = z
+      .strictObject({ redirect: z.url() })
+      .safeParse(result.body);
+    if (result.status === 400)
+      return oauthError(
+        (result.body as { error?: unknown } | null)?.error === "invalid_scope"
+          ? "invalid_scope"
+          : "invalid_request",
+        400,
+        headers,
+      );
+    if (result.status !== 200 || !redirect.success)
+      return oauthError("access_denied", 403, headers);
     cookie(headers, id, "");
-    return callback(
-      config,
-      pending,
-      headers,
-      code ? { code } : { error: "access_denied" },
-      request.headers.get("accept") === "application/json",
-    );
+    const url = new URL(redirect.data.redirect);
+    return request.headers.get("accept") === "application/json"
+      ? Response.json({ redirect: url.href }, { headers })
+      : oauthRedirect(url, headers);
   } catch {
     return oauthError("temporarily_unavailable", 503, headers);
   }

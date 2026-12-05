@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { parseAccountSnapshot } from "../src/lib/account-workspace";
 import {
   createEmptyWorkspace,
   safeRelativeRedirect,
@@ -22,6 +23,32 @@ test("valid workspace preserves a Boston ZIP and personal plain text", () => {
     },
   ];
   assert.deepEqual(validateWorkspace(w), { ok: true, workspace: w });
+});
+
+test("the iPhone care brief fields survive and the backend revision is returned as given", () => {
+  const w = createEmptyWorkspace();
+  w.profile = {
+    ...w.profile,
+    town: "Madison",
+    need: "Companion care",
+    schedule: "Weekdays 9-1",
+  };
+  const legacy = { ...w, outreach: [{ brief: {} }] };
+  assert.deepEqual(validateWorkspace(legacy), { ok: true, workspace: w });
+  assert.equal(
+    validateWorkspace({ ...w, profile: { ...w.profile, need: "Overnight" } })
+      .ok,
+    false,
+  );
+  const owner = "11111111-1111-4111-8111-111111111111";
+  assert.deepEqual(
+    parseAccountSnapshot({ owner, revision: "1", workspace: w }),
+    {
+      owner,
+      revision: "1",
+      workspace: w,
+    },
+  );
 });
 
 test("rejects overlong data, duplicate IDs, forged ownership and task status", () => {

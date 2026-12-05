@@ -7,7 +7,6 @@ import {
   consultationReview,
   guestConsultationContact,
 } from "@/lib/consultation-review";
-import { isBookingAdminConfigured } from "@/lib/supabase/booking-admin";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function Page({
@@ -108,7 +107,6 @@ export default async function Page({
       demo={false}
       consultationOffice={review?.provider}
       consultationWindow={review?.window}
-      accountOutreachAvailable={isBookingAdminConfigured()}
     />
   );
 }

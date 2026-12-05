@@ -1,16 +1,14 @@
 import { markets, type MarketRegistry } from "./markets";
 
-export const MAX_EVIDENCE_RECORDS = 25;
+const MAX_EVIDENCE_RECORDS = 25;
 const DEFAULT_EVIDENCE_RECORDS = 5;
-export const SCOPE_SEVERITY_GUIDE_URL =
+const SCOPE_SEVERITY_GUIDE_URL =
   "https://www.cms.gov/regulations-and-guidance/guidance/manuals/downloads/som107c07pdf.pdf#page=42";
 
 /** CMS State Operations Manual, Chapter 7 §7203.3.2 (Rev. 244, June 2026).
  * This explains the source code; it does not assess a home's current conditions.
  */
-export function scopeSeverityLabel(
-  code: string | null | undefined,
-): string | null {
+function scopeSeverityLabel(code: string | null | undefined): string | null {
   if (typeof code !== "string" || !/^[A-L]$/.test(code)) return null;
   const index = code.charCodeAt(0) - "A".charCodeAt(0);
   const scope = ["Isolated", "Pattern", "Widespread"][index % 3];
@@ -23,7 +21,7 @@ export function scopeSeverityLabel(
   return `${scope} · ${severity}`;
 }
 
-export type HealthCitation = {
+type HealthCitation = {
   id: string;
   surveyDate: string | null;
   tag: string;
@@ -43,7 +41,7 @@ export type HealthCitation = {
   processingDate: string | null;
 };
 
-export type PenaltyEvent = {
+type PenaltyEvent = {
   id: string;
   date: string | null;
   type: "Fine" | "Payment Denial";
@@ -103,7 +101,7 @@ export type InspectionEvidence = {
   };
 };
 
-export class EvidenceInputError extends Error {
+class EvidenceInputError extends Error {
   constructor(
     message: string,
     readonly status: 400 | 404 = 400,
