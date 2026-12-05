@@ -54,7 +54,7 @@ The scripts under `scripts/prepare-*.py` rebuild snapshots offline from retained
 
 `src/lib/research-pipeline/import.ts` validates external CSV batches and prepares private staging results. Its larger implementation stays together because the validation rules form one cohesive import contract; splitting it into generic parsing wrappers would make that contract harder to follow.
 
-The Deno function under `supabase/functions/research-collector/` claims jobs through private database functions. The SQL files enforce leases, budgets, snapshot hashes, review state and short-lived invocation tickets. These functions are not public app endpoints. Yelp remains disabled; no cleanup change enables a paid source.
+The scheduled collector and its database pipeline were retired. Its source adapters live in [harbor-backend](https://github.com/drsullivan13/harbor-backend). Yelp remains disabled; no cleanup change enables a paid source.
 
 Collection does not publish evidence. Review the exact care unit, source, date and meaning before updating application inputs. `prepare-research-registry.py` generates an initial seed with conflict-preserving inserts, not an ongoing sync of catalog edits or coverage.
 

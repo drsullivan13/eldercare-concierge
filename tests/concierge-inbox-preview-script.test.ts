@@ -225,16 +225,16 @@ test("invalid supplied expired token stops before live calls without exposing it
 
 test("refuses refs committed in production configuration", () => {
   assert.ok(productionRefs().has("bewwwrokhfowjmzqrglo"));
-  const root = mkdtempSync(join(tmpdir(), "inbox-refs-"));
+  const parent = mkdtempSync(join(tmpdir(), "inbox-refs-"));
   try {
-    mkdirSync(join(root, "src/lib/mcp"), { recursive: true });
+    mkdirSync(join(parent, "HarborMobile/Harbor"), { recursive: true });
     writeFileSync(
-      join(root, "src/lib/mcp/server.ts"),
-      'const url = "https://qrstuvwxyzabcdefghij.supabase.co";',
+      join(parent, "HarborMobile/Harbor/HarborBackend.swift"),
+      'let url = URL(string: "https://qrstuvwxyzabcdefghij.supabase.co")!',
     );
-    assert.ok(productionRefs(root).has("qrstuvwxyzabcdefghij"));
+    assert.ok(productionRefs(join(parent, "web")).has("qrstuvwxyzabcdefghij"));
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    rmSync(parent, { recursive: true, force: true });
   }
 });
 

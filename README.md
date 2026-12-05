@@ -36,7 +36,7 @@ The [regional workflow](docs/region-workflow.md) covers refreshing source data, 
 
 Published offerings and consumer reviews are a research snapshot. Current vacancies and personalized prices still require confirmation. Individual caregivers have not been vetted, reference checks have not been completed, and no automated social-review feeds are connected. The consumer experience index summarizes eligible published ratings; clinical and regulatory evidence remains separate. See [location research coverage](docs/location-research.md) and [the score policy](docs/experience-score.md).
 
-Collection setup and operating queries are in [research automation](docs/research-automation.md). Read [the Facebook publication audit](docs/facebook-publication.md) for the current editorial selection and [the pilot import review](docs/facebook-pilot-review.md) for the original private batch, and [data access](docs/data-access.md) for the requirements and inquiry draft for licensed review analysis.
+The scheduled research collector was retired; its source adapters live in [harbor-backend](https://github.com/drsullivan13/harbor-backend). Read [the Facebook publication audit](docs/facebook-publication.md) for the current editorial selection and [the pilot import review](docs/facebook-pilot-review.md) for the original private batch, and [data access](docs/data-access.md) for the requirements and inquiry draft for licensed review analysis.
 
 For a code walkthrough and development checks, start with [CONTRIBUTING](CONTRIBUTING.md), [the architecture map](docs/architecture.md), and [the documentation index](docs/README.md).
 

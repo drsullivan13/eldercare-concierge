@@ -23,14 +23,8 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const KNOWN_PRODUCTION_REFS = ["bewwwrokhfowjmzqrglo"];
 // Committed files that point at the production project.
 const PRODUCTION_CONFIG_FILES = [
-  "src/lib/mcp/server.ts",
-  "src/app/first-week-office-reply/route.ts",
-  "src/app/consultation-office-reply/route.ts",
-  "supabase/research-worker-tickets.sql",
   "../HarborMobile/Harbor/HarborBackend.swift",
-  "../HarborMobile/supabase/functions/first-week-dispatch/config.ts",
   "../../../HarborMobile/Harbor/HarborBackend.swift",
-  "../../../HarborMobile/supabase/functions/first-week-dispatch/config.ts",
 ];
 
 export function productionRefs(root = repo) {
