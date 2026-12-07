@@ -103,59 +103,6 @@ function expectDecision(
   return result;
 }
 
-test("holds the concierge preview until isolated accounts are ready", (t) => {
-  const repo = fixture(t);
-  const ready = {
-    VERCEL_GIT_COMMIT_REF: "preview/concierge-inbox",
-    NEXT_PUBLIC_SUPABASE_URL: "https://dssnegltthemvksmdyyy.supabase.co",
-    NEXT_PUBLIC_ENABLE_ACCOUNTS: "true",
-    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "fixture-publishable-key",
-  };
-  repo.write("src/app/page.tsx");
-  const runtime = repo.commit();
-  for (const missing of [
-    { NEXT_PUBLIC_SUPABASE_URL: undefined },
-    { NEXT_PUBLIC_SUPABASE_URL: "https://production.example.invalid" },
-    { NEXT_PUBLIC_ENABLE_ACCOUNTS: undefined },
-    { NEXT_PUBLIC_ENABLE_ACCOUNTS: "false" },
-    { NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: undefined },
-    { NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "   " },
-  ]) {
-    for (const baseline of [undefined, repo.baseline]) {
-      const result = expectDecision(repo.root, baseline, 0, "preview", {
-        ...ready,
-        ...missing,
-      });
-      assert.equal(
-        result.stdout,
-        "Skipping preview: isolated account configuration is not ready.\n",
-      );
-      assert.equal(result.stderr, "");
-    }
-  }
-  expectDecision(repo.root, repo.baseline, 1, "preview", ready);
-  const noConfig = {
-    NEXT_PUBLIC_SUPABASE_URL: undefined,
-    NEXT_PUBLIC_ENABLE_ACCOUNTS: undefined,
-    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: undefined,
-  };
-  for (const branch of ["main", "preview/unrelated"]) {
-    expectDecision(repo.root, repo.baseline, 1, "preview", {
-      ...noConfig,
-      VERCEL_GIT_COMMIT_REF: branch,
-    });
-  }
-  repo.write("README.md");
-  repo.commit();
-  expectDecision(repo.root, runtime, 0, "preview", ready);
-  for (const branch of ["main", "preview/unrelated"]) {
-    expectDecision(repo.root, runtime, 0, "preview", {
-      ...noConfig,
-      VERCEL_GIT_COMMIT_REF: branch,
-    });
-  }
-});
-
 test("skips only allowlisted docs and GitHub checks in preview and production", (t) => {
   const repo = fixture(t);
   for (const path of [

@@ -62,20 +62,7 @@ function canSkipBuild() {
 
 // Vercel's Ignored Build Step uses 0 to skip and 1 to build.
 try {
-  if (
-    process.env.VERCEL_GIT_COMMIT_REF === "preview/concierge-inbox" &&
-    (process.env.NEXT_PUBLIC_SUPABASE_URL !==
-      "https://dssnegltthemvksmdyyy.supabase.co" ||
-      process.env.NEXT_PUBLIC_ENABLE_ACCOUNTS !== "true" ||
-      !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim())
-  ) {
-    console.log(
-      "Skipping preview: isolated account configuration is not ready.",
-    );
-    process.exitCode = 0;
-  } else {
-    process.exitCode = canSkipBuild() ? 0 : 1;
-  }
+  process.exitCode = canSkipBuild() ? 0 : 1;
 } catch {
   process.exitCode = 1;
 }

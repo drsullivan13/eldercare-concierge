@@ -2,10 +2,10 @@ import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
 import { createClient } from "@/lib/supabase/server";
-import { conciergeEnabled } from "@/lib/concierge/config";
+import { conciergeMode } from "@/lib/concierge/config";
 import {
   conciergeForgotPath,
-  conciergeReviewReturn,
+  conciergeSendReturn,
 } from "@/components/concierge/paths";
 
 export default async function Page({
@@ -14,9 +14,9 @@ export default async function Page({
   searchParams?: Promise<{ return?: string }>;
 } = {}) {
   if (!ACCOUNTS_ENABLED) redirect("/dashboard?demo=1");
-  const conciergeReview =
-    conciergeEnabled() && (await searchParams)?.return === "concierge";
-  const failed = conciergeReview
+  const concierge =
+    conciergeMode() === "local" && (await searchParams)?.return === "concierge";
+  const failed = concierge
     ? `${conciergeForgotPath}&error=recovery_session`
     : "/forgot-password?error=recovery_session";
   const client = await createClient();
@@ -37,7 +37,7 @@ export default async function Page({
     <AuthForm
       mode="reset"
       userId={data.user.id}
-      next={conciergeReview ? conciergeReviewReturn : undefined}
+      next={concierge ? conciergeSendReturn : undefined}
     />
   );
 }

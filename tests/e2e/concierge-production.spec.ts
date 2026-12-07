@@ -1,109 +1,286 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 
 test.skip(
   process.env.HARBOR_PLAYWRIGHT_CONCIERGE_LOCAL !== "1",
-  "Requires the production-local concierge build.",
+  "Requires the production concierge build with accounts enabled.",
 );
-
-const words = "My Wi-Fi keeps dropping. Can someone come after lunch?";
 
 async function capture(page: Page, label: string, name: string) {
   if (process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS) {
     await page.screenshot({
       path: `${process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS}/${label}-${name}.png`,
       animations: "disabled",
+      fullPage: true,
     });
   }
 }
 
-test("keeps the guest draft in this browser across reload and revisit", async ({
+const providers = [
+  {
+    id: "right-at-home-morris-union",
+    name: "Right at Home Morris & Union",
+    town: "Chatham",
+    phone: "973-701-9832",
+    website: "https://www.rightathome.net/morris-union",
+    service: "In-home care",
+    summary: "Personal care and companionship across Morris and Union.",
+    evidence: "Licensed NJ health care service firm.",
+  },
+  {
+    id: "synergy-homecare-mountain-lakes",
+    name: "SYNERGY HomeCare",
+    town: "Mountain Lakes",
+    phone: null,
+    website: null,
+    service: "In-home care",
+    summary: "Hourly and live-in caregivers.",
+    evidence: "Licensed NJ health care service firm.",
+  },
+  {
+    id: "brightstar-care-morris-county",
+    name: "BrightStar Care of Morris County",
+    town: "Cedar Knolls",
+    phone: null,
+    website: null,
+    service: "In-home care",
+    summary: "Nurse-supervised home care.",
+    evidence: "Licensed NJ health care service firm.",
+  },
+];
+
+function jwt(payload: object) {
+  const part = (value: object) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${part({ alg: "HS256", typ: "JWT" })}.${part(payload)}.signature`;
+}
+
+// A browser-level stand-in for Supabase Auth and harbor-backend. Nothing leaves the page.
+async function mockBackend(page: Page) {
+  const userId = "7b0d3c6e-5f8a-4b1e-9c2d-3a4f5e6d7c8b";
+  const posts: Record<string, unknown>[] = [];
+  const stored: Record<string, unknown>[] = [];
+  let signedIn = false;
+  const cors = {
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "*",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+  };
+  const json = (route: Route, status: number, body: unknown) =>
+    route.fulfill({ status, json: body, headers: cors });
+
+  await page.route("**/auth/v1/**", async (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS")
+      return route.fulfill({ status: 204, headers: cors });
+    const now = Math.floor(Date.now() / 1000);
+    const user = {
+      id: userId,
+      aud: "authenticated",
+      role: "authenticated",
+      email: "family@example.test",
+      app_metadata: { provider: "email" },
+      user_metadata: {},
+      created_at: new Date().toISOString(),
+    };
+    if (new URL(request.url()).pathname.endsWith("/token")) {
+      signedIn = true;
+      return json(route, 200, {
+        access_token: jwt({
+          sub: userId,
+          aud: "authenticated",
+          role: "authenticated",
+          exp: now + 3600,
+          session_id: "e2e-session",
+        }),
+        token_type: "bearer",
+        expires_in: 3600,
+        expires_at: now + 3600,
+        refresh_token: "e2e-refresh",
+        user,
+      });
+    }
+    return json(route, 200, user);
+  });
+
+  await page.route("**/api/curated-providers?**", (route) =>
+    json(route, 200, {
+      category: new URL(route.request().url()).searchParams.get("category"),
+      providers,
+    }),
+  );
+
+  await page.route("**/api/requests", async (route) => {
+    const request = route.request();
+    if (!signedIn) return json(route, 401, { error: "Sign in" });
+    if (request.method() === "POST") {
+      const body = request.postDataJSON();
+      posts.push(body);
+      const now = new Date().toISOString();
+      const view = {
+        id: "c3d1f7a2-8e4b-4f6a-9d1c-2b3a4c5d6e7f",
+        submission_id: body.submission_id,
+        category: body.category,
+        title: body.details.slice(0, 80),
+        status: "new",
+        timing: body.timing,
+        created_at: now,
+        updated_at: now,
+        next_appointment: null,
+        details: body.details,
+        for_whom: null,
+        town: null,
+        service_zip: null,
+        provider_choice: {
+          ...body.provider_choice,
+          name: providers.find(
+            ({ id }) => id === body.provider_choice.provider_id,
+          )?.name,
+        },
+        appointments: [],
+        notes: [],
+        events: [
+          {
+            id: "event-1",
+            kind: "submitted",
+            summary: "Harbor received your request.",
+            created_at: now,
+          },
+        ],
+      };
+      stored.push(view);
+      return json(route, 200, view);
+    }
+    return json(route, 200, { requests: stored });
+  });
+
+  await page.route("**/api/requests/*", (route) => {
+    const id = decodeURIComponent(route.request().url().split("/").pop()!);
+    const view = stored.find((item) => item.id === id);
+    return view
+      ? json(route, 200, view)
+      : json(route, 404, { error: "Not found" });
+  });
+
+  return { posts };
+}
+
+function dayAfter(days: number) {
+  const date = new Date(Date.now() + days * 86_400_000);
+  return date.toISOString().slice(0, 10);
+}
+
+test("a signed-out family sends a request after logging in and finds it under Your requests", async ({
   page,
 }, info) => {
-  const traffic: { method: string; url: string }[] = [];
-  page.on("request", (request) => {
-    traffic.push({ method: request.method(), url: request.url() });
-  });
+  const backend = await mockBackend(page);
+  const label = info.project.name;
+  const details =
+    "A caregiver for Mom three mornings a week while she recovers.";
 
   await page.goto("/");
-  const composer = page.getByRole("textbox", {
-    name: "What do you need help with?",
-  });
-  await expect(composer).toHaveValue("");
   await expect(
-    page.getByRole("button", { name: "Review request" }),
+    page.getByRole("heading", { name: /Help for someone you love/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Send to Harbor" }),
   ).toBeEnabled();
-  await expect(page.getByRole("heading", { name: "Drafts" })).toHaveCount(0);
-  await capture(page, "local-today", info.project.name);
+  await capture(page, "today", label);
 
-  await composer.fill(words);
-  await page.getByRole("button", { name: "Review request" }).click();
-  await expect(page.getByRole("heading", { name: "Wi-Fi help" })).toBeVisible();
-
-  const main = page.getByRole("main");
-  await expect(main.getByText(/this browser/i).first()).toBeVisible();
-  await expect(main.getByRole("heading", { name: /inbox/i })).toHaveCount(0);
-  await expect(main.getByRole("button", { name: /send|inbox/i })).toHaveCount(
-    0,
-  );
-  await expect(main.getByRole("link", { name: /inbox/i })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /inbox/i })).toHaveCount(0);
-  await expect(main.getByText(/saved to your harbor inbox/i)).toHaveCount(0);
-
-  await page.getByRole("button", { name: "Add town" }).click();
-  await page
-    .getByRole("textbox", { name: "Town", exact: true })
-    .fill("Madison");
-  await page.getByRole("button", { name: "Save location" }).click();
-  await expect(main.getByText("Madison", { exact: true })).toBeVisible();
-
-  await page.getByRole("button", { name: "Edit timing" }).click();
-  await page
-    .getByRole("combobox", { name: "Time", exact: true })
-    .selectOption("evening");
-  await page.getByRole("button", { name: "Save timing" }).click();
-  await expect(main.getByText("Evening", { exact: true })).toBeVisible();
-  await capture(page, "local-review", info.project.name);
-
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Wi-Fi help" })).toBeVisible();
-  await expect(main.getByText("Evening", { exact: true })).toBeVisible();
-  await expect(main.getByText("Madison", { exact: true })).toBeVisible();
-
-  await page.getByRole("link", { name: "Back to Today" }).click();
-  await expect(composer).toHaveValue("");
-  await page.getByRole("link", { name: "Wi-Fi help" }).click();
-  await expect(page.getByRole("heading", { name: "Wi-Fi help" })).toBeVisible();
-  await expect(main.getByText("Evening", { exact: true })).toBeVisible();
-  await expect(main.getByText("Madison", { exact: true })).toBeVisible();
-
-  await page.getByText("Your original words", { exact: true }).click();
+  await page.getByRole("radio", { name: "In-home care" }).check();
+  await expect(page.getByText("Researched by Harbor")).toHaveCount(3);
   await expect(
-    page.getByRole("textbox", { name: "Original description" }),
-  ).toHaveValue(words);
+    page.getByRole("radio", { name: /Have Harbor handle it/ }),
+  ).toBeChecked();
 
-  await page.reload();
-  await expect(main.getByText("Evening", { exact: true })).toBeVisible();
-  await expect(main.getByText("Madison", { exact: true })).toBeVisible();
+  await page.getByRole("textbox", { name: "What do you need?" }).fill(details);
 
-  const supabase = traffic.filter(({ url }) =>
-    /supabase\.co|\/rest\/v1\/|\/auth\/v1\//.test(url),
+  const date = dayAfter(10);
+  await page.getByRole("radio", { name: "Pick a day" }).check();
+  await page.getByLabel("Day", { exact: true }).fill(date);
+  await page.getByRole("radio", { name: "Set hours" }).check();
+  await page.getByLabel("Start", { exact: true }).fill("08:30");
+  await page.getByLabel("End", { exact: true }).fill("12:00");
+  await page.getByRole("checkbox", { name: "Repeat weekly" }).check();
+  const repeatOn = page.getByRole("group", { name: "Repeat on" });
+  await expect(repeatOn.getByRole("checkbox", { checked: true })).toHaveCount(
+    1,
   );
-  expect(supabase, "no Supabase auth/rest requests, reads included").toEqual(
-    [],
+  await repeatOn.getByRole("checkbox", { name: "Mon", exact: true }).check();
+  await repeatOn.getByRole("checkbox", { name: "Wed", exact: true }).check();
+  await expect(
+    page.getByText(/^Weekly on .* · 8:30 AM – 12:00 PM/),
+  ).toBeVisible();
+  await page.getByRole("group", { name: "When do you need help?" }).screenshot({
+    path: process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS
+      ? `${process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS}/timing-${label}.png`
+      : undefined,
+  });
+
+  await page
+    .getByRole("radio", { name: /Right at Home Morris & Union/ })
+    .check();
+  await page.getByRole("group", { name: "Who should help?" }).screenshot({
+    path: process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS
+      ? `${process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS}/picks-${label}.png`
+      : undefined,
+  });
+
+  await page.getByRole("button", { name: "Send to Harbor" }).click();
+  await expect(page).toHaveURL(/\/signup\?next=%2F%3Fsend%3D1$/);
+  expect(backend.posts).toEqual([]);
+  await page.getByRole("link", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/login\?next=%2F%3Fsend%3D1$/);
+  await page.getByLabel("Email address").fill("family@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("correct horse");
+  await page.getByRole("button", { name: "Log in" }).click();
+
+  await expect(page).toHaveURL(/\/requests\?sent=/);
+  await expect(page.getByText(/^Sent\. Harbor has your request/)).toBeVisible();
+  const row = page.getByRole("link", {
+    name: new RegExp(details.slice(0, 30)),
+  });
+  await expect(row).toContainText("New");
+  await expect(row).toContainText("In-home care");
+  await capture(page, "your-requests", label);
+
+  expect(backend.posts).toHaveLength(1);
+  const body = backend.posts[0];
+  expect(body.submission_id).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
   );
-  const origin = new URL(page.url()).origin;
-  const appWrites = traffic.filter(
-    ({ method, url }) =>
-      url.startsWith(origin) && !["GET", "HEAD", "OPTIONS"].includes(method),
-  );
-  expect(appWrites, "no unplanned writes on the app origin").toEqual([]);
+  expect(body).toMatchObject({
+    category: "in_home_care",
+    details,
+    for_whom: null,
+    town: null,
+    service_zip: null,
+    timing: { kind: "day", date, start: "08:30", end: "12:00" },
+    provider_choice: {
+      kind: "provider",
+      provider_id: "right-at-home-morris-union",
+    },
+  });
+  expect(
+    (body.timing as { repeat_weekdays: string[] }).repeat_weekdays,
+  ).toEqual(expect.arrayContaining(["mon", "wed"]));
+
+  await row.click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(details);
+  await expect(page.getByText("Right at Home Morris & Union")).toBeVisible();
+  await expect(page.getByText("Harbor received your request.")).toBeVisible();
+  await expect(page.getByText("No appointments yet.")).toBeVisible();
+  await capture(page, "request-detail", label);
+
+  await page.goto("/");
+  await expect(
+    page.getByRole("textbox", { name: "What do you need?" }),
+  ).toHaveValue("");
+  expect(backend.posts).toHaveLength(1);
 });
 
-test("leaves the inbox unavailable with no receipt", async ({ page }) => {
+test("the preview inbox is gone", async ({ page }) => {
   const response = await page.goto("/inbox");
   expect(response?.status()).toBe(404);
-  await expect(page.getByText(/\breceipt/i)).toHaveCount(0);
-  await expect(page.getByText(/saved to your harbor inbox/i)).toHaveCount(0);
 });
 
 test("reaches the care workspace and sign-in routes without credentials", async ({
@@ -117,46 +294,6 @@ test("reaches the care workspace and sign-in routes without credentials", async 
 
   await page.goto("/");
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/(login|dashboard)([?#]|$)/);
+  await expect(page).toHaveURL(/\/login\?next=\/requests$/);
   await expect(page.getByRole("heading").first()).toBeVisible();
-});
-
-test("does not restore the draft in a clean browser context", async ({
-  page,
-  browser,
-  baseURL,
-}) => {
-  await page.goto("/");
-  await page
-    .getByRole("textbox", { name: "What do you need help with?" })
-    .fill(words);
-  await page.getByRole("button", { name: "Review request" }).click();
-  await expect(page.getByRole("heading", { name: "Wi-Fi help" })).toBeVisible();
-  await page.getByRole("button", { name: "Add town" }).click();
-  await page
-    .getByRole("textbox", { name: "Town", exact: true })
-    .fill("Madison");
-  await page.getByRole("button", { name: "Save location" }).click();
-  await expect(page.getByText("Madison", { exact: true })).toBeVisible();
-
-  const clean = await browser.newContext({ baseURL });
-  try {
-    const other = await clean.newPage();
-    await other.goto("/");
-    await expect(
-      other.getByRole("textbox", { name: "What do you need help with?" }),
-    ).toHaveValue("");
-    await expect(other.getByRole("link", { name: "Wi-Fi help" })).toHaveCount(
-      0,
-    );
-    await expect(other.getByText("Madison", { exact: true })).toHaveCount(0);
-
-    await other.goto("/requests/review");
-    await expect(
-      other.getByRole("heading", { name: /open a draft/i }),
-    ).toBeVisible();
-    await expect(other.getByText("Madison", { exact: true })).toHaveCount(0);
-  } finally {
-    await clean.close();
-  }
 });

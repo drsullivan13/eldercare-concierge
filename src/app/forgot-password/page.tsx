@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
-import { conciergeEnabled } from "@/lib/concierge/config";
-import { conciergeReviewReturn } from "@/components/concierge/paths";
+import { conciergeMode } from "@/lib/concierge/config";
+import { conciergeSendReturn } from "@/components/concierge/paths";
 
 export default async function Page({
   searchParams,
@@ -15,8 +15,8 @@ export default async function Page({
     <AuthForm
       mode="forgot"
       next={
-        conciergeEnabled() && destination === "concierge"
-          ? conciergeReviewReturn
+        conciergeMode() === "local" && destination === "concierge"
+          ? conciergeSendReturn
           : undefined
       }
       initialError={

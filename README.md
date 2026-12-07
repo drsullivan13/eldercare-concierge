@@ -120,7 +120,6 @@ For E2E tests, start the production server first, or use `PLAYWRIGHT_START_SERVE
 - `src/hooks/use-workspace.ts`: separate local-demo and cloud persistence paths.
 - `src/app/api/workspace/`: authenticated workspace reads/writes.
 - `supabase/schema.sql`: database setup and owner policies, applied to the dedicated Harbor project.
-- `supabase/migrations/`: only the concierge inbox preview migrations (see [preview setup](docs/concierge-inbox/preview-setup.md)).
 
 The API, workers, booking robot, catalog refresh and every production database migration live in [harbor-backend](https://github.com/drsullivan13/harbor-backend). This repository holds no Supabase functions, workers or production SQL.
 

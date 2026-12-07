@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,7 +13,6 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { LocationResearchResponse } from "@/lib/location-research-types";
-import { useConcierge } from "@/lib/concierge/use-concierge";
 import {
   getProviders,
   getProviderResearch,
@@ -36,16 +34,9 @@ type SearchState = {
 
 export function ConciergeDirectory({
   initialService,
-  fromReview,
 }: {
   initialService: Service;
-  fromReview: boolean;
 }) {
-  const router = useRouter();
-  const session = useConcierge();
-  const draft = fromReview
-    ? session.drafts.find(({ id }) => id === session.resumeId)
-    : undefined;
   const [search, setSearch] = useState<SearchState>({
     service: initialService,
     location: "",
@@ -60,7 +51,6 @@ export function ConciergeDirectory({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [comparison, setComparison] = useState(false);
   const [checked, setChecked] = useState<string[]>([]);
-  const [preferIssue, setPreferIssue] = useState("");
   const returnTo = useRef<{ id: string; scrollY: number } | null>(null);
   const comparisonScroll = useRef<number | null>(null);
   const comparisonHeading = useRef<HTMLHeadingElement>(null);
@@ -103,23 +93,6 @@ export function ConciergeDirectory({
       });
     return () => controller.abort();
   }, [search]);
-
-  useEffect(() => {
-    if (fromReview && draft) {
-      const place =
-        draft.request.where.find(({ role }) => role === "service")?.text ?? "";
-      const zip = publicZIP(place);
-      if (zip) {
-        const frame = requestAnimationFrame(() => {
-          setLocation(place);
-          setSearch((value) =>
-            value.zip ? value : { ...value, location: place, zip },
-          );
-        });
-        return () => cancelAnimationFrame(frame);
-      }
-    }
-  }, [draft, fromReview]);
 
   useEffect(() => {
     function readHistory() {
@@ -188,7 +161,6 @@ export function ConciergeDirectory({
       "#provider",
     );
     setSelectedId(id);
-    setPreferIssue("");
     window.scrollTo(0, 0);
   }
 
@@ -213,21 +185,6 @@ export function ConciergeDirectory({
     }
   }
 
-  function prefer(provider: DirectoryProvider) {
-    if (!draft || draft.attempt || draft.receiptId) return;
-    if (
-      session.updateDraft(draft.id, {
-        ...draft.request,
-        providerPreference: { providerId: provider.id, name: provider.name },
-      })
-    ) {
-      router.push("/requests/review");
-    } else
-      setPreferIssue(
-        "Harbor couldn’t update this draft. Return to your review and try again.",
-      );
-  }
-
   return (
     <ConciergeFrame>
       <div className={styles.narrow}>
@@ -240,15 +197,7 @@ export function ConciergeDirectory({
             >
               <ArrowLeft size={17} aria-hidden="true" /> Back to providers
             </button>
-            <ProviderDetail
-              provider={chosen}
-              preference={
-                draft && !draft.attempt && !draft.receiptId
-                  ? () => prefer(chosen)
-                  : undefined
-              }
-              issue={preferIssue}
-            />
+            <ProviderDetail provider={chosen} />
           </>
         ) : showComparison ? (
           <>
@@ -291,9 +240,7 @@ export function ConciergeDirectory({
           </>
         ) : (
           <>
-            <BackLink href={fromReview ? "/requests/review" : "/"}>
-              {fromReview ? "Back to review" : "Back to Today"}
-            </BackLink>
+            <BackLink href="/">Back to Today</BackLink>
             <header className={`${styles.heading} ${styles.directoryHeading}`}>
               <h1>Browse providers</h1>
               <p className={styles.muted}>
@@ -441,11 +388,6 @@ export function ConciergeDirectory({
                 More providers
               </button>
             )}
-            {draft && (
-              <Link href="/requests/review" className={styles.inlineLink}>
-                Return to your review
-              </Link>
-            )}
           </>
         )}
       </div>
@@ -453,15 +395,7 @@ export function ConciergeDirectory({
   );
 }
 
-function ProviderDetail({
-  provider,
-  preference,
-  issue,
-}: {
-  provider: DirectoryProvider;
-  preference?: () => void;
-  issue: string;
-}) {
+function ProviderDetail({ provider }: { provider: DirectoryProvider }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [research, setResearch] = useState<LocationResearchResponse | null>(
     null,
@@ -595,19 +529,6 @@ function ProviderDetail({
             )}
           </div>
         </details>
-      )}
-      {preference && (
-        <div className={styles.sendPanel}>
-          <p>Save this provider as a preference in your draft.</p>
-          {issue && (
-            <p className={styles.error} role="alert">
-              {issue}
-            </p>
-          )}
-          <button className={styles.primary} type="button" onClick={preference}>
-            Prefer this provider
-          </button>
-        </div>
       )}
     </article>
   );
