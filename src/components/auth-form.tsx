@@ -1,5 +1,5 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ArrowLeft, CheckCircle2, Eye, EyeOff } from "lucide-react";
@@ -13,6 +13,8 @@ import {
   conciergeRecoveryPath,
   conciergeSendReturn,
 } from "./concierge/paths";
+
+const subscribe = () => () => {};
 
 const copy = {
   signup: {
@@ -73,6 +75,11 @@ export function AuthForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError || "");
   const [sent, setSent] = useState(false);
+  const hydrated = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
   const configured = ACCOUNTS_ENABLED && isSupabaseConfigured();
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -268,7 +275,7 @@ export function AuthForm({
             </div>
           ) : (
             <>
-              <form onSubmit={submit}>
+              <form method="post" onSubmit={submit}>
                 {signup && (
                   <label>
                     Your first name
@@ -358,7 +365,7 @@ export function AuthForm({
                 )}
                 <button
                   className="button button-primary full-width"
-                  disabled={busy || !configured}
+                  disabled={!hydrated || busy || !configured}
                 >
                   {busy ? "Connecting…" : copy[mode].submit}
                   <ArrowRight size={17} />

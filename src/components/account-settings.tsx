@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
 import Link from "next/link";
 import styles from "./account-settings.module.css";
 import { FamilyAssistantAccess } from "./family-assistant-access";
+
+const subscribe = () => () => {};
 
 type Submission =
   | { state: "idle" }
@@ -24,6 +26,11 @@ export function AccountSettings({
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [submission, setSubmission] = useState<Submission>({ state: "idle" });
+  const hydrated = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
   const busy = submission.state === "busy";
 
   async function submit(event: FormEvent, kind: "email" | "password") {
@@ -95,6 +102,7 @@ export function AccountSettings({
       <p>Signed in as {email || "your verified account"}.</p>
       <FamilyAssistantAccess key={userId} userId={userId} disabled={busy} />
       <form
+        method="post"
         onSubmit={(event) => submit(event, "email")}
         aria-label="Change email"
       >
@@ -113,12 +121,13 @@ export function AccountSettings({
         </label>
         <button
           className="button button-primary"
-          disabled={busy || !ACCOUNTS_ENABLED}
+          disabled={!hydrated || busy || !ACCOUNTS_ENABLED}
         >
           Request email change
         </button>
       </form>
       <form
+        method="post"
         onSubmit={(event) => submit(event, "password")}
         aria-label="Change password"
       >
@@ -163,7 +172,7 @@ export function AccountSettings({
         </label>
         <button
           className="button button-primary"
-          disabled={busy || !ACCOUNTS_ENABLED}
+          disabled={!hydrated || busy || !ACCOUNTS_ENABLED}
         >
           Update password
         </button>
