@@ -25,6 +25,10 @@ The modules under `src/components/dashboard/` own search, overview, shortlist, p
 
 Provider cards show the information needed to choose which options to investigate. Details expose source-linked offerings, costs, availability, consumer reviews, Facebook findings and applicable CMS evidence. Location research and home-health panels share a request hook that checks the returned provider ID, cancels superseded requests and supports retry. The provider detail disclosure preserves the complete list of source-reported services. Material care warnings remain visible on cards.
 
+### Today and Your requests
+
+In production the home page is Today (`src/components/concierge/home.tsx`). A family picks a category, says what they need, sets timing (as soon as possible, this week, or a day with optional hours and a weekly repeat) and either picks one of Harbor's researched providers from `/api/curated-providers` or leaves the choice to Harbor. Send posts to the backend's `/api/requests` with a client-generated `submission_id`, so a retried send replays the original request instead of creating a second one. A signed-out family's draft waits in this browser while they sign up or log in; returning to `/?send=1` sends it once. `/requests` lists the family's requests and `/requests/[id]` shows details, timing, provider choice, appointments, family-visible notes and activity. `src/lib/concierge/requests.ts` owns the contract types, validation and calls.
+
 ### Account outreach requests
 
 The backend's `/api/outreach-requests` endpoint creates a request for a published North Jersey home-care office and returns a receipt. The caller supplies a stable request UUID. Retrying with the same brief and office returns the original receipt. Changing either under the same UUID returns a conflict.

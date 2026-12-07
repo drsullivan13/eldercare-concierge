@@ -5,295 +5,332 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { conciergeMode } from "@/lib/concierge/config";
-import { useConcierge } from "@/lib/concierge/use-concierge";
-import { ConciergeFrame, receivedDate } from "./frame";
+import {
+  blankDraft,
+  categories,
+  clearStoredDraft,
+  draftIssue,
+  getCuratedProviders,
+  readStoredDraft,
+  requestBody,
+  RequestError,
+  storeDraft,
+  submitRequest,
+  type CuratedProvider,
+  type RequestCategory,
+  type RequestDraft,
+} from "@/lib/concierge/requests";
+import { useAccount } from "@/lib/concierge/use-account";
+import { ConciergeFrame } from "./frame";
+import { conciergeSendReturn } from "./paths";
+import { TimingField } from "./timing-field";
 import shared from "./concierge.module.css";
 import styles from "./home.module.css";
 
-const examples = [
-  {
-    label: "Cleaning",
-    description: "House cleaning for Mom in Madison Friday morning.",
-  },
-  {
-    label: "Groceries",
-    description: "Pick up groceries for Dad in Chatham Thursday afternoon.",
-  },
-  {
-    label: "In-home help",
-    description:
-      "Help Mom with her first home care visit in Madison Friday morning.",
-  },
-];
-const bufferKey = "harbor.concierge.composer";
-
-function Composer({
-  owner,
-  ready,
-  createDraft,
-}: Pick<ReturnType<typeof useConcierge>, "owner" | "ready" | "createDraft">) {
-  const router = useRouter();
-  const [words, setWords] = useState("");
-  const [issue, setIssue] = useState("");
-  const input = useRef<HTMLTextAreaElement>(null);
-  const canUseExample =
-    !words.trim() || examples.some((example) => example.description === words);
-
-  useEffect(() => {
-    if (!ready) return;
-    const frame = requestAnimationFrame(() => {
-      try {
-        const value = JSON.parse(sessionStorage.getItem(bufferKey) ?? "null");
-        if (value?.owner === owner && typeof value.words === "string")
-          setWords((current) => current || value.words);
-      } catch {
-        /* The current draft still works without a tab-local buffer. */
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [owner, ready]);
-
-  function updateWords(nextWords: string) {
-    setWords(nextWords);
-    setIssue("");
-    if (!ready) return;
-    try {
-      sessionStorage.setItem(
-        bufferKey,
-        JSON.stringify({ owner, words: nextWords }),
-      );
-    } catch {
-      /* Keep typing in memory. */
-    }
-  }
-
-  function continueToReview(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const description = words.trim();
-    if (!description) {
-      setIssue("Describe what you need help with to review a request.");
-      input.current?.focus();
-      return;
-    }
-    const id = createDraft(description);
-    if (!id) {
-      setIssue(
-        "Harbor couldn’t save a draft in this browser. Keep your description here and try again.",
-      );
-      return;
-    }
-    try {
-      sessionStorage.removeItem(bufferKey);
-    } catch {
-      /* The reviewed draft is already saved. */
-    }
-    router.push("/requests/review");
-  }
-
-  return (
-    <form onSubmit={continueToReview} className={styles.composer}>
-      <div className={styles.composerField}>
-        <label htmlFor="harbor-request">What do you need help with?</label>
-        <textarea
-          id="harbor-request"
-          className={styles.requestWords}
-          ref={input}
-          value={words}
-          rows={2}
-          maxLength={2000}
-          placeholder="For example, pick up groceries for Dad in Chatham on Thursday."
-          aria-invalid={issue ? true : undefined}
-          aria-describedby={issue ? "harbor-request-issue" : undefined}
-          onChange={(event) => updateWords(event.target.value)}
-        />
-        {issue && (
-          <p id="harbor-request-issue" className={styles.error} role="alert">
-            {issue}
-          </p>
-        )}
-      </div>
-      <div className={styles.composerActions}>
-        <div
-          className={styles.examples}
-          role="group"
-          aria-labelledby="harbor-request-examples"
-        >
-          <p id="harbor-request-examples">Try an example</p>
-          <div className={styles.exampleChoices}>
-            {examples.map((example) => (
-              <button
-                key={example.label}
-                type="button"
-                disabled={!ready || !canUseExample}
-                onClick={() => {
-                  updateWords(example.description);
-                  input.current?.focus();
-                }}
-              >
-                {example.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <button className={styles.review} type="submit" disabled={!ready}>
-          Review request <ArrowRight size={17} aria-hidden="true" />
-        </button>
-      </div>
-    </form>
-  );
-}
+type Restored = ReturnType<typeof readStoredDraft>;
 
 export function ConciergeHome() {
-  const router = useRouter();
-  const {
-    owner,
-    ready,
-    busy,
-    drafts,
-    receipts,
-    loadInbox,
-    createDraft,
-    setResume,
-    readReceipt,
-    error,
-  } = useConcierge();
-  const mode = conciergeMode();
-  const inbox = mode === "inbox";
-  const local = mode === "local";
-  const recentDrafts = drafts
-    .filter((draft) => !draft.receiptId)
-    .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  const [restored, setRestored] = useState<Restored | undefined>(undefined);
 
   useEffect(() => {
-    if (inbox && ready && owner) void loadInbox();
-  }, [inbox, loadInbox, owner, ready]);
+    const frame = requestAnimationFrame(() =>
+      setRestored(readStoredDraft(window.localStorage)),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   return (
     <ConciergeFrame>
       <div className={styles.home}>
         <section className={styles.intro} aria-labelledby="harbor-home-title">
           <h1 id="harbor-home-title" className={styles.title}>
-            Help at home, <em>for someone you love.</em>
+            Help for someone you love, <em>handled by Harbor.</em>
           </h1>
           <p className={styles.lede}>
-            Tell Harbor what your family needs, from a grocery run to in-home
-            care. We’ll put the details together for you.
-            {local && " Your request is saved only in this browser."}
+            Tell us what your family needs. Harbor finds the right help and
+            keeps you posted under Your requests.
           </p>
-          <Composer
-            key={owner ?? "guest"}
-            owner={owner}
-            ready={ready}
-            createDraft={createDraft}
+          <RequestForm
+            key={restored === undefined ? "loading" : "loaded"}
+            loaded={restored !== undefined}
+            initial={restored?.draft ?? null}
+            resume={restored?.send ?? false}
           />
         </section>
-
-        <section
-          className={styles.browse}
-          aria-labelledby="harbor-browse-title"
-        >
-          <div>
-            <h2 id="harbor-browse-title">
-              <Link href="/providers">
-                Browse providers <ArrowUpRight size={17} aria-hidden="true" />
-              </Link>
-            </h2>
-            <p>
-              {local
-                ? "Find local services by town or ZIP across North Jersey."
-                : "Find local services by town or ZIP."}
-            </p>
-          </div>
-          <div className={styles.serviceChoices}>
-            <Link href="/providers?service=cleaning">
-              Cleaning <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-            <Link href="/providers?service=care">
-              In-home care <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-          </div>
-        </section>
-
         <div className={styles.photo}>
           <Image
             src="/images/porch-conversation.webp"
             alt="Two women sharing a conversation over mugs on a front porch."
             fill
-            sizes="(max-width: 900px) calc(100vw - 32px), (max-width: 1280px) 45vw, 590px"
+            sizes="(max-width: 900px) 0px, (max-width: 1280px) 40vw, 520px"
             loading="eager"
           />
         </div>
-
-        {(recentDrafts.length > 0 || (inbox && owner)) && (
-          <section
-            className={styles.recent}
-            id="recent-work"
-            aria-label="Recent work"
-          >
-            {recentDrafts.length > 0 && (
-              <div>
-                <h2>Drafts</h2>
-                <p>Saved in this browser.</p>
-                <ul className={shared.rows}>
-                  {recentDrafts.map((draft) => (
-                    <li key={draft.id}>
-                      <Link
-                        href="/requests/review"
-                        onClick={() => setResume(draft.id)}
-                      >
-                        {draft.request.title}{" "}
-                        <ArrowRight size={16} aria-hidden="true" />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {inbox && owner && (
-              <div>
-                <h2>Inbox</h2>
-                {ready &&
-                  (receipts.length ? (
-                    <>
-                      <ul className={shared.rows}>
-                        {receipts.slice(0, 3).map((receipt) => (
-                          <li key={receipt.receiptId}>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={async () => {
-                                if (await readReceipt(receipt.receiptId))
-                                  router.push("/inbox#request");
-                              }}
-                            >
-                              <span>
-                                {receipt.title}
-                                <small>
-                                  {receivedDate(receipt.receivedAt)}
-                                </small>
-                              </span>
-                              <ArrowRight size={16} aria-hidden="true" />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                      <Link className={shared.inlineLink} href="/inbox">
-                        View inbox
-                      </Link>
-                    </>
-                  ) : error ? (
-                    <Link className={shared.inlineLink} href="/inbox">
-                      Open inbox
-                    </Link>
-                  ) : (
-                    <p>No saved requests yet.</p>
-                  ))}
-              </div>
-            )}
-          </section>
-        )}
       </div>
     </ConciergeFrame>
+  );
+}
+
+function RequestForm({
+  loaded,
+  initial,
+  resume,
+}: {
+  loaded: boolean;
+  initial: RequestDraft | null;
+  resume: boolean;
+}) {
+  const router = useRouter();
+  const account = useAccount();
+  const [draft, setDraft] = useState<RequestDraft>(initial ?? blankDraft);
+  const [issue, setIssue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const resumed = useRef(false);
+  const ready = loaded && account.ready;
+
+  function update(patch: Partial<RequestDraft>) {
+    const next = { ...draft, ...patch, submissionId: null };
+    setDraft(next);
+    setIssue("");
+    storeDraft(window.localStorage, next);
+  }
+
+  async function send(current: RequestDraft) {
+    const problem = draftIssue(current);
+    if (problem) {
+      setIssue(problem);
+      return;
+    }
+    const submissionId = current.submissionId ?? crypto.randomUUID();
+    const pending = { ...current, submissionId };
+    setDraft(pending);
+    const signIn = (page: "signup" | "login") => {
+      storeDraft(window.localStorage, pending, true);
+      router.push(`/${page}?next=${encodeURIComponent(conciergeSendReturn)}`);
+    };
+    if (!account.owner) return signIn("signup");
+    storeDraft(window.localStorage, pending);
+    setBusy(true);
+    setIssue("");
+    try {
+      const view = await submitRequest(requestBody(pending, submissionId));
+      clearStoredDraft(window.localStorage);
+      router.push(`/requests?sent=${encodeURIComponent(view.id)}`);
+    } catch (error) {
+      setBusy(false);
+      if (error instanceof RequestError && error.status === 401)
+        return signIn("login");
+      setIssue(
+        error instanceof RequestError
+          ? error.message
+          : "Harbor couldn’t send your request. Please try again.",
+      );
+    }
+  }
+
+  useEffect(() => {
+    if (!resume || resumed.current || !account.ready || !account.owner) return;
+    if (new URLSearchParams(window.location.search).get("send") !== "1") return;
+    const frame = requestAnimationFrame(() => {
+      resumed.current = true;
+      void send(draft);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void send(draft);
+  }
+
+  return (
+    <form className={styles.form} onSubmit={submit} aria-busy={busy}>
+      <div className={styles.section}>
+        <fieldset className={styles.group}>
+          <legend>What kind of help?</legend>
+          <div className={styles.chips}>
+            {categories.map(({ id, label }) => (
+              <label key={id} className={styles.chip}>
+                <input
+                  type="radio"
+                  name="category"
+                  checked={draft.category === id}
+                  onChange={() =>
+                    update({ category: id, choice: { kind: "harbor_decides" } })
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+
+      <div className={styles.section}>
+        <label className={styles.field} htmlFor="harbor-request">
+          What do you need?
+        </label>
+        <textarea
+          id="harbor-request"
+          value={draft.details}
+          rows={3}
+          maxLength={2000}
+          placeholder="For example, a caregiver for Mom three mornings a week in Madison."
+          onChange={(event) => update({ details: event.target.value })}
+        />
+      </div>
+
+      <div className={styles.section}>
+        <TimingField
+          value={draft.timing}
+          onChange={(timing) => update({ timing })}
+        />
+      </div>
+
+      <div className={styles.section}>
+        <Picks
+          category={draft.category}
+          selected={
+            draft.choice.kind === "provider" ? draft.choice.provider_id : null
+          }
+          onSelect={(providerId) =>
+            update({
+              choice: providerId
+                ? { kind: "provider", provider_id: providerId }
+                : { kind: "harbor_decides" },
+            })
+          }
+        />
+      </div>
+
+      <div className={`${styles.section} ${styles.sendRow}`}>
+        {issue && (
+          <p className={shared.error} role="alert">
+            {issue}
+          </p>
+        )}
+        {account.ready && !account.owner && (
+          <p className={shared.muted}>
+            You’ll create an account or sign in, then Harbor sends it.
+          </p>
+        )}
+        <button className={styles.send} type="submit" disabled={!ready || busy}>
+          {busy ? "Sending…" : "Send to Harbor"}
+          <ArrowRight size={17} aria-hidden="true" />
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Picks({
+  category,
+  selected,
+  onSelect,
+}: {
+  category: RequestCategory | null;
+  selected: string | null;
+  onSelect: (providerId: string | null) => void;
+}) {
+  const [loaded, setLoaded] = useState<{
+    category: RequestCategory;
+    providers: CuratedProvider[] | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!category) return;
+    const controller = new AbortController();
+    getCuratedProviders(category, controller.signal)
+      .then((providers) => setLoaded({ category, providers }))
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setLoaded({ category, providers: null });
+      });
+    return () => controller.abort();
+  }, [category]);
+
+  const current = loaded?.category === category ? loaded : null;
+
+  return (
+    <fieldset className={styles.group}>
+      <legend>Who should help?</legend>
+      <div className={styles.picks}>
+        <label className={styles.pick}>
+          <input
+            type="radio"
+            name="provider"
+            checked={selected === null}
+            onChange={() => onSelect(null)}
+          />
+          <span>
+            <strong>Have Harbor handle it</strong>
+            <small>Harbor chooses the provider and arranges the details.</small>
+          </span>
+        </label>
+        {!category ? (
+          <p className={shared.muted}>
+            Choose a kind of help to see Harbor’s picks.
+          </p>
+        ) : !current ? (
+          <p className={shared.muted} role="status">
+            Loading Harbor’s picks…
+          </p>
+        ) : !current.providers ? (
+          <p className={shared.muted} role="status">
+            Harbor’s picks couldn’t load. Harbor can still handle it for you.
+          </p>
+        ) : (
+          current.providers.map((provider) => (
+            <div key={provider.id} className={styles.pickCard}>
+              <label className={styles.pick}>
+                <input
+                  type="radio"
+                  name="provider"
+                  checked={selected === provider.id}
+                  onChange={() => onSelect(provider.id)}
+                />
+                <span>
+                  <span className={styles.badge}>Researched by Harbor</span>
+                  <strong>{provider.name}</strong>
+                  <small>
+                    {provider.service} · {provider.town}
+                  </small>
+                  <small>{provider.summary}</small>
+                </span>
+              </label>
+              {(provider.website || provider.phone) && (
+                <p className={styles.pickLinks}>
+                  {provider.phone && (
+                    <a href={`tel:${provider.phone.replace(/[^\d+]/g, "")}`}>
+                      {provider.phone}
+                    </a>
+                  )}
+                  {provider.website && (
+                    <a
+                      href={
+                        /^https?:\/\//.test(provider.website)
+                          ? provider.website
+                          : `https://${provider.website}`
+                      }
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Website <ArrowUpRight size={14} aria-hidden="true" />
+                      <span className={styles.visuallyHidden}>
+                        {" "}
+                        for {provider.name} (opens in a new tab)
+                      </span>
+                    </a>
+                  )}
+                </p>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+      <Link className={shared.inlineLink} href="/providers">
+        Browse all providers <ArrowRight size={15} aria-hidden="true" />
+      </Link>
+    </fieldset>
   );
 }

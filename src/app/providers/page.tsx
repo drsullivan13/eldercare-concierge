@@ -5,14 +5,13 @@ import { conciergeMode } from "@/lib/concierge/config";
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ service?: string; from?: string }>;
+  searchParams: Promise<{ service?: string }>;
 }) {
   if (conciergeMode() === "off") notFound();
-  const { service, from } = await searchParams;
+  const { service } = await searchParams;
   return (
     <ConciergeDirectory
       initialService={service === "care" ? "care" : "cleaning"}
-      fromReview={from === "review"}
     />
   );
 }

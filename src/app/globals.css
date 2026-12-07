@@ -163,20 +163,6 @@
 * {
   box-sizing: border-box;
 }
-.concierge-workspace-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  margin-bottom: 16px;
-}
-.concierge-workspace-links a {
-  display: inline-grid;
-  min-height: 44px;
-  align-items: center;
-  color: var(--teal-dark);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 body {
   margin: 0;
   background: var(--paper);

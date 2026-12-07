@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  blankDraft,
+  clearStoredDraft,
+  draftIssue,
+  readStoredDraft,
+  requestBody,
+  RequestError,
+  storeDraft,
+  submitRequest,
+  timingText,
+  type RequestDraft,
+} from "../src/lib/concierge/requests";
+import { safeRelativeRedirect } from "../src/lib/workspace";
+
+const id = "6f1c2f56-3f7e-4d2a-9b7e-0a4b8f1d2c3e";
+
+function draft(patch: Partial<RequestDraft> = {}): RequestDraft {
+  return {
+    ...blankDraft(),
+    category: "household_task",
+    details: "  Deep clean Mom's kitchen before she comes home.  ",
+    ...patch,
+  };
+}
+
+test("the request body matches the backend contract", () => {
+  assert.deepEqual(
+    requestBody(
+      draft({
+        timing: {
+          kind: "day",
+          date: "2026-12-11",
+          start: "09:00",
+          end: "13:00",
+          repeat_weekdays: ["fri", "mon"],
+        },
+        choice: { kind: "provider", provider_id: "sandys-quality-cleaning" },
+      }),
+      id,
+    ),
+    {
+      submission_id: id,
+      category: "household_task",
+      details: "Deep clean Mom's kitchen before she comes home.",
+      for_whom: null,
+      town: null,
+      service_zip: null,
+      timing: {
+        kind: "day",
+        date: "2026-12-11",
+        start: "09:00",
+        end: "13:00",
+        repeat_weekdays: ["mon", "fri"],
+      },
+      provider_choice: {
+        kind: "provider",
+        provider_id: "sandys-quality-cleaning",
+      },
+    },
+  );
+  assert.deepEqual(requestBody(draft(), id).timing, { kind: "asap" });
+  assert.deepEqual(requestBody(draft(), id).provider_choice, {
+    kind: "harbor_decides",
+  });
+});
+
+test("a draft needs a category, details and complete day timing", () => {
+  assert.equal(draftIssue(draft()), null);
+  assert.match(draftIssue(draft({ category: null }))!, /kind of help/);
+  assert.match(draftIssue(draft({ details: "   " }))!, /what you need/);
+  assert.match(draftIssue(draft({ details: "x".repeat(2001) }))!, /2,000/);
+  const day = {
+    kind: "day" as const,
+    date: "2026-12-11",
+    start: null,
+    end: null,
+    repeat_weekdays: [],
+  };
+  assert.equal(draftIssue(draft({ timing: day })), null);
+  assert.match(draftIssue(draft({ timing: { ...day, date: "" } }))!, /day/);
+  assert.match(
+    draftIssue(draft({ timing: { ...day, start: "09:00" } }))!,
+    /start and an end/,
+  );
+  assert.match(
+    draftIssue(draft({ timing: { ...day, start: "09:00", end: "09:00" } }))!,
+    /differ/,
+  );
+  assert.equal(
+    draftIssue(draft({ timing: { ...day, start: "22:00", end: "06:00" } })),
+    null,
+    "overnight hours are allowed",
+  );
+});
+
+test("timing reads as one line", () => {
+  assert.equal(timingText({ kind: "asap" }), "As soon as possible");
+  assert.equal(timingText({ kind: "this_week" }), "This week");
+  assert.equal(
+    timingText({
+      kind: "day",
+      date: "2026-12-11",
+      start: null,
+      end: null,
+      repeat_weekdays: [],
+    }),
+    "Fri, Dec 11 · Any time",
+  );
+  assert.equal(
+    timingText({
+      kind: "day",
+      date: "2026-12-11",
+      start: "09:00",
+      end: "13:30",
+      repeat_weekdays: ["fri", "mon"],
+    }),
+    "Weekly on Mon, Fri · 9:00 AM – 1:30 PM · from Fri, Dec 11",
+  );
+});
+
+test("a stored draft survives sign-in and ignores damaged storage", () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+    removeItem: (key: string) => void values.delete(key),
+  };
+  assert.equal(readStoredDraft(storage), null);
+  storeDraft(storage, draft({ submissionId: id }), true);
+  assert.deepEqual(readStoredDraft(storage), {
+    draft: draft({ submissionId: id }),
+    send: true,
+  });
+  clearStoredDraft(storage);
+  assert.equal(readStoredDraft(storage), null);
+  values.set("harbor.request.draft.v1", "{not json");
+  assert.equal(readStoredDraft(storage), null);
+  values.set(
+    "harbor.request.draft.v1",
+    JSON.stringify({
+      draft: { ...draft(), category: "groceries" },
+      send: true,
+    }),
+  );
+  assert.equal(readStoredDraft(storage), null);
+  assert.equal(safeRelativeRedirect("/?send=1"), "/?send=1");
+});
+
+test("send posts JSON to the proxy and reports a signed-out session", async (t) => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  let status = 200;
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return Response.json(status === 200 ? { id: "r1" } : {}, { status });
+  });
+  const body = requestBody(draft(), id);
+  assert.deepEqual(await submitRequest(body), { id: "r1" });
+  assert.equal(calls[0].url, "/api/requests");
+  assert.equal(calls[0].init.method, "POST");
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), body);
+
+  status = 401;
+  await assert.rejects(
+    submitRequest(body),
+    (error) => error instanceof RequestError && error.status === 401,
+  );
+});

@@ -477,6 +477,7 @@ async function serverModule(
   flag = "true",
   url = publicEnv["process.env.NEXT_PUBLIC_SUPABASE_URL"],
   key = publicEnv["process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"],
+  vercelEnv = publicEnv["process.env.NEXT_PUBLIC_VERCEL_ENV"],
 ) {
   globalThis.__authServer = {
     method: "recovery",
@@ -515,6 +516,7 @@ async function serverModule(
       "process.env.NEXT_PUBLIC_ENABLE_ACCOUNTS": JSON.stringify(flag),
       "process.env.NEXT_PUBLIC_SUPABASE_URL": url,
       "process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": key,
+      "process.env.NEXT_PUBLIC_VERCEL_ENV": vercelEnv,
     },
     plugins: [mocks(true)],
   });
@@ -651,16 +653,15 @@ test("callback preserves PKCE cookie writes, no-store headers and safe recovery 
   }
 });
 
-test("concierge recovery returns to review after a verified recovery session", async () => {
+test("concierge recovery returns to the request after a verified recovery session", async () => {
   const routes = await serverModule(
     "true",
-    '"https://dssnegltthemvksmdyyy.supabase.co"',
+    undefined,
+    undefined,
+    '"production"',
   );
   const reset = { searchParams: Promise.resolve({ return: "concierge" }) };
-  assert.equal(
-    (await routes.reset(reset)).props.next,
-    "/requests/review#resume",
-  );
+  assert.equal((await routes.reset(reset)).props.next, "/?send=1");
 
   const callback = new URL("https://harbor.test/auth/callback");
   callback.searchParams.set("next", "/reset-password?return=concierge");
