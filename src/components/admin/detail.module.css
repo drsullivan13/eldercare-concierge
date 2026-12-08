@@ -441,6 +441,9 @@
     grid-template-columns: 70px minmax(0, 1fr);
     gap: 12px;
   }
+  .facts dd + dt {
+    margin-top: 0;
+  }
   .composeFooter {
     flex-wrap: wrap;
   }

@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import {
   listStaffMembers,
+  listStaffRequests,
   type StaffMe,
   type StaffMember,
   type StaffStatus,
@@ -202,6 +203,16 @@ export function AdminShell({
       });
     return () => controller.abort();
   }, [memberRetry]);
+  // The queue reports the view counts; pages without it (Team) load them once here.
+  useEffect(() => {
+    if (!isTeam) return;
+    const controller = new AbortController();
+    listStaffRequests(new URLSearchParams(), controller.signal)
+      .then((queue) => setCounts(queue.status_counts))
+      // Counts are secondary here: a failed or aborted load keeps the "…" placeholder.
+      .catch(() => setCounts((current) => current));
+    return () => controller.abort();
+  }, [isTeam]);
   const requestedView = searchParams.get("view") || "open";
   const view = views.some(({ value }) => value === requestedView)
     ? requestedView

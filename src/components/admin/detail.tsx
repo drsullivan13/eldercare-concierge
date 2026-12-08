@@ -415,6 +415,12 @@ function eventText(event: StaffEvent) {
   };
 }
 
+const echoedEventKinds = new Set([
+  "internal_note",
+  "family_note",
+  "appointment_created",
+]);
+
 function Activity({
   request,
   members,
@@ -423,23 +429,27 @@ function Activity({
   members: StaffMember[];
 }) {
   const items: ActivityItem[] = [
-    ...request.events.map((event): ActivityItem => ({
-      key: `event:${event.id}`,
-      date: event.created_at,
-      ...eventText(event),
-      actor:
-        event.actor === "family"
-          ? "Family"
-          : event.actor === "staff"
-            ? "display_name" in event && typeof event.display_name === "string"
-              ? event.display_name
-              : (members.find(
-                  (member) => member.user_id === event.actor_user_id,
-                )?.display_name ?? "Harbor staff")
-            : "Harbor",
-      internal: isInternalEvent(event.kind),
-      kind: event.kind === "provider_contacted" ? "outreach" : "event",
-    })),
+    // Notes and new appointments appear as their own items, so their events would repeat them.
+    ...request.events
+      .filter((event) => !echoedEventKinds.has(event.kind))
+      .map((event): ActivityItem => ({
+        key: `event:${event.id}`,
+        date: event.created_at,
+        ...eventText(event),
+        actor:
+          event.actor === "family"
+            ? "Family"
+            : event.actor === "staff"
+              ? "display_name" in event &&
+                typeof event.display_name === "string"
+                ? event.display_name
+                : (members.find(
+                    (member) => member.user_id === event.actor_user_id,
+                  )?.display_name ?? "Harbor staff")
+              : "Harbor",
+        internal: isInternalEvent(event.kind),
+        kind: event.kind === "provider_contacted" ? "outreach" : "event",
+      })),
     ...request.notes.map((note): ActivityItem => ({
       key: `note:${note.id}`,
       date: note.created_at,
