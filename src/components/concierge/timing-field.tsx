@@ -41,9 +41,9 @@ export function TimingField({
   return (
     <fieldset className={styles.group}>
       <legend>When do you need help?</legend>
-      <div className={styles.chips}>
+      <div className={styles.segments}>
         {kinds.map(({ kind, label }) => (
-          <label key={kind} className={styles.chip}>
+          <label key={kind} className={styles.segment}>
             <input
               type="radio"
               name="timing-kind"

@@ -1,17 +1,18 @@
 .frame {
-  --surface: #f8f5ee;
-  --panel: #fffcf6;
-  --text: #172e2a;
-  --subtle: #465b53;
-  --rule: #d8dbce;
-  --field-border: #7a897e;
-  --accent: #1b5044;
-  --accent-hover: #113b32;
-  --on-accent: #fffdf8;
-  --wash: #e9eee4;
-  --focus: #197d72;
-  --error: #8d3229;
-  --concierge-display: var(--serif);
+  --surface: #ffffff;
+  --panel: #ffffff;
+  --wash: #f1f4f6;
+  --text: #0c2230;
+  --subtle: #4a5b66;
+  --rule: #e3e8ec;
+  --field-border: #8d9aa3;
+  --accent: #0c2230;
+  --accent-hover: #17384d;
+  --on-accent: #ffffff;
+  --highlight: #d7f25a;
+  --focus: #2f6fd6;
+  --error: #b42318;
+  --concierge-display: var(--sans);
   color: var(--text);
   background: var(--surface);
   font-size: 1rem;
@@ -20,6 +21,8 @@
   color-scheme: light;
   display: flex;
   flex-direction: column;
+  font-family: var(--sans);
+  overflow-x: clip;
 }
 
 .header {
@@ -88,6 +91,8 @@
   min-height: 44px;
   white-space: nowrap;
   color: var(--text);
+  font-family: var(--sans);
+  letter-spacing: -0.04em;
 }
 .brandGroup :global(.brand-mark) {
   width: 35px;
@@ -142,9 +147,9 @@
 .frame h1,
 .frame h2 {
   font-family: var(--concierge-display);
-  font-weight: 500;
-  line-height: 1.07;
-  letter-spacing: -0.04em;
+  font-weight: 620;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
   overflow-wrap: anywhere;
 }
 .frame h1 {
@@ -453,7 +458,7 @@
   .headerInner,
   .main,
   .footer {
-    width: calc(100% - 36px);
+    width: calc(100% - 32px);
   }
   .headerInner {
     min-height: 61px;
@@ -462,7 +467,7 @@
     display: none;
   }
   .brandGroup :global(.brand) {
-    font-size: 1.75rem;
+    font-size: 1.6rem;
     gap: 6px;
   }
   .brandGroup :global(.brand-mark) {
@@ -494,23 +499,5 @@
   }
   .headerInner {
     gap: 8px;
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  .frame {
-    --surface: #17282b;
-    --panel: #1c3032;
-    --text: #f4f0e4;
-    --subtle: #c0cfca;
-    --rule: #47605c;
-    --field-border: #68817a;
-    --accent: #a6dbcf;
-    --accent-hover: #c2e7df;
-    --on-accent: #132d2a;
-    --wash: #243c3b;
-    --focus: #b8f0df;
-    --error: #ffb2a3;
-    color-scheme: dark;
   }
 }

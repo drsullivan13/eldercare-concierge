@@ -3,8 +3,16 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowRight, ArrowUpRight, ChevronRight } from "lucide-react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type FormEvent,
+  type Ref,
+} from "react";
+import { flushSync } from "react-dom";
 import {
   blankDraft,
   categories,
@@ -27,10 +35,40 @@ import { TimingField } from "./timing-field";
 import shared from "./concierge.module.css";
 import styles from "./home.module.css";
 
+const HERO_SRC = "/images/porch-conversation.webp";
+
+const steps = [
+  {
+    title: "Tell us what’s going on",
+    text: "Describe what your family needs in your own words. No forms to puzzle over.",
+  },
+  {
+    title: "Harbor arranges it",
+    text: "We find a trusted local provider, check availability and set it up, or book the one you choose.",
+  },
+  {
+    title: "Stay in the loop",
+    text: "Follow every update under Your requests, from first call to confirmed visit.",
+  },
+];
+
+const categoryText: Record<RequestCategory, string> = {
+  in_home_care: "Caregivers for a few hours a week or around the clock.",
+  facility_transition:
+    "Touring, choosing and moving into assisted living or memory care.",
+  household_task: "Cleaning, repairs, rides and the errands that pile up.",
+};
+
 type Restored = ReturnType<typeof readStoredDraft>;
+type Step = "ask" | "details";
+type ComposerHandle = {
+  choose: (category: RequestCategory) => void;
+  focus: () => void;
+};
 
 export function ConciergeHome() {
   const [restored, setRestored] = useState<Restored | undefined>(undefined);
+  const composer = useRef<ComposerHandle>(null);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() =>
@@ -42,40 +80,102 @@ export function ConciergeHome() {
   return (
     <ConciergeFrame>
       <div className={styles.home}>
-        <section className={styles.intro} aria-labelledby="harbor-home-title">
+        <section className={styles.hero} aria-labelledby="harbor-home-title">
           <h1 id="harbor-home-title" className={styles.title}>
-            Help for someone you love, <em>handled by Harbor.</em>
+            Care for the people you love, handled.
           </h1>
-          <p className={styles.lede}>
-            Tell us what your family needs. Harbor finds the right help and
-            keeps you posted under Your requests.
+          <p className={styles.subline}>
+            Tell Harbor what your family needs. A concierge finds trusted local
+            help, arranges it, and keeps you posted.
           </p>
           <RequestForm
+            ref={composer}
             key={restored === undefined ? "loading" : "loaded"}
             loaded={restored !== undefined}
             initial={restored?.draft ?? null}
             resume={restored?.send ?? false}
           />
+          <div className={styles.stage}>
+            <Image
+              src={HERO_SRC}
+              alt="Two women sharing a conversation over mugs on a front porch."
+              fill
+              sizes="(max-width: 760px) 100vw, 1200px"
+              loading="eager"
+              preload
+            />
+          </div>
         </section>
-        <div className={styles.photo}>
-          <Image
-            src="/images/porch-conversation.webp"
-            alt="Two women sharing a conversation over mugs on a front porch."
-            fill
-            sizes="(max-width: 900px) 0px, (max-width: 1280px) 40vw, 520px"
-            loading="eager"
-          />
-        </div>
+
+        <section className={styles.block} aria-labelledby="harbor-how">
+          <h2 id="harbor-how" className={styles.sectionTitle}>
+            One message. Harbor handles the rest.
+          </h2>
+          <ol className={styles.steps}>
+            {steps.map(({ title, text }, index) => (
+              <li key={title}>
+                <span className={styles.stepNumber} aria-hidden="true">
+                  {index + 1}
+                </span>
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className={styles.block} aria-labelledby="harbor-handles">
+          <h2 id="harbor-handles" className={styles.sectionTitle}>
+            Help for every part of care.
+          </h2>
+          <ul className={styles.categories}>
+            {categories.map(({ id, label }) => (
+              <li key={id}>
+                <button
+                  type="button"
+                  className={styles.categoryRow}
+                  onClick={() => composer.current?.choose(id)}
+                >
+                  <strong>{label}</strong>
+                  <span>{categoryText[id]}</span>
+                  <ChevronRight size={20} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className={styles.band} aria-labelledby="harbor-person">
+          <div className={styles.bandInner}>
+            <h2 id="harbor-person" className={styles.sectionTitle}>
+              A real person on your side.
+            </h2>
+            <p>
+              Harbor’s concierge team handles the calls, the waiting and the
+              follow-ups, so you don’t have to.
+            </p>
+            <button
+              type="button"
+              className={styles.bandButton}
+              onClick={() => composer.current?.focus()}
+            >
+              Tell Harbor what you need
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
+          </div>
+        </section>
       </div>
     </ConciergeFrame>
   );
 }
 
 function RequestForm({
+  ref,
   loaded,
   initial,
   resume,
 }: {
+  ref: Ref<ComposerHandle>;
   loaded: boolean;
   initial: RequestDraft | null;
   resume: boolean;
@@ -83,9 +183,16 @@ function RequestForm({
   const router = useRouter();
   const account = useAccount();
   const [draft, setDraft] = useState<RequestDraft>(initial ?? blankDraft);
+  const [step, setStep] = useState<Step>(() =>
+    resume || initial?.details.trim() ? "details" : "ask",
+  );
   const [issue, setIssue] = useState("");
   const [busy, setBusy] = useState(false);
   const resumed = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const askRef = useRef<HTMLTextAreaElement>(null);
+  const detailsRef = useRef<HTMLHeadingElement>(null);
+  const categoryRef = useRef<HTMLFieldSetElement>(null);
   const ready = loaded && account.ready;
 
   function update(patch: Partial<RequestDraft>) {
@@ -94,6 +201,46 @@ function RequestForm({
     setIssue("");
     storeDraft(window.localStorage, next);
   }
+
+  function reveal(target: HTMLElement | null | undefined) {
+    const reduce = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    formRef.current?.scrollIntoView({
+      behavior: reduce ? "auto" : "smooth",
+      block: "center",
+    });
+    target?.focus({ preventScroll: true });
+  }
+
+  function goTo(next: Step) {
+    flushSync(() => {
+      setStep(next);
+      setIssue("");
+    });
+    (next === "ask" ? askRef.current : detailsRef.current)?.focus();
+  }
+
+  useImperativeHandle(ref, () => ({
+    choose(category) {
+      const next: Step = draft.details.trim() ? "details" : "ask";
+      flushSync(() => {
+        if (draft.category !== category)
+          update({ category, choice: { kind: "harbor_decides" } });
+        setStep(next);
+      });
+      reveal(
+        next === "ask"
+          ? askRef.current
+          : categoryRef.current?.querySelector<HTMLInputElement>(
+              "input:checked",
+            ),
+      );
+    },
+    focus() {
+      reveal(step === "ask" ? askRef.current : detailsRef.current);
+    },
+  }));
 
   async function send(current: RequestDraft) {
     const problem = draftIssue(current);
@@ -140,85 +287,138 @@ function RequestForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void send(draft);
+    if (step === "details") return void send(draft);
+    if (!draft.details.trim()) {
+      setIssue("Tell Harbor what you need.");
+      askRef.current?.focus();
+      return;
+    }
+    goTo("details");
   }
 
   return (
-    <form className={styles.form} onSubmit={submit} aria-busy={busy}>
-      <div className={styles.section}>
-        <fieldset className={styles.group}>
-          <legend>What kind of help?</legend>
-          <div className={styles.chips}>
-            {categories.map(({ id, label }) => (
-              <label key={id} className={styles.chip}>
-                <input
-                  type="radio"
-                  name="category"
-                  checked={draft.category === id}
-                  onChange={() =>
-                    update({ category: id, choice: { kind: "harbor_decides" } })
-                  }
-                />
-                {label}
-              </label>
-            ))}
+    <form
+      ref={formRef}
+      className={styles.form}
+      onSubmit={submit}
+      aria-busy={busy}
+    >
+      {step === "ask" ? (
+        <div key="ask" className={`${styles.step} ${styles.ask}`}>
+          <label className={styles.askLabel} htmlFor="harbor-request">
+            What do you need?
+          </label>
+          <textarea
+            ref={askRef}
+            id="harbor-request"
+            value={draft.details}
+            rows={4}
+            maxLength={2000}
+            placeholder="For example, a caregiver for Mom three mornings a week in Madison."
+            onChange={(event) => update({ details: event.target.value })}
+          />
+          {issue && (
+            <p className={shared.error} role="alert">
+              {issue}
+            </p>
+          )}
+          <div className={styles.askRow}>
+            <p className={styles.helper}>
+              Start with a sentence. We’ll ask a couple of quick questions next.
+            </p>
+            <button className={styles.send} type="submit" disabled={!loaded}>
+              Continue
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
           </div>
-        </fieldset>
-      </div>
+        </div>
+      ) : (
+        <div key="details" className={styles.step}>
+          <h2 ref={detailsRef} tabIndex={-1} className={styles.visuallyHidden}>
+            A few quick details
+          </h2>
+          <div className={`${styles.section} ${styles.recap}`}>
+            <p className={styles.recapText}>{draft.details}</p>
+            <button
+              type="button"
+              className={styles.textButton}
+              onClick={() => goTo("ask")}
+            >
+              Edit
+            </button>
+          </div>
 
-      <div className={styles.section}>
-        <label className={styles.field} htmlFor="harbor-request">
-          What do you need?
-        </label>
-        <textarea
-          id="harbor-request"
-          value={draft.details}
-          rows={3}
-          maxLength={2000}
-          placeholder="For example, a caregiver for Mom three mornings a week in Madison."
-          onChange={(event) => update({ details: event.target.value })}
-        />
-      </div>
+          <div className={styles.section}>
+            <fieldset ref={categoryRef} className={styles.group}>
+              <legend>What kind of help?</legend>
+              <div className={styles.segments}>
+                {categories.map(({ id, label }) => (
+                  <label key={id} className={styles.segment}>
+                    <input
+                      type="radio"
+                      name="category"
+                      checked={draft.category === id}
+                      onChange={() =>
+                        update({
+                          category: id,
+                          choice: { kind: "harbor_decides" },
+                        })
+                      }
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </div>
 
-      <div className={styles.section}>
-        <TimingField
-          value={draft.timing}
-          onChange={(timing) => update({ timing })}
-        />
-      </div>
+          <div className={styles.section}>
+            <TimingField
+              value={draft.timing}
+              onChange={(timing) => update({ timing })}
+            />
+          </div>
 
-      <div className={styles.section}>
-        <Picks
-          category={draft.category}
-          selected={
-            draft.choice.kind === "provider" ? draft.choice.provider_id : null
-          }
-          onSelect={(providerId) =>
-            update({
-              choice: providerId
-                ? { kind: "provider", provider_id: providerId }
-                : { kind: "harbor_decides" },
-            })
-          }
-        />
-      </div>
+          <div className={styles.section}>
+            <Picks
+              category={draft.category}
+              selected={
+                draft.choice.kind === "provider"
+                  ? draft.choice.provider_id
+                  : null
+              }
+              onSelect={(providerId) =>
+                update({
+                  choice: providerId
+                    ? { kind: "provider", provider_id: providerId }
+                    : { kind: "harbor_decides" },
+                })
+              }
+            />
+          </div>
 
-      <div className={`${styles.section} ${styles.sendRow}`}>
-        {issue && (
-          <p className={shared.error} role="alert">
-            {issue}
-          </p>
-        )}
-        {account.ready && !account.owner && (
-          <p className={shared.muted}>
-            You’ll create an account or sign in, then Harbor sends it.
-          </p>
-        )}
-        <button className={styles.send} type="submit" disabled={!ready || busy}>
-          {busy ? "Sending…" : "Send to Harbor"}
-          <ArrowRight size={17} aria-hidden="true" />
-        </button>
-      </div>
+          <div className={`${styles.section} ${styles.sendRow}`}>
+            {issue && (
+              <p className={shared.error} role="alert">
+                {issue}
+              </p>
+            )}
+            {account.ready && !account.owner && (
+              <p className={styles.helper}>
+                You’ll create an account or sign in, then Harbor sends it.
+              </p>
+            )}
+            <button
+              className={styles.send}
+              type="submit"
+              disabled={!ready || busy}
+            >
+              {busy ? "Sending…" : "Send to Harbor"}
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
     </form>
   );
 }
@@ -255,7 +455,7 @@ function Picks({
     <fieldset className={styles.group}>
       <legend>Who should help?</legend>
       <div className={styles.picks}>
-        <label className={styles.pick}>
+        <label className={`${styles.pick} ${styles.harborPick}`}>
           <input
             type="radio"
             name="provider"
@@ -268,20 +468,20 @@ function Picks({
           </span>
         </label>
         {!category ? (
-          <p className={shared.muted}>
+          <p className={styles.pickNote}>
             Choose a kind of help to see Harbor’s picks.
           </p>
         ) : !current ? (
-          <p className={shared.muted} role="status">
+          <p className={styles.pickNote} role="status">
             Loading Harbor’s picks…
           </p>
         ) : !current.providers ? (
-          <p className={shared.muted} role="status">
+          <p className={styles.pickNote} role="status">
             Harbor’s picks couldn’t load. Harbor can still handle it for you.
           </p>
         ) : (
           current.providers.map((provider) => (
-            <div key={provider.id} className={styles.pickCard}>
+            <div key={provider.id} className={styles.pickRow}>
               <label className={styles.pick}>
                 <input
                   type="radio"
@@ -290,12 +490,12 @@ function Picks({
                   onChange={() => onSelect(provider.id)}
                 />
                 <span>
-                  <span className={styles.badge}>Researched by Harbor</span>
                   <strong>{provider.name}</strong>
                   <small>
                     {provider.service} · {provider.town}
                   </small>
                   <small>{provider.summary}</small>
+                  <small className={styles.badge}>Researched by Harbor</small>
                 </span>
               </label>
               {(provider.website || provider.phone) && (
