@@ -1,0 +1,559 @@
+"use client";
+
+import { useRef, useState, type FormEvent } from "react";
+import { Button } from "@ui-sdk/react/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@ui-sdk/react/dialog";
+import { Input } from "@ui-sdk/react/input";
+import {
+  DatePicker,
+  DatePickerInput,
+  DatePickerContent,
+  DatePickerTrigger,
+  CalendarPrevious,
+  CalendarNext,
+  CalendarHeading,
+  CalendarGrid,
+  CalendarWeekdays,
+  CalendarWeekday,
+  CalendarWeeks,
+  CalendarDay,
+} from "@ui-sdk/react/date-picker";
+import { toast } from "@ui-sdk/react/toast";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  staffCall,
+  StaffApiError,
+  type StaffAppointment,
+  type StaffRequestDetail,
+} from "@/lib/admin/api";
+import { dateTimeText } from "@/lib/concierge/requests";
+import { DialogSelect } from "./outreach";
+import { appointmentStatusLabels, Status } from "./common";
+import styles from "./dialogs.module.css";
+import rail from "./rail.module.css";
+
+const zone = "America/New_York";
+const wallFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: zone,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+function wallParts(instant: string) {
+  const date = new Date(instant);
+  if (!Number.isFinite(date.getTime())) return { date: "", time: "" };
+  const parts = Object.fromEntries(
+    wallFormat.formatToParts(date).map(({ type, value }) => [type, value]),
+  );
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+  };
+}
+
+function wallInstants(date: string, time: string) {
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+  )
+    return [];
+  const base = Date.parse(`${date}T${time}:00Z`);
+  if (!Number.isFinite(base)) return [];
+  return [4, 5]
+    .map((hours) => new Date(base + hours * 3600000).toISOString())
+    .filter((instant) => {
+      const wall = wallParts(instant);
+      return wall.date === date && wall.time === time;
+    });
+}
+
+function AppointmentDate({
+  label,
+  value,
+  onChange,
+  required,
+  disabled,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  required?: boolean;
+  disabled: boolean;
+}) {
+  return (
+    <div className={styles.field}>
+      <span>{label}</span>
+      <DatePicker
+        value={value || null}
+        onValueChange={(next) => onChange(typeof next === "string" ? next : "")}
+        locale="en-US"
+        required={required}
+        disabled={disabled}
+      >
+        <div className={styles.dateRow}>
+          <DatePickerInput className={styles.input} aria-label={label} />
+          <DatePickerTrigger
+            className={styles.calendarButton}
+            aria-label={`Choose ${label.toLowerCase()}`}
+          >
+            <CalendarDays size={16} aria-hidden="true" />
+          </DatePickerTrigger>
+        </div>
+        <DatePickerContent className={styles.calendar}>
+          <div className={styles.calendarHeader}>
+            <CalendarPrevious
+              className={styles.calendarButton}
+              aria-label="Previous month"
+            >
+              <ChevronLeft size={16} aria-hidden="true" />
+            </CalendarPrevious>
+            <CalendarHeading />
+            <CalendarNext
+              className={styles.calendarButton}
+              aria-label="Next month"
+            >
+              <ChevronRight size={16} aria-hidden="true" />
+            </CalendarNext>
+          </div>
+          <CalendarGrid className={styles.calendarGrid}>
+            <CalendarWeekdays>
+              {(index) => (
+                <CalendarWeekday
+                  className={styles.calendarWeekday}
+                  index={index}
+                />
+              )}
+            </CalendarWeekdays>
+            <CalendarWeeks>
+              {(cell) => (
+                <CalendarDay className={styles.calendarDay} value={cell.date} />
+              )}
+            </CalendarWeeks>
+          </CalendarGrid>
+        </DatePickerContent>
+      </DatePicker>
+    </div>
+  );
+}
+
+export function Appointments({
+  request,
+  onChanged,
+}: {
+  request: StaffRequestDetail;
+  onChanged: () => Promise<void>;
+}) {
+  const [editing, setEditing] = useState<StaffAppointment | "new" | null>(null);
+  return (
+    <section className={rail.card} aria-label="Appointments">
+      <div className={styles.sectionHeader}>
+        <h2>Appointments</h2>
+        <Button className={styles.secondary} onClick={() => setEditing("new")}>
+          Add appointment
+        </Button>
+      </div>
+      {request.appointments.length ? (
+        <ul className={styles.appointments}>
+          {request.appointments.map((appointment) => (
+            <li key={appointment.id}>
+              <div className={styles.appointmentBody}>
+                <strong>{appointment.title}</strong>
+                <span>
+                  {dateTimeText(appointment.starts_at)}
+                  {appointment.ends_at
+                    ? ` – ${dateTimeText(appointment.ends_at)}`
+                    : ""}{" "}
+                  (New York)
+                </span>
+                {(appointment.provider_name || appointment.location) && (
+                  <span className={styles.muted}>
+                    {[appointment.provider_name, appointment.location]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                )}
+                <Status status={appointment.status} />
+              </div>
+              <Button
+                className={styles.secondary}
+                aria-label={`Edit ${appointment.title}`}
+                onClick={() => setEditing(appointment)}
+              >
+                Edit
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className={styles.muted}>No appointments yet.</p>
+      )}
+      {editing && (
+        <AppointmentDialog
+          key={`${request.id}:${editing === "new" ? "new" : editing.id}`}
+          request={request}
+          appointment={editing === "new" ? undefined : editing}
+          onChanged={onChanged}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </section>
+  );
+}
+
+function AppointmentDialog({
+  request,
+  appointment,
+  onChanged,
+  onClose,
+}: {
+  request: StaffRequestDetail;
+  appointment?: StaffAppointment;
+  onChanged: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const start = appointment
+    ? wallParts(appointment.starts_at)
+    : { date: "", time: "" };
+  const end = appointment?.ends_at
+    ? wallParts(appointment.ends_at)
+    : { date: "", time: "" };
+  const [title, setTitle] = useState(appointment?.title ?? "");
+  const [date, setDate] = useState(start.date);
+  const [startTime, setStartTime] = useState(start.time);
+  const [endDate, setEndDate] = useState(end.date);
+  const [endTime, setEndTime] = useState(end.time);
+  const providers = request.providers ?? [];
+  const initialProvider = providers.find(
+    (provider) =>
+      provider.id === appointment?.provider_id ||
+      (!appointment?.provider_id &&
+        provider.name === appointment?.provider_name),
+  );
+  const [providerId, setProviderId] = useState(
+    initialProvider?.id ?? (appointment?.provider_name ? "other" : "none"),
+  );
+  const [providerName, setProviderName] = useState(
+    appointment?.provider_name ?? "",
+  );
+  const [location, setLocation] = useState(appointment?.location ?? "");
+  const [status, setStatus] = useState<StaffAppointment["status"]>(
+    appointment?.status ?? "proposed",
+  );
+  const [startOccurrence, setStartOccurrence] = useState(
+    appointment?.starts_at
+      ? String(
+          wallInstants(start.date, start.time).findIndex(
+            (value) => Date.parse(value) === Date.parse(appointment.starts_at),
+          ),
+        )
+      : "",
+  );
+  const [endOccurrence, setEndOccurrence] = useState(
+    appointment?.ends_at
+      ? String(
+          wallInstants(end.date, end.time).findIndex(
+            (value) => Date.parse(value) === Date.parse(appointment.ends_at!),
+          ),
+        )
+      : "",
+  );
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const saving = useRef(false);
+  const starts = wallInstants(date, startTime);
+  const ends = wallInstants(endDate || date, endTime);
+  const revision = useRef(appointment?.revision).current;
+  const occurrenceItems = [
+    { value: "0", label: "First occurrence (EDT)" },
+    { value: "1", label: "Second occurrence (EST)" },
+  ];
+
+  function reportError(message: string) {
+    setError(message);
+    toast.error(message);
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving.current) return;
+    if (!title.trim()) {
+      reportError("Enter an appointment title.");
+      return;
+    }
+    if (!starts.length) {
+      reportError(
+        "Enter a valid New York date and start time. Times skipped by daylight saving aren’t valid.",
+      );
+      return;
+    }
+    if (starts.length > 1 && !["0", "1"].includes(startOccurrence)) {
+      reportError("Choose which occurrence of the start time you mean.");
+      return;
+    }
+    if (endDate && !endTime) {
+      reportError("Add an end time, or clear the end date.");
+      return;
+    }
+    if (endTime && !ends.length) {
+      reportError(
+        "Enter a valid New York end date and time. Times skipped by daylight saving aren’t valid.",
+      );
+      return;
+    }
+    if (ends.length > 1 && !["0", "1"].includes(endOccurrence)) {
+      reportError("Choose which occurrence of the end time you mean.");
+      return;
+    }
+    const startsAt = starts[starts.length > 1 ? Number(startOccurrence) : 0];
+    const endsAt = endTime
+      ? ends[ends.length > 1 ? Number(endOccurrence) : 0]
+      : null;
+    if (endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) {
+      reportError(
+        "The end must be after the start. Choose an end date for an overnight appointment.",
+      );
+      return;
+    }
+    if (providerId === "other" && !providerName.trim()) {
+      reportError("Enter the provider name, or choose No provider.");
+      return;
+    }
+    saving.current = true;
+    setPending(true);
+    setError("");
+    const selectedProvider = providers.find(
+      (provider) => provider.id === providerId,
+    );
+    try {
+      await staffCall(
+        appointment
+          ? `requests/${encodeURIComponent(request.id)}/appointments/${encodeURIComponent(appointment.id)}`
+          : `requests/${encodeURIComponent(request.id)}/appointments`,
+        {
+          method: appointment ? "PATCH" : "POST",
+          body: JSON.stringify({
+            ...(appointment ? { revision } : {}),
+            title: title.trim(),
+            starts_at: startsAt,
+            ends_at: endsAt,
+            provider_id: selectedProvider?.id ?? null,
+            provider_name:
+              selectedProvider?.name ??
+              (providerId === "other" ? providerName.trim() : null),
+            location: location.trim() || null,
+            status,
+          }),
+        },
+      );
+    } catch (issue) {
+      if (issue instanceof StaffApiError && issue.status === 409) {
+        try {
+          await onChanged();
+          toast("Someone else just updated this request. Showing the latest.");
+          onClose();
+        } catch {
+          reportError(
+            "Couldn’t load the latest request. Close and refresh before trying again.",
+          );
+        }
+      } else {
+        const message =
+          issue instanceof Error
+            ? issue.message
+            : "Couldn’t save the appointment. Please try again.";
+        setError(message);
+        toast.error(message);
+      }
+      saving.current = false;
+      setPending(false);
+      return;
+    }
+    toast.success(appointment ? "Appointment updated" : "Appointment added");
+    try {
+      await onChanged();
+    } catch {
+      toast.error(
+        "Appointment saved, but the request couldn’t refresh. Refresh to see the latest.",
+      );
+    }
+    onClose();
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !pending) onClose();
+      }}
+      dismissible={!pending}
+    >
+      <DialogContent className={styles.dialog}>
+        <header className={styles.header}>
+          <DialogTitle className={styles.title}>
+            {appointment ? "Edit appointment" : "Add appointment"}
+          </DialogTitle>
+          <DialogDescription className={styles.muted}>
+            All dates and times are in New York (Eastern time).
+          </DialogDescription>
+        </header>
+        <form className={styles.form} onSubmit={save}>
+          <div className={styles.fields}>
+            <label className={styles.field}>
+              Title
+              <Input
+                className={styles.input}
+                value={title}
+                onValueChange={setTitle}
+                required
+                maxLength={200}
+                disabled={pending}
+              />
+            </label>
+            <div className={styles.columns}>
+              <AppointmentDate
+                label="Date"
+                value={date}
+                onChange={(value) => {
+                  setDate(value);
+                  setStartOccurrence("");
+                }}
+                required
+                disabled={pending}
+              />
+              <label className={styles.field}>
+                Start time
+                <Input
+                  className={styles.input}
+                  type="time"
+                  value={startTime}
+                  onValueChange={(value) => {
+                    setStartTime(value);
+                    setStartOccurrence("");
+                  }}
+                  required
+                  disabled={pending}
+                />
+              </label>
+            </div>
+            {starts.length > 1 && (
+              <DialogSelect
+                label="Start time occurs twice"
+                value={startOccurrence}
+                onValueChange={setStartOccurrence}
+                items={occurrenceItems}
+                disabled={pending}
+              />
+            )}
+            <div className={styles.columns}>
+              <AppointmentDate
+                label="End date (optional)"
+                value={endDate}
+                onChange={(value) => {
+                  setEndDate(value);
+                  setEndOccurrence("");
+                }}
+                disabled={pending}
+              />
+              <label className={styles.field}>
+                End time (optional)
+                <Input
+                  className={styles.input}
+                  type="time"
+                  value={endTime}
+                  onValueChange={(value) => {
+                    setEndTime(value);
+                    setEndOccurrence("");
+                  }}
+                  disabled={pending}
+                />
+              </label>
+            </div>
+            <p className={styles.muted}>
+              An end time without an end date uses the start date.
+            </p>
+            {ends.length > 1 && (
+              <DialogSelect
+                label="End time occurs twice"
+                value={endOccurrence}
+                onValueChange={setEndOccurrence}
+                items={occurrenceItems}
+                disabled={pending}
+              />
+            )}
+            <DialogSelect
+              label="Provider"
+              value={providerId}
+              onValueChange={setProviderId}
+              disabled={pending}
+              items={[
+                { value: "none", label: "No provider" },
+                ...providers.map((provider) => ({
+                  value: provider.id,
+                  label: provider.name,
+                })),
+                { value: "other", label: "Other" },
+              ]}
+            />
+            {providerId === "other" && (
+              <label className={styles.field}>
+                Provider name
+                <Input
+                  className={styles.input}
+                  value={providerName}
+                  onValueChange={setProviderName}
+                  required
+                  maxLength={200}
+                  disabled={pending}
+                />
+              </label>
+            )}
+            <label className={styles.field}>
+              Location (optional)
+              <Input
+                className={styles.input}
+                value={location}
+                onValueChange={setLocation}
+                maxLength={500}
+                disabled={pending}
+              />
+            </label>
+            <DialogSelect
+              label="Appointment status"
+              value={status}
+              onValueChange={(value) =>
+                setStatus(value as StaffAppointment["status"])
+              }
+              disabled={pending}
+              items={Object.entries(appointmentStatusLabels).map(
+                ([value, label]) => ({ value, label }),
+              )}
+            />
+            {error && (
+              <p className={styles.error} role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+          <footer className={styles.footer}>
+            <DialogClose className={styles.secondary} disabled={pending}>
+              Cancel
+            </DialogClose>
+            <Button className={styles.primary} type="submit" disabled={pending}>
+              {pending ? "Saving…" : "Save appointment"}
+            </Button>
+          </footer>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

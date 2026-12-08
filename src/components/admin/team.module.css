@@ -1,0 +1,84 @@
+.team {
+  max-width: 1100px;
+  padding: 40px;
+  margin: 0 auto;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 32px;
+}
+.header h1 {
+  margin: 0 0 8px;
+  font-size: 26px;
+  line-height: 1.2;
+}
+.header p,
+.hint {
+  margin: 0;
+  color: var(--admin-muted);
+}
+.hint {
+  margin-bottom: 24px;
+}
+.members {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.member {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 0;
+  border-bottom: 1px solid var(--admin-line);
+}
+.identity {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.identity span,
+.role {
+  color: var(--admin-muted);
+  font-size: 13px;
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.copy {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.error {
+  margin-bottom: 24px;
+}
+.error p {
+  color: #a12727;
+}
+@media (max-width: 767px) {
+  .team {
+    padding: 24px 20px;
+  }
+  .header {
+    align-items: start;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .member {
+    flex-wrap: wrap;
+    align-items: start;
+  }
+  .controls {
+    width: 100%;
+    flex-wrap: wrap;
+    padding-left: 38px;
+  }
+}

@@ -5,6 +5,8 @@ const config: KnipConfig = {
   // These additional entrypoints run independently of the web application.
   entry: [
     "tests/*.test.ts",
+    // The admin E2E tests spawn this fixture dynamically.
+    "tests/fixtures/admin-server.ts",
     "scripts/capture-preview.mjs",
     "scripts/check-accessibility.mjs",
     "scripts/check-hosted.mjs",
