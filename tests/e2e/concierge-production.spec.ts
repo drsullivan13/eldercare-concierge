@@ -179,20 +179,22 @@ test("a signed-out family sends a request after logging in and finds it under Yo
 
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: /Help for someone you love/ }),
+    page.getByRole("heading", { name: /Care for the people you love/ }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Send to Harbor" }),
-  ).toBeEnabled();
+    page.getByRole("textbox", { name: "What do you need?" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
   await capture(page, "today", label);
+
+  await page.getByRole("textbox", { name: "What do you need?" }).fill(details);
+  await page.getByRole("button", { name: "Continue" }).click();
 
   await page.getByRole("radio", { name: "In-home care" }).check();
   await expect(page.getByText("Researched by Harbor")).toHaveCount(3);
   await expect(
     page.getByRole("radio", { name: /Have Harbor handle it/ }),
   ).toBeChecked();
-
-  await page.getByRole("textbox", { name: "What do you need?" }).fill(details);
 
   const date = dayAfter(10);
   await page.getByRole("radio", { name: "Pick a day" }).check();
