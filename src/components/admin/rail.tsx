@@ -12,7 +12,9 @@ import {
   telHref,
   smsHref,
   mailtoHref,
+  phoneText,
 } from "@/lib/admin/contact";
+import { requestDisplayTitle } from "@/lib/admin/display";
 import { Avatar, Status } from "./common";
 import { OutreachDialog } from "./outreach";
 import { Appointments } from "./appointments";
@@ -109,7 +111,7 @@ export function RequestRail({
               {telHref(request.family.phone) ? (
                 <Button render={<a href={telHref(request.family.phone)} />}>
                   <Phone size={15} aria-hidden="true" />
-                  {request.family.phone}
+                  {phoneText(request.family.phone)}
                 </Button>
               ) : (
                 <span>{request.family.phone}</span>
@@ -168,7 +170,7 @@ export function RequestRail({
                       />
                     }
                   >
-                    <span>{other.title}</span>
+                    <span>{requestDisplayTitle(other.title)}</span>
                     <Status status={other.status} />
                   </Button>
                 </li>
@@ -180,9 +182,6 @@ export function RequestRail({
 
       <section className={styles.card}>
         <h2>Contact a provider</h2>
-        {choice?.kind !== "provider" && (
-          <p className={styles.muted}>Harbor decides</p>
-        )}
         {choice?.kind === "provider" && !chosen && (
           <div className={styles.unavailable}>
             <strong>{choice.name || "Selected provider"}</strong>
@@ -198,7 +197,15 @@ export function RequestRail({
               const website = websiteHref(provider.website);
               return (
                 <li key={provider.id} className={styles.provider}>
-                  <h3>{provider.name}</h3>
+                  <div className={styles.providerHeading}>
+                    <h3>{provider.name}</h3>
+                    <Button
+                      className={styles.logOutreach}
+                      onClick={() => setOutreach({ provider, channel: "call" })}
+                    >
+                      Log outreach
+                    </Button>
+                  </div>
                   {provider.id === chosen?.id && (
                     <p className={styles.pick}>Family&apos;s pick</p>
                   )}
@@ -213,18 +220,23 @@ export function RequestRail({
                     <p className={styles.summary}>{provider.summary}</p>
                   )}
                   {provider.phone && (
-                    <p className={styles.muted}>{provider.phone}</p>
+                    <p className={styles.muted}>
+                      {telHref(provider.phone) ? (
+                        <Button
+                          className={styles.phone}
+                          render={<a href={telHref(provider.phone)} />}
+                        >
+                          {phoneText(provider.phone)}
+                        </Button>
+                      ) : (
+                        phoneText(provider.phone)
+                      )}
+                    </p>
                   )}
                   {provider.evidence && (
                     <p className={styles.evidence}>{provider.evidence}</p>
                   )}
                   <div className={styles.actions}>
-                    <Button
-                      className={styles.action}
-                      onClick={() => setOutreach({ provider, channel: "call" })}
-                    >
-                      Log outreach
-                    </Button>
                     {provider.phone && telHref(provider.phone) && (
                       <Button
                         className={styles.action}

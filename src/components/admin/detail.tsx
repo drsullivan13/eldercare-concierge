@@ -40,6 +40,7 @@ import {
 } from "./common";
 import { useAdmin } from "./shell";
 import { RequestRail } from "./rail";
+import { isInternalEvent, requestDisplayTitle } from "@/lib/admin/display";
 import styles from "./detail.module.css";
 
 const conflictMessage =
@@ -271,7 +272,7 @@ function RequestWorkspace({ id }: { id: string }) {
       <div className={styles.inner}>
         {back}
         <header className={styles.heading}>
-          <h1>{request.title}</h1>
+          <h1>{requestDisplayTitle(request.title, request.details)}</h1>
           <div className={styles.meta}>
             <span>{categoryLabel(request.category)}</span>
             <span>Received {dateTimeText(request.created_at)}</span>
@@ -377,7 +378,12 @@ type ActivityItem = {
 
 function eventText(event: StaffEvent) {
   if (event.kind !== "provider_contacted") return { title: event.summary };
-  const data = event.internal ?? {};
+  const data =
+    typeof event.internal === "object" &&
+    event.internal !== null &&
+    !Array.isArray(event.internal)
+      ? (event.internal as Record<string, unknown>)
+      : {};
   const channel = typeof data.channel === "string" ? data.channel : "";
   const provider =
     typeof data.provider_name === "string" ? data.provider_name : "provider";
@@ -431,7 +437,7 @@ function Activity({
                   (member) => member.user_id === event.actor_user_id,
                 )?.display_name ?? "Harbor staff")
             : "Harbor",
-      internal: event.internal != null || event.kind === "provider_contacted",
+      internal: isInternalEvent(event.kind),
       kind: event.kind === "provider_contacted" ? "outreach" : "event",
     })),
     ...request.notes.map((note): ActivityItem => ({
@@ -442,7 +448,7 @@ function Activity({
           ? "Added an internal note"
           : "Sent a message to the family",
       body: note.body,
-      actor: note.author?.display_name || "Harbor staff",
+      actor: note.display_name || "Harbor staff",
       internal: note.visibility === "internal",
       kind: "note",
     })),
@@ -633,7 +639,7 @@ function NoteComposer({
                 }}
                 disabled={sending}
                 required
-                maxLength={10000}
+                maxLength={4000}
                 onKeyDown={(event) => {
                   if (
                     event.key === "Enter" &&

@@ -3,7 +3,10 @@ import type { StaffRequest } from "./api";
 
 export { categoryLabel, timingText };
 
-export function providerBrief(request: StaffRequest, staffName: string) {
+export function providerBrief(
+  request: StaffRequest & { details?: string },
+  staffName: string,
+) {
   const category = categoryLabel(request.category);
   const location = request.town?.trim();
   return {
@@ -41,6 +44,12 @@ function normalizedPhone(phone: string) {
 export function telHref(phone: string) {
   const number = normalizedPhone(phone);
   return number ? `tel:${number}` : "";
+}
+
+export function phoneText(phone: string) {
+  const number = normalizedPhone(phone);
+  const us = number.match(/^\+1(\d{3})(\d{3})(\d{4})$/);
+  return us ? `(${us[1]}) ${us[2]}-${us[3]}` : phone.trim();
 }
 
 export function smsHref(phone: string, body?: string) {

@@ -1,11 +1,81 @@
-import type { StaffRequestDetail } from "../../src/lib/admin/api";
+import type {
+  CuratedProvider,
+  RequestView,
+} from "../../src/lib/concierge/requests";
+
+// Wire shapes from harbor-backend packages/contracts/src/{staff,requests}.ts.
+// Do not use the UI's normalized models to seed HTTP responses.
+type Member = {
+  user_id: string;
+  display_name: string;
+  role: "admin" | "operator";
+  active: boolean;
+};
+type StaffNote = {
+  id: string;
+  request_id: string;
+  author_user_id: string;
+  display_name: string | null;
+  body: string;
+  visibility: "internal" | "family";
+  created_at: string;
+};
+type StaffEvent = {
+  id: string;
+  request_id: string;
+  kind: string;
+  actor: "family" | "staff" | "harbor";
+  actor_user_id: string | null;
+  display_name: string | null;
+  summary: string;
+  internal: unknown;
+  created_at: string;
+};
+type StaffAppointment = RequestView["appointments"][number] & {
+  request_id: string;
+  provider_id: string | null;
+  revision: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+type StaffRequestDetail = Omit<
+  RequestView,
+  "notes" | "events" | "appointments"
+> & {
+  details_excerpt: string;
+  request_hash: string;
+  user_id: string;
+  revision: number;
+  assigned_staff_user_id: string | null;
+  assigned_staff: { user_id: string; display_name: string } | null;
+  closed_at: string | null;
+  family: {
+    user_id: string;
+    email: string | null;
+    name: string | null;
+    phone: string | null;
+    other_requests: {
+      id: string;
+      title: string;
+      status: RequestView["status"];
+      created_at: string;
+    }[];
+  };
+  counts: { notes: number; appointments: number };
+  last_activity_at: string;
+  notes: StaffNote[];
+  events: StaffEvent[];
+  appointments: StaffAppointment[];
+  providers: (CuratedProvider & { chosen: boolean })[];
+};
 
 declare const Bun: {
   serve(options: {
     hostname: string;
     port: number;
     fetch: (request: Request) => Promise<Response>;
-  }): { url: URL };
+  }): { url: URL; stop(closeActiveConnections: boolean): Promise<void> };
   sleep(milliseconds: number): Promise<void>;
 };
 
@@ -25,20 +95,37 @@ if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(appOrigin))
 const requestId = "a1111111-1111-4111-8111-111111111111";
 const otherRequestId = "a2222222-2222-4222-8222-222222222222";
 const staffId = "b1111111-1111-4111-8111-111111111111";
+const jordanId = "b2222222-2222-4222-8222-222222222222";
 const me = {
   user_id: staffId,
   display_name: "Avery Test",
   role: "operator",
   email: "avery@example.test",
 };
-const members = [
-  me,
+const memberSeeds: Member[] = [
   {
-    user_id: "b2222222-2222-4222-8222-222222222222",
+    user_id: staffId,
+    display_name: me.display_name,
+    role: "operator",
+    active: true,
+  },
+  {
+    user_id: jordanId,
     display_name: "Jordan Test",
     role: "admin",
+    active: true,
   },
 ];
+let members = structuredClone(memberSeeds);
+const memberView = ({ user_id, display_name, role }: Member) => ({
+  user_id,
+  display_name,
+  role,
+});
+const currentMe = () => ({
+  ...memberView(members.find((m) => m.user_id === staffId)!),
+  email: me.email,
+});
 const user = {
   id: staffId,
   aud: "authenticated",
@@ -67,22 +154,26 @@ const publicKey = {
   alg: "RS256",
   use: "sig",
 };
-const now = Math.floor(Date.now() / 1000);
-const unsigned = `${encode({ alg: "RS256", typ: "JWT", kid })}.${encode({ sub: staffId, aud: "authenticated", role: "authenticated", iss: `${origin}/auth/v1`, iat: now, exp: now + 86400, session_id: "c1111111-1111-4111-8111-111111111111" })}`;
-const signature = await crypto.subtle.sign(
-  algorithm,
-  keys.privateKey,
-  new TextEncoder().encode(unsigned),
-);
-const accessToken = `${unsigned}.${Buffer.from(signature).toString("base64url")}`;
-const session = {
-  access_token: accessToken,
-  refresh_token: "synthetic-admin-refresh",
-  token_type: "bearer",
-  expires_in: 86400,
-  expires_at: now + 86400,
-  user,
-};
+async function newSession() {
+  const now = Math.floor(Date.now() / 1000);
+  const sessionId = crypto.randomUUID();
+  const unsigned = `${encode({ alg: "RS256", typ: "JWT", kid })}.${encode({ sub: staffId, aud: "authenticated", role: "authenticated", iss: `${origin}/auth/v1`, iat: now, exp: now + 86400, session_id: sessionId })}`;
+  const signature = await crypto.subtle.sign(
+    algorithm,
+    keys.privateKey,
+    new TextEncoder().encode(unsigned),
+  );
+  return {
+    access_token: `${unsigned}.${Buffer.from(signature).toString("base64url")}`,
+    refresh_token: `synthetic-admin-refresh-${sessionId}`,
+    token_type: "bearer",
+    expires_in: 86400,
+    expires_at: now + 86400,
+    user,
+  };
+}
+let session = await newSession();
+const retiredAuthorizations = new Set<string>();
 
 function seeds(): StaffRequestDetail[] {
   const common = {
@@ -93,6 +184,17 @@ function seeds(): StaffRequestDetail[] {
     next_appointment: null,
     assigned_staff: null,
     revision: 7,
+    submission_id: "e1111111-1111-4111-8111-111111111111",
+    request_hash: "0".repeat(64),
+    user_id: "d1111111-1111-4111-8111-111111111111",
+    assigned_staff_user_id: null,
+    closed_at: null,
+    for_whom: null,
+    town: null,
+    service_zip: null,
+    details_excerpt: "",
+    counts: { notes: 0, appointments: 0 },
+    last_activity_at: "2026-12-07T15:00:00Z",
     notes: [],
     events: [],
     appointments: [],
@@ -108,6 +210,9 @@ function seeds(): StaffRequestDetail[] {
       status: "new",
       family: {
         user_id: "d1111111-1111-4111-8111-111111111111",
+        name: null,
+        email: null,
+        phone: null,
         other_requests: [
           {
             id: otherRequestId,
@@ -120,11 +225,14 @@ function seeds(): StaffRequestDetail[] {
       provider_choice: { kind: "harbor_decides" },
       events: [
         {
-          id: "event-initial",
+          id: "f1111111-1111-4111-8111-111111111111",
+          request_id: requestId,
           actor: "family",
+          actor_user_id: "d1111111-1111-4111-8111-111111111111",
+          display_name: null,
           kind: "submitted",
           summary: "Harbor received the request.",
-          internal: null,
+          internal: { contact: {} },
           created_at: common.created_at,
         },
       ],
@@ -138,13 +246,25 @@ function seeds(): StaffRequestDetail[] {
           service: "In-home care",
           summary: "A synthetic provider for browser verification.",
           evidence: "Test fixture only.",
+          chosen: false,
         },
-        { id: "synthetic-no-contact", name: "No Contact Office" },
+        {
+          id: "synthetic-no-contact",
+          name: "No Contact Office",
+          town: "",
+          phone: null,
+          website: null,
+          service: "",
+          summary: "",
+          evidence: "",
+          chosen: false,
+        },
       ],
     },
     {
       ...common,
       id: otherRequestId,
+      submission_id: "e2222222-2222-4222-8222-222222222222",
       title: "Garden help for Morgan",
       category: "household_task",
       status: "in_progress",
@@ -157,9 +277,22 @@ function seeds(): StaffRequestDetail[] {
         name: "Morgan Test",
         email: "morgan@example.test",
         phone: "+12025550143",
+        other_requests: [
+          {
+            id: requestId,
+            title: "Morning help for Morgan",
+            status: "new",
+            created_at: common.created_at,
+          },
+        ],
       },
       assigned_staff: { user_id: staffId, display_name: me.display_name },
+      assigned_staff_user_id: staffId,
       provider_choice: { kind: "harbor_decides" },
+      notes: [],
+      events: [],
+      appointments: [],
+      providers: [],
     },
   ];
 }
@@ -170,6 +303,14 @@ type Controls = {
   detailFailures: number;
   conflictNext: boolean;
   delayMs: number;
+  role: Member["role"];
+  inviteStatus: number;
+  inviteError: string;
+  inviteEmailed: boolean;
+  acceptStatus: number;
+  acceptError: string;
+  active: boolean;
+  truncatedTitle: boolean;
 };
 let controls: Controls = {
   meStatus: 200,
@@ -177,8 +318,120 @@ let controls: Controls = {
   detailFailures: 0,
   conflictNext: false,
   delayMs: 0,
+  role: "operator",
+  inviteStatus: 200,
+  inviteError: "Staff invitations are not configured.",
+  inviteEmailed: false,
+  acceptStatus: 200,
+  acceptError: "Sign in with the invited email address.",
+  active: true,
+  truncatedTitle: false,
 };
+const defaultControls = { ...controls };
 let requests = seeds();
+type Invite = {
+  email: string;
+  display_name: string;
+  role: Member["role"];
+  expires: number;
+};
+const invites = new Map<string, Invite>();
+function resetInvites() {
+  const valid = {
+    email: me.email,
+    display_name: me.display_name,
+    role: "operator" as const,
+    expires: Date.now() + 7 * 86400_000,
+  };
+  invites.clear();
+  invites.set("synthetic-valid-invite", valid);
+  invites.set("synthetic-expired-invite", {
+    ...valid,
+    expires: Date.now() - 1000,
+  });
+  invites.set("synthetic-wrong-email-invite", {
+    ...valid,
+    email: "invited@example.test",
+  });
+}
+resetInvites();
+function detailView(request: StaffRequestDetail): StaffRequestDetail {
+  const next = request.appointments.find(
+    (a) =>
+      ["proposed", "confirmed"].includes(a.status) &&
+      Date.parse(a.ends_at ?? a.starts_at) >= Date.now(),
+  );
+  return {
+    ...request,
+    details_excerpt: request.details.slice(0, 240),
+    counts: {
+      notes: request.notes.length,
+      appointments: request.appointments.length,
+    },
+    next_appointment: next
+      ? {
+          id: next.id,
+          title: next.title,
+          starts_at: next.starts_at,
+          ends_at: next.ends_at,
+          location: next.location,
+          provider_name: next.provider_name,
+          status: next.status,
+        }
+      : null,
+    last_activity_at: [
+      request.updated_at,
+      ...request.notes.map((n) => n.created_at),
+      ...request.events.map((e) => e.created_at),
+      ...request.appointments.map((a) => a.updated_at),
+    ].sort((a, b) => Date.parse(b) - Date.parse(a))[0],
+  };
+}
+function summaryView(request: StaffRequestDetail) {
+  const view = detailView(request);
+  return {
+    id: view.id,
+    category: view.category,
+    title: view.title,
+    status: view.status,
+    timing: view.timing,
+    created_at: view.created_at,
+    updated_at: view.updated_at,
+    next_appointment: view.next_appointment,
+    details_excerpt: view.details_excerpt,
+    for_whom: view.for_whom,
+    town: view.town,
+    service_zip: view.service_zip,
+    provider_choice: view.provider_choice,
+    assigned_staff: view.assigned_staff,
+    family: {
+      user_id: view.family.user_id,
+      email: view.family.email,
+      name: view.family.name,
+      phone: view.family.phone,
+    },
+    counts: view.counts,
+    last_activity_at: view.last_activity_at,
+  };
+}
+function addEvent(
+  request: StaffRequestDetail,
+  kind: string,
+  summary: string,
+  internal: unknown = null,
+) {
+  request.events.push({
+    id: crypto.randomUUID(),
+    request_id: request.id,
+    kind,
+    actor: "staff",
+    actor_user_id: staffId,
+    display_name: currentMe().display_name,
+    summary,
+    internal,
+    created_at: new Date().toISOString(),
+  });
+}
 const records: {
   method: string;
   path: string;
@@ -188,7 +441,16 @@ const records: {
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const authorized = (req: Request) =>
-  req.headers.get("authorization") === `Bearer ${accessToken}`;
+  req.headers.get("authorization") === `Bearer ${session.access_token}`;
+const providerId = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
+const validTimestamp = (value: unknown) =>
+  typeof value === "string" &&
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(
+    value,
+  ) &&
+  Number.isFinite(Date.parse(value)) &&
+  new Date(`${value.slice(0, 10)}T00:00:00Z`).toISOString().slice(0, 10) ===
+    value.slice(0, 10);
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -226,20 +488,27 @@ const server = Bun.serve({
     if (path === "/__admin/records") return json(records);
     if (path === "/__admin/reset" && req.method === "POST") {
       const input = await req.json();
+      const nextSession = await newSession();
+      retiredAuthorizations.add(`Bearer ${session.access_token}`);
+      session = nextSession;
       controls = {
-        meStatus: 200,
-        queueFailures: 0,
-        detailFailures: 0,
-        conflictNext: false,
-        delayMs: 0,
+        ...defaultControls,
         ...input,
       };
+      members = structuredClone(memberSeeds);
+      members[0].role = controls.role;
+      members[0].active = controls.active;
       requests = seeds();
+      if (controls.truncatedTitle)
+        requests[0].title = requests[0].details.slice(0, 30);
+      resetInvites();
       records.length = 0;
       return json({ ok: true });
     }
     if (path === "/__admin/control" && req.method === "POST") {
       Object.assign(controls, await req.json());
+      members[0].role = controls.role;
+      members[0].active = controls.active;
       return json({ ok: true });
     }
     if (path === "/auth/v1/.well-known/jwks.json")
@@ -248,18 +517,31 @@ const server = Bun.serve({
       return authorized(req)
         ? json(user)
         : json({ message: "Invalid test token", code: "bad_jwt" }, 401);
-    if (path === "/auth/v1/token" && req.method === "POST")
-      return json(session);
+    if (path === "/auth/v1/token" && req.method === "POST") {
+      const input = await req.json();
+      return input.refresh_token === session.refresh_token
+        ? json(session)
+        : json({ message: "Invalid test refresh token" }, 401);
+    }
     if (!path.startsWith("/api/"))
       return json({ error: "Unknown fixture route" }, 404);
+    // A closed page's Next render can outlive reset. It belongs to the old
+    // scenario, not the new scenario's staff-call log or mutable state.
+    if (retiredAuthorizations.has(req.headers.get("authorization") || ""))
+      return json({ error: "Expired test scenario" }, 401);
+    const requestSession = session;
     let body: Record<string, unknown> | null = null;
     if (["PATCH", "POST"].includes(req.method)) {
       try {
         body = await req.json();
+        if (!body || typeof body !== "object" || Array.isArray(body))
+          return json({ error: "Invalid JSON object" }, 400);
       } catch {
         return json({ error: "Invalid JSON" }, 400);
       }
     }
+    if (requestSession !== session)
+      return json({ error: "Expired test scenario" }, 401);
     records.push({
       method: req.method,
       path: `${path}${url.search}`,
@@ -267,12 +549,122 @@ const server = Bun.serve({
       authenticated: authorized(req),
     });
     if (!authorized(req)) return json({ error: "Sign in" }, 401);
+    if (path === "/api/staff/invites/accept" && req.method === "POST") {
+      if (
+        !body ||
+        Object.keys(body).some((k) => k !== "token") ||
+        typeof body.token !== "string" ||
+        !body.token.length ||
+        body.token.length > 4096
+      )
+        return json({ error: "Invalid staff request." }, 400);
+      if (controls.acceptStatus !== 200)
+        return json({ error: controls.acceptError }, controls.acceptStatus);
+      const invite = invites.get(body.token);
+      if (!invite)
+        return json({ error: "Invalid staff invitation token." }, 400);
+      if (invite.expires <= Date.now())
+        return json({ error: "This staff invitation has expired." }, 400);
+      if (invite.email.toLowerCase() !== me.email.toLowerCase())
+        return json({ error: "Sign in with the invited email address." }, 403);
+      if (!members[0].active)
+        return json(
+          {
+            error: "Your staff access was removed. Ask an admin to restore it.",
+          },
+          403,
+        );
+      controls.meStatus = 200;
+      return json(currentMe());
+    }
     if (path === "/api/staff/me")
-      return controls.meStatus === 200
-        ? json(me)
-        : json({ error: "Staff unavailable" }, controls.meStatus);
-    if (path === "/api/staff/members") return json({ members });
+      return controls.meStatus === 200 && members[0].active
+        ? json(currentMe())
+        : !members[0].active
+          ? json({ error: "Staff access required." }, 403)
+          : json({ error: "Staff unavailable" }, controls.meStatus);
+    if (!members[0].active || controls.meStatus === 403)
+      return json({ error: "Staff access required." }, 403);
+    if (path === "/api/staff/members" && req.method === "GET") {
+      if (
+        [...url.searchParams.keys()].some((k) => k !== "include_inactive") ||
+        url.searchParams.getAll("include_inactive").length > 1 ||
+        (url.searchParams.has("include_inactive") &&
+          url.searchParams.get("include_inactive") !== "1")
+      )
+        return json({ error: "Invalid member filters." }, 400);
+      if (url.searchParams.has("include_inactive"))
+        return currentMe().role === "admin"
+          ? json({ members })
+          : json({ error: "Admin access required." }, 403);
+      return json({ members: members.filter((m) => m.active).map(memberView) });
+    }
+    const memberMatch = path.match(/^\/api\/staff\/members\/([^/]+)$/);
+    if (memberMatch && req.method === "PATCH") {
+      if (currentMe().role !== "admin")
+        return json({ error: "Admin access required." }, 403);
+      if (
+        !body ||
+        !Object.keys(body).length ||
+        Object.keys(body).some((k) => !["active", "role"].includes(k)) ||
+        ("active" in body && typeof body.active !== "boolean") ||
+        ("role" in body &&
+          (typeof body.role !== "string" ||
+            !["admin", "operator"].includes(body.role)))
+      )
+        return json({ error: "Invalid staff request." }, 400);
+      if (
+        memberMatch[1] === staffId &&
+        (body.active === false || body.role === "operator")
+      )
+        return json(
+          { error: "You cannot deactivate or demote yourself." },
+          400,
+        );
+      const member = members.find((m) => m.user_id === memberMatch[1]);
+      if (!member) return json({ error: "Not found." }, 404);
+      Object.assign(member, body);
+      return json(member);
+    }
+    if (path === "/api/staff/invites" && req.method === "POST") {
+      if (currentMe().role !== "admin")
+        return json({ error: "Admin access required." }, 403);
+      if (
+        !body ||
+        Object.keys(body).some(
+          (k) => !["email", "display_name", "role"].includes(k),
+        ) ||
+        typeof body.email !== "string" ||
+        body.email.length > 254 ||
+        !/^[^\s@,;:<>"\\]+@[^\s@,;:<>"\\]+\.[^\s@,;:<>"\\]+$/.test(
+          body.email,
+        ) ||
+        typeof body.display_name !== "string" ||
+        !body.display_name.trim() ||
+        body.display_name.length > 200 ||
+        typeof body.role !== "string" ||
+        !["admin", "operator"].includes(body.role)
+      )
+        return json({ error: "Invalid staff request." }, 400);
+      if (controls.inviteStatus !== 200)
+        return json({ error: controls.inviteError }, controls.inviteStatus);
+      const token = `synthetic-invite-${crypto.randomUUID()}`;
+      const expires = Date.now() + 7 * 86400_000;
+      invites.set(token, {
+        email: body.email.toLowerCase(),
+        display_name: body.display_name,
+        role: body.role as Member["role"],
+        expires,
+      });
+      return json({
+        invite_url: `${appOrigin}/admin/join?token=${token}`,
+        expires_at: new Date(expires).toISOString(),
+        emailed: controls.inviteEmailed,
+      });
+    }
     if (controls.delayMs) await Bun.sleep(Math.min(controls.delayMs, 5000));
+    if (requestSession !== session)
+      return json({ error: "Expired test scenario" }, 401);
     if (path === "/api/staff/requests" && req.method === "GET") {
       if (controls.queueFailures-- > 0)
         return json({ error: "Synthetic queue failure" }, 503);
@@ -280,10 +672,49 @@ const server = Bun.serve({
       const assigned = url.searchParams.get("assignee");
       const category = url.searchParams.get("category");
       const status = url.searchParams.get("status");
+      const filters = ["q", "assignee", "category", "status"];
+      if (
+        [...url.searchParams.keys()].some(
+          (key) =>
+            !filters.includes(key) || url.searchParams.getAll(key).length > 1,
+        ) ||
+        search.length > 200 ||
+        (status &&
+          ![
+            "new",
+            "in_progress",
+            "waiting_on_family",
+            "waiting_on_provider",
+            "scheduled",
+            "completed",
+            "cancelled",
+          ].includes(status)) ||
+        (category &&
+          !["in_home_care", "facility_transition", "household_task"].includes(
+            category,
+          )) ||
+        (assigned &&
+          !["me", "none"].includes(assigned) &&
+          !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(assigned))
+      )
+        return json({ error: "Invalid queue filters." }, 400);
       const filtered = requests.filter(
         (r) =>
           (!search ||
-            `${r.title} ${r.details}`.toLowerCase().includes(search)) &&
+            [
+              r.title,
+              r.details,
+              r.for_whom,
+              r.town,
+              r.service_zip,
+              r.family.email,
+              r.family.name,
+              r.family.phone,
+            ]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase()
+              .includes(search)) &&
           (!status || r.status === status) &&
           (!category || r.category === category) &&
           (!assigned ||
@@ -306,7 +737,7 @@ const server = Bun.serve({
           requests.filter((r) => r.status === status).length,
         ]),
       );
-      return json({ requests: filtered, status_counts });
+      return json({ requests: filtered.map(summaryView), status_counts });
     }
     const match = path.match(
       /^\/api\/staff\/requests\/([^/]+)(?:\/(notes|outreach|appointments)(?:\/([^/]+))?)?$/,
@@ -319,10 +750,10 @@ const server = Bun.serve({
     const resource = match[2];
     const request = requests.find((r) => r.id === match[1]);
     if (!request) return json({ error: "Request not found" }, 404);
-    if (req.method === "GET") {
+    if (req.method === "GET" && !resource) {
       if (controls.detailFailures-- > 0)
         return json({ error: "Synthetic detail failure" }, 503);
-      return json(request);
+      return json(detailView(request));
     }
     if (!body) return json({ error: "Body required" }, 400);
     if (!resource && req.method === "PATCH") {
@@ -331,14 +762,29 @@ const server = Bun.serve({
           (key) =>
             !["revision", "status", "assigned_staff_user_id"].includes(key),
         ) ||
-        !Number.isInteger(body.revision)
+        !Number.isInteger(body.revision) ||
+        Number(body.revision) < 1 ||
+        Number(body.revision) > 2147483646 ||
+        Object.keys(body).length < 2 ||
+        ("status" in body &&
+          (typeof body.status !== "string" ||
+            ![
+              "new",
+              "in_progress",
+              "waiting_on_family",
+              "waiting_on_provider",
+              "scheduled",
+              "completed",
+              "cancelled",
+            ].includes(body.status)))
       )
         return json({ error: "Invalid request patch" }, 400);
       if (
         "assigned_staff_user_id" in body &&
         body.assigned_staff_user_id !== null &&
         !members.some(
-          (member) => member.user_id === body.assigned_staff_user_id,
+          (member) =>
+            member.active && member.user_id === body.assigned_staff_user_id,
         )
       )
         return json({ error: "Invalid assignee" }, 400);
@@ -362,7 +808,11 @@ const server = Bun.serve({
       ];
       if (
         Object.keys(body).some((key) => !fields.includes(key)) ||
-        (req.method === "PATCH" && !Number.isInteger(body.revision))
+        (req.method === "PATCH" &&
+          (!Number.isInteger(body.revision) ||
+            Number(body.revision) < 1 ||
+            Number(body.revision) > 2147483646 ||
+            Object.keys(body).length < 2))
       )
         return json({ error: "Invalid appointment fields" }, 400);
     }
@@ -384,45 +834,124 @@ const server = Bun.serve({
     if (!resource && req.method === "PATCH") {
       if (body.revision !== request.revision)
         return json({ error: "Revision conflict" }, 409);
-      if (typeof body.status === "string")
+      if (typeof body.status === "string" && body.status !== request.status) {
+        addEvent(
+          request,
+          "status_changed",
+          `Harbor updated the request to ${body.status.replaceAll("_", " ")}.`,
+          { from: request.status, to: body.status },
+        );
         request.status = body.status as StaffRequestDetail["status"];
-      if ("assigned_staff_user_id" in body)
-        request.assigned_staff =
-          members.find((m) => m.user_id === body.assigned_staff_user_id) ||
-          null;
+      }
+      if ("assigned_staff_user_id" in body) {
+        if (body.assigned_staff_user_id !== request.assigned_staff_user_id)
+          addEvent(
+            request,
+            "assigned",
+            "Harbor updated the request coordinator.",
+            {
+              from: request.assigned_staff_user_id,
+              to: body.assigned_staff_user_id,
+            },
+          );
+        request.assigned_staff_user_id = body.assigned_staff_user_id as
+          string | null;
+        const member = members.find(
+          (m) => m.user_id === body.assigned_staff_user_id,
+        );
+        request.assigned_staff = member
+          ? { user_id: member.user_id, display_name: member.display_name }
+          : null;
+      }
+      request.updated_at = new Date().toISOString();
+      request.closed_at = ["completed", "cancelled"].includes(request.status)
+        ? (request.closed_at ?? request.updated_at)
+        : null;
       request.revision++;
-      return json(request);
+      return json(detailView(request));
     }
     if (resource === "notes" && req.method === "POST") {
       if (
         typeof body.body !== "string" ||
-        !["internal", "family"].includes(String(body.visibility))
+        !body.body.trim() ||
+        body.body.length > 4000 ||
+        Object.keys(body).some((k) => !["body", "visibility"].includes(k)) ||
+        typeof body.visibility !== "string" ||
+        !["internal", "family"].includes(body.visibility)
       )
         return json({ error: "Invalid note" }, 400);
       const note = {
         id: crypto.randomUUID(),
+        request_id: request.id,
+        author_user_id: staffId,
+        display_name: currentMe().display_name,
         body: body.body,
         visibility: body.visibility as "internal" | "family",
-        author: me,
         created_at: new Date().toISOString(),
       };
       request.notes.push(note);
-      return json(note);
+      addEvent(
+        request,
+        body.visibility === "family" ? "family_note" : "internal_note",
+        body.visibility === "family"
+          ? "Harbor added a note for you."
+          : "Harbor added an internal note.",
+      );
+      return json(detailView(request));
     }
     if (resource === "outreach" && req.method === "POST") {
-      if (body.set_status === "waiting_on_provider")
+      if (
+        typeof body.provider_name !== "string" ||
+        !body.provider_name.trim() ||
+        body.provider_name.length > 200 ||
+        typeof body.channel !== "string" ||
+        !["call", "text", "email", "website"].includes(body.channel) ||
+        typeof body.outcome !== "string" ||
+        !["reached", "left_message", "no_answer", "sent", "other"].includes(
+          body.outcome,
+        ) ||
+        ("provider_id" in body &&
+          (typeof body.provider_id !== "string" ||
+            !providerId.test(body.provider_id))) ||
+        Object.keys(body).some(
+          (k) =>
+            ![
+              "provider_id",
+              "provider_name",
+              "channel",
+              "outcome",
+              "note",
+              "set_status",
+            ].includes(k),
+        ) ||
+        ("set_status" in body && body.set_status !== "waiting_on_provider") ||
+        ("note" in body &&
+          (typeof body.note !== "string" || body.note.length > 4000))
+      )
+        return json({ error: "Invalid staff request." }, 400);
+      const { set_status, ...contact } = body;
+      addEvent(
+        request,
+        "provider_contacted",
+        `Harbor contacted ${body.provider_name}.`,
+        contact,
+      );
+      if (
+        set_status === "waiting_on_provider" &&
+        request.status !== set_status
+      ) {
+        addEvent(
+          request,
+          "status_changed",
+          "Harbor is waiting to hear from a provider.",
+          { from: request.status, to: set_status },
+        );
         request.status = "waiting_on_provider";
-      request.revision++;
-      const event = {
-        id: crypto.randomUUID(),
-        kind: "provider_contacted",
-        actor: "staff" as const,
-        summary: "Provider outreach recorded.",
-        internal: body,
-        created_at: new Date().toISOString(),
-      };
-      request.events.push(event);
-      return json(event);
+        request.closed_at = null;
+        request.updated_at = new Date().toISOString();
+        request.revision++;
+      }
+      return json(detailView(request));
     }
     if (resource === "appointments") {
       const existing = match[3]
@@ -435,28 +964,91 @@ const server = Bun.serve({
         (!existing || body.revision !== existing.revision)
       )
         return json({ error: "Appointment revision conflict" }, 409);
-      if (typeof body.title !== "string" || typeof body.starts_at !== "string")
+      if (
+        (req.method === "POST" &&
+          (typeof body.title !== "string" ||
+            typeof body.starts_at !== "string")) ||
+        ("title" in body &&
+          (typeof body.title !== "string" ||
+            !body.title.trim() ||
+            body.title.length > 200)) ||
+        ("starts_at" in body && !validTimestamp(body.starts_at)) ||
+        (body.ends_at != null && !validTimestamp(body.ends_at)) ||
+        (body.location != null &&
+          (typeof body.location !== "string" || body.location.length > 300)) ||
+        (body.provider_id != null &&
+          (typeof body.provider_id !== "string" ||
+            !providerId.test(body.provider_id))) ||
+        (body.provider_name != null &&
+          (typeof body.provider_name !== "string" ||
+            body.provider_name.length > 200)) ||
+        ("status" in body &&
+          (typeof body.status !== "string" ||
+            !["proposed", "confirmed", "completed", "cancelled"].includes(
+              body.status,
+            )))
+      )
         return json({ error: "Invalid appointment" }, 400);
-      const appointment = {
+      const starts = (body.starts_at ?? existing?.starts_at) as string;
+      const ends =
+        body.ends_at === undefined
+          ? (existing?.ends_at ?? null)
+          : (body.ends_at as string | null);
+      if (ends && Date.parse(ends) <= Date.parse(starts))
+        return json({ error: "Invalid appointment interval." }, 400);
+      const timestamp = new Date().toISOString();
+      const appointment: StaffAppointment = {
         id: existing?.id || crypto.randomUUID(),
-        title: body.title,
-        starts_at: body.starts_at,
-        ends_at: typeof body.ends_at === "string" ? body.ends_at : null,
-        location: typeof body.location === "string" ? body.location : null,
+        request_id: request.id,
+        title: (body.title ?? existing?.title) as string,
+        starts_at: starts,
+        ends_at: ends,
+        location:
+          body.location === undefined
+            ? (existing?.location ?? null)
+            : (body.location as string | null),
         provider_id:
-          typeof body.provider_id === "string" ? body.provider_id : null,
+          body.provider_id === undefined
+            ? (existing?.provider_id ?? null)
+            : (body.provider_id as string | null),
         provider_name:
-          typeof body.provider_name === "string" ? body.provider_name : null,
-        status: (body.status || "confirmed") as "confirmed",
+          body.provider_name === undefined
+            ? (existing?.provider_name ?? null)
+            : (body.provider_name as string | null),
+        status: (body.status ??
+          existing?.status ??
+          "proposed") as StaffAppointment["status"],
         revision: (existing?.revision || 0) + 1,
+        created_by: existing?.created_by ?? staffId,
+        created_at: existing?.created_at ?? timestamp,
+        updated_at: timestamp,
       };
       if (existing) Object.assign(existing, appointment);
       else request.appointments.push(appointment);
-      request.revision++;
-      return json(appointment);
+      request.appointments.sort(
+        (a, b) =>
+          Date.parse(a.starts_at) - Date.parse(b.starts_at) ||
+          a.id.localeCompare(b.id),
+      );
+      addEvent(
+        request,
+        existing ? "appointment_updated" : "appointment_created",
+        existing
+          ? "Harbor updated an appointment."
+          : "Harbor proposed an appointment.",
+      );
+      return json(detailView(request));
     }
     return json({ error: "Unsupported fixture operation" }, 405);
   },
 });
+
+const shutdown = async () => {
+  await server.stop(true);
+  process.exit(0);
+};
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);
+process.once("disconnect", shutdown);
 
 console.log(`ADMIN_FIXTURE_READY ${server.url.origin}`);

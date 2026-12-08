@@ -4,6 +4,7 @@ import {
   categoryLabel,
   mailtoHref,
   providerBrief,
+  phoneText,
   smsHref,
   telHref,
   timingText,
@@ -17,7 +18,9 @@ import {
   type StaffRequest,
 } from "../src/lib/admin/api";
 
-function request(patch: Partial<StaffRequest> = {}): StaffRequest {
+type BriefRequest = StaffRequest & { details?: string };
+
+function request(patch: Partial<BriefRequest> = {}): BriefRequest {
   return {
     id: "request-1",
     category: "household_task",
@@ -28,6 +31,11 @@ function request(patch: Partial<StaffRequest> = {}): StaffRequest {
     updated_at: "2026-12-07T12:00:00Z",
     next_appointment: null,
     details: "  Clean the kitchen.  ",
+    details_excerpt: "Clean the kitchen.",
+    service_zip: null,
+    provider_choice: { kind: "harbor_decides" },
+    counts: { notes: 0, appointments: 0 },
+    last_activity_at: "2026-12-07T12:00:00Z",
     town: "Chatham",
     for_whom: "Private relative",
     assigned_staff: null,
@@ -112,6 +120,13 @@ test("phone links normalize US numbers and retain international plus prefixes", 
   }
   assert.equal(telHref("+44 20 7946 0958"), "tel:+442079460958");
   assert.equal(smsHref("+44 20 7946 0958"), "sms:+442079460958");
+});
+
+test("phone labels format US numbers without changing other phone labels", () => {
+  for (const phone of ["2015550123", "+12015550123", "1-201-555-0123"])
+    assert.equal(phoneText(phone), "(201) 555-0123");
+  assert.equal(phoneText("+44 20 7946 0958"), "+44 20 7946 0958");
+  assert.equal(phoneText("No number"), "No number");
 });
 
 test("invalid phone values cannot become actionable links", () => {

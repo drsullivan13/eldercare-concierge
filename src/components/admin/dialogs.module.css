@@ -1,6 +1,8 @@
 .dialog {
   box-sizing: border-box;
-  width: min(560px, calc(100vw - 32px));
+  inset: 0;
+  width: min(520px, calc(100vw - 32px));
+  height: fit-content;
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 40px);
   margin: auto;

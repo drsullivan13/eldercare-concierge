@@ -20,6 +20,7 @@ import {
   type StaffRequestDetail,
 } from "@/lib/admin/api";
 import { providerBrief, telHref, smsHref } from "@/lib/admin/contact";
+import { outreachDefaultOutcome } from "@/lib/admin/display";
 import { AdminSelect } from "./common";
 import styles from "./dialogs.module.css";
 
@@ -52,7 +53,9 @@ export function OutreachDialog({
   const [name, setName] = useState(provider?.name ?? "");
   const [phone, setPhone] = useState(provider?.phone ?? "");
   const [channel, setChannel] = useState<Channel>(initialChannel);
-  const [outcome, setOutcome] = useState("reached");
+  const [outcome, setOutcome] = useState<string>(() =>
+    outreachDefaultOutcome(initialChannel),
+  );
   const [note, setNote] = useState("");
   const [waiting, setWaiting] = useState(
     request.status === "new" || request.status === "in_progress",
@@ -61,6 +64,11 @@ export function OutreachDialog({
   const [error, setError] = useState("");
   const saving = useRef(false);
   const brief = providerBrief(request, staffName);
+
+  function changeChannel(value: Channel) {
+    setChannel(value);
+    setOutcome(outreachDefaultOutcome(value));
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -169,7 +177,7 @@ export function OutreachDialog({
                     <Button
                       className={styles.secondary}
                       render={<a href={telHref(phone)} />}
-                      onClick={() => setChannel("call")}
+                      onClick={() => changeChannel("call")}
                     >
                       Call
                     </Button>
@@ -178,7 +186,7 @@ export function OutreachDialog({
                     <Button
                       className={styles.secondary}
                       render={<a href={smsHref(phone, brief.body)} />}
-                      onClick={() => setChannel("text")}
+                      onClick={() => changeChannel("text")}
                     >
                       Text
                     </Button>
@@ -190,7 +198,7 @@ export function OutreachDialog({
               <DialogSelect
                 label="Channel"
                 value={channel}
-                onValueChange={(value) => setChannel(value as Channel)}
+                onValueChange={(value) => changeChannel(value as Channel)}
                 disabled={pending}
                 items={[
                   { value: "call", label: "Call" },

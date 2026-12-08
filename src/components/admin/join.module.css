@@ -1,0 +1,65 @@
+.page {
+  --admin-marine: #0c2230;
+  --admin-line: #e3e8eb;
+  --admin-card: #fff;
+  --admin-text: #0e1b24;
+  --admin-muted: #5b6b76;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #f4f6f7;
+  color: var(--admin-text);
+  font-family: var(--font-geist-sans), Arial, sans-serif;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  line-height: 1.5;
+}
+.card {
+  box-sizing: border-box;
+  width: min(460px, 100%);
+  padding: 32px;
+  border: 1px solid var(--admin-line);
+  border-radius: 10px;
+  background: var(--admin-card);
+  overflow-wrap: anywhere;
+}
+.wordmark {
+  font-weight: 600;
+  font-size: 18px;
+  margin-bottom: 32px;
+}
+.wordmark span {
+  color: var(--admin-muted);
+}
+.card h1 {
+  margin: 0 0 16px;
+  font-family: inherit;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+.card p {
+  margin: 0 0 20px;
+}
+.card strong {
+  font-weight: 600;
+}
+.actions {
+  display: grid;
+  gap: 16px;
+}
+.card .hint {
+  margin: 0;
+  color: var(--admin-muted);
+  font-size: 13px;
+}
+.error {
+  color: #a12727;
+}
+@media (max-width: 480px) {
+  .card {
+    padding: 24px;
+  }
+}

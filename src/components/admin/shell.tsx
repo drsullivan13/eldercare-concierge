@@ -1,7 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import {
+  useParams,
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -33,6 +38,7 @@ import {
   Inbox,
   LogOut,
   UserRound,
+  Users,
   X,
   XCircle,
 } from "lucide-react";
@@ -53,6 +59,7 @@ type AdminContextValue = {
   me: StaffMe;
   members: StaffMember[];
   refreshQueue: () => void;
+  refreshMembers: () => void;
 };
 const AdminContext = createContext<AdminContextValue | null>(null);
 
@@ -131,6 +138,13 @@ function Account({ me }: { me: StaffMe }) {
       <MenuContent className={styles.accountMenu} sideOffset={8} align="end">
         <div className={styles.accountIdentity}>{me.email}</div>
         <MenuItem
+          value="team"
+          className={styles.signOut}
+          render={<Link href="/admin/team" />}
+        >
+          <Users size={15} aria-hidden="true" /> Team
+        </MenuItem>
+        <MenuItem
           value="sign-out"
           className={styles.signOut}
           onSelect={signOut}
@@ -151,6 +165,7 @@ export function AdminShell({
   children: ReactNode;
 }) {
   const params = useParams<{ id?: string }>();
+  const isTeam = usePathname() === "/admin/team";
   const selectedId = typeof params.id === "string" ? params.id : null;
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -162,9 +177,13 @@ export function AdminShell({
     null,
   );
   const refreshQueue = useCallback(() => setRefreshKey((key) => key + 1), []);
+  const refreshMembers = useCallback(
+    () => setMemberRetry((key) => key + 1),
+    [],
+  );
   const context = useMemo(
-    () => ({ me, members, refreshQueue }),
-    [me, members, refreshQueue],
+    () => ({ me, members, refreshQueue, refreshMembers }),
+    [me, members, refreshQueue, refreshMembers],
   );
   useEffect(() => {
     const controller = new AbortController();
@@ -206,7 +225,11 @@ export function AdminShell({
   }
   return (
     <AdminContext.Provider value={context}>
-      <div className={styles.shell} data-detail={selectedId ? "true" : "false"}>
+      <div
+        className={styles.shell}
+        data-detail={selectedId ? "true" : "false"}
+        data-team={isTeam ? "true" : undefined}
+      >
         <aside className={styles.sidebar} aria-label="Staff workspace">
           <Button
             render={<Link href="/admin" />}
@@ -223,9 +246,9 @@ export function AdminShell({
                 <TooltipTrigger
                   render={<Link href={viewHref(value)} />}
                   className={styles.navItem}
-                  aria-label={`${label}, ${viewCount(value)} requests`}
-                  aria-current={view === value ? "page" : undefined}
-                  data-active={view === value ? "true" : undefined}
+                  aria-label={`${label}, ${viewCount(value)} ${viewCount(value) === 1 ? "request" : "requests"}`}
+                  aria-current={!isTeam && view === value ? "page" : undefined}
+                  data-active={!isTeam && view === value ? "true" : undefined}
                 >
                   <Icon size={18} strokeWidth={1.6} aria-hidden="true" />
                   <span className={styles.navLabel}>{label}</span>
@@ -237,6 +260,26 @@ export function AdminShell({
               </Tooltip>
             ))}
           </nav>
+          <div className={styles.teamNavigation}>
+            <div className={styles.navHeading}>Workspace</div>
+            <nav aria-label="Workspace">
+              <Tooltip>
+                <TooltipTrigger
+                  render={<Link href="/admin/team" />}
+                  className={styles.navItem}
+                  aria-label="Team"
+                  aria-current={isTeam ? "page" : undefined}
+                  data-active={isTeam ? "true" : undefined}
+                >
+                  <Users size={18} strokeWidth={1.6} aria-hidden="true" />
+                  <span className={styles.navLabel}>Team</span>
+                </TooltipTrigger>
+                <TooltipContent className={styles.tooltip} side="right">
+                  Team
+                </TooltipContent>
+              </Tooltip>
+            </nav>
+          </div>
           <div className={styles.sidebarBottom}>
             {memberError && (
               <Button
@@ -256,30 +299,43 @@ export function AdminShell({
           </Button>
           <AdminSelect
             label="Request view"
-            value={view}
-            onValueChange={(value) => router.push(viewHref(value))}
-            items={views.map(({ value, label }) => ({
-              value,
-              label: `${label} (${viewCount(value)})`,
-            }))}
+            value={isTeam ? "team" : view}
+            onValueChange={(value) =>
+              router.push(value === "team" ? "/admin/team" : viewHref(value))
+            }
+            items={[
+              ...(isTeam ? [{ value: "team", label: "Team" }] : []),
+              ...views.map(({ value, label }) => ({
+                value,
+                label: `${label} (${viewCount(value)})`,
+              })),
+            ]}
           />
           <Account me={me} />
         </header>
-        <div className={styles.queuePane}>
-          <AdminQueue
-            selectedId={selectedId}
-            refreshKey={refreshKey}
-            onCounts={setCounts}
-          />
-        </div>
-        <main className={styles.detailPane} id="admin-detail">
-          {selectedId ? (
-            <AdminRequestDetail id={selectedId} />
-          ) : (
-            <AdminEmptyState />
-          )}
-          {children}
-        </main>
+        {isTeam ? (
+          <main className={styles.teamPane} id="admin-team">
+            {children}
+          </main>
+        ) : (
+          <>
+            <div className={styles.queuePane}>
+              <AdminQueue
+                selectedId={selectedId}
+                refreshKey={refreshKey}
+                onCounts={setCounts}
+              />
+            </div>
+            <main className={styles.detailPane} id="admin-detail">
+              {selectedId ? (
+                <AdminRequestDetail id={selectedId} />
+              ) : (
+                <AdminEmptyState />
+              )}
+              {children}
+            </main>
+          </>
+        )}
         <ToastRegion className={styles.toasts} side="bottom" align="end">
           {() => (
             <Toast className={styles.toast}>

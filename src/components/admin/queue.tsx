@@ -21,6 +21,7 @@ import {
 } from "@/lib/concierge/requests";
 import { AdminSelect, Avatar, staffStatusLabels, Status } from "./common";
 import { useAdmin } from "./shell";
+import { requestDisplayTitle } from "@/lib/admin/display";
 import styles from "./queue.module.css";
 
 function relativeTime(value: string) {
@@ -94,10 +95,11 @@ function RequestRow({
 }) {
   const family =
     request.family.name?.trim() || request.family.email?.trim() || "Family";
+  const title = requestDisplayTitle(request.title, request.details_excerpt);
   return (
     <ListboxItem
       value={request.id}
-      label={`${family} ${request.title}`}
+      label={`${family} ${title}`}
       className={styles.row}
       render={
         <Link
@@ -111,15 +113,20 @@ function RequestRow({
           {relativeTime(request.created_at)}
         </time>
       </span>
-      <span className={styles.title}>{request.title}</span>
-      <span className={styles.meta}>
-        {[categoryLabel(request.category), request.town]
-          .filter(Boolean)
-          .join(" · ")}
-        <span className={styles.timing}>{timingText(request.timing)}</span>
-      </span>
+      <span className={styles.title}>{title}</span>
       <span className={styles.rowBottom}>
-        <Status status={request.status} />
+        <span className={styles.meta}>
+          <span className={styles.context}>
+            {[
+              categoryLabel(request.category),
+              request.town,
+              timingText(request.timing),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+          <Status status={request.status} />
+        </span>
         {request.assigned_staff ? (
           <Avatar name={request.assigned_staff.display_name} />
         ) : (
