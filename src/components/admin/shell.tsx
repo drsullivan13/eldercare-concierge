@@ -1,0 +1,303 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { Button } from "@ui-sdk/react/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
+import {
+  Toast,
+  ToastAction,
+  ToastClose,
+  ToastDescription,
+  ToastRegion,
+  ToastTitle,
+  toast,
+} from "@ui-sdk/react/toast";
+import {
+  CalendarCheck,
+  CheckCircle2,
+  ChevronDown,
+  Circle,
+  CircleDashed,
+  Clock3,
+  Inbox,
+  LogOut,
+  UserRound,
+  X,
+  XCircle,
+} from "lucide-react";
+import {
+  listStaffMembers,
+  type StaffMe,
+  type StaffMember,
+  type StaffStatus,
+} from "@/lib/admin/api";
+import { clearStoredDraft } from "@/lib/concierge/requests";
+import { createClient } from "@/lib/supabase/client";
+import { AdminSelect, Avatar, staffStatusLabels } from "./common";
+import { AdminQueue } from "./queue";
+import { AdminEmptyState, AdminRequestDetail } from "./detail";
+import styles from "./shell.module.css";
+
+type AdminContextValue = {
+  me: StaffMe;
+  members: StaffMember[];
+  refreshQueue: () => void;
+};
+const AdminContext = createContext<AdminContextValue | null>(null);
+
+export function useAdmin() {
+  const context = useContext(AdminContext);
+  if (!context) throw new Error("useAdmin must be used inside AdminShell.");
+  return context;
+}
+
+const views = [
+  { value: "open", label: "Open", icon: Inbox },
+  { value: "new", label: staffStatusLabels.new, icon: Circle },
+  {
+    value: "in_progress",
+    label: staffStatusLabels.in_progress,
+    icon: CircleDashed,
+  },
+  {
+    value: "waiting_on_family",
+    label: staffStatusLabels.waiting_on_family,
+    icon: UserRound,
+  },
+  {
+    value: "waiting_on_provider",
+    label: staffStatusLabels.waiting_on_provider,
+    icon: Clock3,
+  },
+  {
+    value: "scheduled",
+    label: staffStatusLabels.scheduled,
+    icon: CalendarCheck,
+  },
+  {
+    value: "completed",
+    label: staffStatusLabels.completed,
+    icon: CheckCircle2,
+  },
+  { value: "cancelled", label: staffStatusLabels.cancelled, icon: XCircle },
+];
+
+function Account({ me }: { me: StaffMe }) {
+  const router = useRouter();
+  async function signOut() {
+    try {
+      const { error } = await (await createClient()).auth.signOut();
+      if (error) throw error;
+      try {
+        clearStoredDraft(window.localStorage);
+      } catch {
+        /* Storage may be unavailable. */
+      }
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      toast.error("Couldn’t sign out. Please try again.");
+    }
+  }
+  return (
+    <Menu>
+      <MenuTrigger
+        className={styles.account}
+        aria-label={`Account: ${me.display_name}`}
+        render={<Button />}
+      >
+        <Avatar name={me.display_name} />
+        <span className={styles.accountText}>
+          <strong>{me.display_name}</strong>
+          <span>{me.role === "admin" ? "Administrator" : "Operator"}</span>
+        </span>
+        <ChevronDown
+          size={14}
+          className={styles.accountChevron}
+          aria-hidden="true"
+        />
+      </MenuTrigger>
+      <MenuContent className={styles.accountMenu} sideOffset={8} align="end">
+        <div className={styles.accountIdentity}>{me.email}</div>
+        <MenuItem
+          value="sign-out"
+          className={styles.signOut}
+          onSelect={signOut}
+          render={<Button pendingAnnouncement="Signing out" />}
+        >
+          <LogOut size={15} aria-hidden="true" /> Sign out
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+export function AdminShell({
+  me,
+  children,
+}: {
+  me: StaffMe;
+  children: ReactNode;
+}) {
+  const params = useParams<{ id?: string }>();
+  const selectedId = typeof params.id === "string" ? params.id : null;
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const [members, setMembers] = useState<StaffMember[]>([]);
+  const [memberRetry, setMemberRetry] = useState(0);
+  const [memberError, setMemberError] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [counts, setCounts] = useState<Record<StaffStatus, number> | null>(
+    null,
+  );
+  const refreshQueue = useCallback(() => setRefreshKey((key) => key + 1), []);
+  const context = useMemo(
+    () => ({ me, members, refreshQueue }),
+    [me, members, refreshQueue],
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    listStaffMembers(controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) {
+          setMembers(value);
+          setMemberError(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setMemberError(true);
+          toast.error("Couldn’t load the staff list.");
+        }
+      });
+    return () => controller.abort();
+  }, [memberRetry]);
+  const requestedView = searchParams.get("view") || "open";
+  const view = views.some(({ value }) => value === requestedView)
+    ? requestedView
+    : "open";
+  function viewHref(value: string) {
+    const next = new URLSearchParams(searchParams.toString());
+    if (value === "open") next.delete("view");
+    else next.set("view", value);
+    return `/admin${next.size ? `?${next}` : ""}`;
+  }
+  function viewCount(value: string) {
+    if (!counts) return "…";
+    return value === "open"
+      ? Object.entries(counts).reduce(
+          (sum, [status, count]) =>
+            sum +
+            (status === "completed" || status === "cancelled" ? 0 : count),
+          0,
+        )
+      : (counts[value as StaffStatus] ?? 0);
+  }
+  return (
+    <AdminContext.Provider value={context}>
+      <div className={styles.shell} data-detail={selectedId ? "true" : "false"}>
+        <aside className={styles.sidebar} aria-label="Staff workspace">
+          <Button
+            render={<Link href="/admin" />}
+            className={styles.wordmark}
+            aria-label="Harbor Desk"
+          >
+            <span>Harbor</span>
+            <span className={styles.desk}>Desk</span>
+          </Button>
+          <div className={styles.navHeading}>Requests</div>
+          <nav className={styles.navigation} aria-label="Request views">
+            {views.map(({ value, label, icon: Icon }) => (
+              <Tooltip key={value}>
+                <TooltipTrigger
+                  render={<Link href={viewHref(value)} />}
+                  className={styles.navItem}
+                  aria-label={`${label}, ${viewCount(value)} requests`}
+                  aria-current={view === value ? "page" : undefined}
+                  data-active={view === value ? "true" : undefined}
+                >
+                  <Icon size={18} strokeWidth={1.6} aria-hidden="true" />
+                  <span className={styles.navLabel}>{label}</span>
+                  <span className={styles.count}>{viewCount(value)}</span>
+                </TooltipTrigger>
+                <TooltipContent className={styles.tooltip} side="right">
+                  {label}: {viewCount(value)}
+                </TooltipContent>
+              </Tooltip>
+            ))}
+          </nav>
+          <div className={styles.sidebarBottom}>
+            {memberError && (
+              <Button
+                className={styles.memberRetry}
+                onClick={() => setMemberRetry((value) => value + 1)}
+                aria-label="Retry loading staff list"
+              >
+                Retry staff list
+              </Button>
+            )}
+            <Account me={me} />
+          </div>
+        </aside>
+        <header className={styles.topbar}>
+          <Button render={<Link href="/admin" />} className={styles.wordmark}>
+            Harbor <span className={styles.desk}>Desk</span>
+          </Button>
+          <AdminSelect
+            label="Request view"
+            value={view}
+            onValueChange={(value) => router.push(viewHref(value))}
+            items={views.map(({ value, label }) => ({
+              value,
+              label: `${label} (${viewCount(value)})`,
+            }))}
+          />
+          <Account me={me} />
+        </header>
+        <div className={styles.queuePane}>
+          <AdminQueue
+            selectedId={selectedId}
+            refreshKey={refreshKey}
+            onCounts={setCounts}
+          />
+        </div>
+        <main className={styles.detailPane} id="admin-detail">
+          {selectedId ? (
+            <AdminRequestDetail id={selectedId} />
+          ) : (
+            <AdminEmptyState />
+          )}
+          {children}
+        </main>
+        <ToastRegion className={styles.toasts} side="bottom" align="end">
+          {() => (
+            <Toast className={styles.toast}>
+              <div>
+                <ToastTitle className={styles.toastTitle} />
+                <ToastDescription className={styles.toastDescription} />
+              </div>
+              <ToastAction className={styles.toastAction} />
+              <ToastClose
+                className={styles.toastClose}
+                aria-label="Dismiss notification"
+              >
+                <X size={15} aria-hidden="true" />
+              </ToastClose>
+            </Toast>
+          )}
+        </ToastRegion>
+      </div>
+    </AdminContext.Provider>
+  );
+}

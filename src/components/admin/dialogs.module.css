@@ -1,0 +1,312 @@
+.dialog {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 40px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--admin-line, #e3e8eb);
+  border-radius: 10px;
+  background: var(--admin-card, #fff);
+  color: var(--admin-text, #0e1b24);
+  box-shadow: 0 12px 32px rgb(12 34 48 / 0.16);
+  font: inherit;
+  font-family: var(--font-geist-sans), Arial, sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  overflow: auto;
+}
+.dialog::backdrop {
+  background: #0c223061;
+}
+.header {
+  padding: 24px 24px 0;
+}
+.title {
+  margin: 0 0 8px;
+  font-size: 22px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  font-family: inherit;
+}
+.muted {
+  margin: 0;
+  font-size: 13px;
+  color: var(--admin-muted, #5b6b76);
+}
+.form {
+  display: grid;
+  min-width: 0;
+}
+.fields {
+  display: grid;
+  gap: 18px;
+  padding: 24px;
+  min-width: 0;
+}
+.field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.input {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--admin-line, #e3e8eb);
+  border-radius: 8px;
+  background: var(--admin-card, #fff);
+  color: var(--admin-text, #0e1b24);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+}
+textarea.input {
+  resize: vertical;
+}
+.columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 24px;
+  border-top: 1px solid var(--admin-line, #e3e8eb);
+}
+.primary,
+.secondary,
+.calendarButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 8px 13px;
+  border: 1px solid var(--admin-line, #e3e8eb);
+  border-radius: 8px;
+  background: var(--admin-card, #fff);
+  color: var(--admin-marine, #0c2230);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+}
+.primary {
+  background: var(--admin-marine, #0c2230);
+  border-color: var(--admin-marine, #0c2230);
+  color: #fff;
+}
+.primary:disabled,
+.secondary:disabled,
+.input:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.input:focus-visible,
+.primary:focus-visible,
+.secondary:focus-visible,
+.checkbox:focus-visible,
+.calendarButton:focus-visible {
+  outline: 2px solid var(--admin-marine, #0c2230);
+  outline-offset: 2px;
+}
+.error {
+  margin: 0;
+  color: #a12727;
+  font-size: 14px;
+}
+.checkLabel {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+}
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #5b6b76;
+  border-radius: 4px;
+  background: #fff;
+  color: #0c2230;
+}
+.checkbox[data-checked] {
+  background: #0c2230;
+  color: #fff;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.sectionHeader h2 {
+  margin: 0;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.appointments {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.appointments li {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 0;
+}
+.appointments li + li {
+  border-top: 1px solid var(--admin-line, #e3e8eb);
+}
+.appointmentBody {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.dateRow {
+  display: flex;
+  gap: 8px;
+}
+.calendar {
+  width: min(300px, calc(100vw - 48px));
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px solid var(--admin-line, #e3e8eb);
+  border-radius: 10px;
+  background: #fff;
+  color: #0e1b24;
+  box-shadow: 0 12px 32px rgb(12 34 48 / 0.16);
+  font: inherit;
+  font-family: var(--font-geist-sans), Arial, sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.calendarHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.calendarGrid {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 3px;
+}
+.calendarWeekday {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: #5b6b76;
+  padding: 4px 0;
+}
+.calendarDay {
+  min-width: 0;
+  height: 32px;
+  text-align: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.calendarGrid [data-selected] {
+  background: #0c2230;
+  color: #fff;
+}
+.calendarGrid [data-outside-month] {
+  color: #5b6b76;
+}
+.calendarDay:focus-visible {
+  outline: 2px solid #0c2230;
+  outline-offset: 2px;
+}
+.dialog :is(button, input, textarea),
+.calendar button {
+  font-family: inherit;
+  letter-spacing: inherit;
+}
+.dialog strong,
+.calendar strong {
+  font-weight: 600;
+}
+.input::placeholder {
+  color: #5b6b76;
+}
+.primary:hover:not(:disabled) {
+  background: #14354a;
+  border-color: #14354a;
+}
+.secondary:hover:not(:disabled),
+.calendarButton:hover:not(:disabled),
+.calendarDay:hover:not([data-selected]):not(:disabled) {
+  background: #f4f6f7;
+}
+.input,
+.primary,
+.secondary,
+.calendarButton,
+.calendarDay,
+.checkbox {
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (max-width: 480px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .header {
+    padding: 20px 20px 0;
+  }
+  .fields {
+    padding: 20px;
+  }
+  .footer {
+    padding: 16px 20px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog,
+  .dialog *,
+  .calendar,
+  .calendar *,
+  .appointments *,
+  .sectionHeader * {
+    animation: none;
+    transition: none;
+    scroll-behavior: auto;
+  }
+}

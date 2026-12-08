@@ -1,0 +1,231 @@
+.rail {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  min-width: 0;
+  color: var(--admin-text, #0e1b24);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.card {
+  min-width: 0;
+  padding: 22px;
+  background: var(--admin-card, #fff);
+  border: 1px solid var(--admin-line, #e3e8eb);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.card h2 {
+  margin: 0 0 18px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.card h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.card p {
+  margin: 7px 0 0;
+}
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+.muted {
+  color: var(--admin-muted, #5b6b76);
+  font-size: 13px;
+}
+.contact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+  min-width: 0;
+}
+.contact a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: inherit;
+  text-decoration: none;
+  min-width: 0;
+}
+.contact svg,
+.textLink svg {
+  flex-shrink: 0;
+}
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--admin-muted, #5b6b76);
+  cursor: pointer;
+}
+.textLink {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  margin-top: 7px;
+  color: var(--admin-marine, #0c2230);
+  font-size: 13px;
+}
+.facts {
+  display: grid;
+  gap: 9px;
+  margin: 18px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--admin-line, #e3e8eb);
+  font-size: 13px;
+}
+.facts div {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+}
+.facts dt {
+  color: var(--admin-muted, #5b6b76);
+}
+.facts dd {
+  margin: 0;
+}
+.otherRequests {
+  margin-top: 20px;
+}
+.otherRequests ul,
+.providers {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.otherRequests a {
+  display: grid;
+  gap: 7px;
+  padding: 12px 0;
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px solid var(--admin-line, #e3e8eb);
+}
+.otherRequests a > :last-child {
+  justify-self: start;
+}
+.providers > li + li {
+  border-top: 1px solid var(--admin-line, #e3e8eb);
+  margin-top: 20px;
+  padding-top: 20px;
+}
+.provider {
+  min-width: 0;
+}
+.provider h3 {
+  font-size: 16px;
+}
+.pick {
+  color: var(--admin-marine, #0c2230);
+  font-size: 13px;
+  font-weight: 600;
+}
+.summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.evidence {
+  color: var(--admin-muted, #5b6b76);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  min-height: 32px;
+  border: 1px solid var(--admin-line, #e3e8eb);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--admin-marine, #0c2230);
+  text-decoration: none;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.another {
+  display: block;
+  width: 100%;
+  margin-top: 20px;
+  padding: 10px;
+  border: 1px solid var(--admin-line, #e3e8eb);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--admin-marine, #0c2230);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.iconButton:hover,
+.action:hover,
+.another:hover {
+  background: var(--admin-workspace, #f4f6f7);
+}
+.contact a:hover,
+.otherRequests a:hover {
+  text-decoration: underline;
+}
+.rail a:focus-visible,
+.rail button:focus-visible {
+  outline: 2px solid var(--admin-marine, #0c2230);
+  outline-offset: 2px;
+}
+.unavailable {
+  padding-bottom: 18px;
+}
+.iconButton,
+.action,
+.another,
+.contact a,
+.textLink,
+.otherRequests a {
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    text-decoration-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rail time {
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 1180px) {
+  .rail {
+    width: 340px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail * {
+    animation: none;
+    transition: none;
+    scroll-behavior: auto;
+  }
+}
+@media (max-width: 480px) {
+  .card {
+    padding: 18px;
+  }
+}

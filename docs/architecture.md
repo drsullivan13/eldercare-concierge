@@ -35,6 +35,14 @@ The backend's `/api/outreach-requests` endpoint creates a request for a publishe
 
 Families can read their own requests and events. The initial event records when Harbor accepted the request. A real agency confirmation comes through the consultation workflow. Existing demo and workspace history retain their original provenance.
 
+## Staff workspace
+
+`src/app/admin/layout.tsx` gates `/admin` on the server: it sends the session bearer token to the backend's `/api/staff/me`, where staff role authorization lives. Signed-out or expired sessions go to login, non-staff users go home, and unavailable or invalid responses show a retry screen rather than the workspace. Only `admin` and `operator` roles enter.
+
+`src/components/admin/` shares one queue/detail shell between `/admin` and `/admin/requests/[id]`. The URL carries the view, search, category and assignee filters, preserving queue context when opening a request or returning to the inbox. `src/lib/admin/api.ts` sends reads and mutations through same-origin `/api/staff/*` routes and the existing backend proxy. Status, assignment and appointment changes send the relevant revision; a `409` conflict reloads current data and warns staff instead of silently overwriting another edit. Failed optimistic status or assignment changes roll back.
+
+Internal notes stay with Harbor staff; family messages are explicitly marked `family` and appear on the family's request. Provider outreach records the channel, outcome and optional note, and can mark the request as waiting on the provider; opening a contact link is not proof of contact. Appointment scheduling uses `America/New_York`, rejects daylight-saving gaps and asks which occurrence is intended when a time repeats.
+
 ## Search and evidence
 
 | Module                         | Responsibility and test surface                                                                                                                                              |

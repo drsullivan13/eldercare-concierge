@@ -1,0 +1,415 @@
+.shell {
+  --admin-sidebar: #0c2230;
+  --admin-marine: #0c2230;
+  --admin-sidebar-text: #e8eef2;
+  --admin-sidebar-muted: #8fa3b0;
+  --admin-active: #d7f25a;
+  --admin-workspace: #f4f6f7;
+  --admin-card: #fff;
+  --admin-line: #e3e8eb;
+  --admin-text: #0e1b24;
+  --admin-muted: #5b6b76;
+  display: grid;
+  grid-template-columns: 232px 380px minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--admin-workspace);
+  color: var(--admin-text);
+  font-family: var(--font-geist-sans), Arial, sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.5;
+  text-align: left;
+}
+.shell,
+.shell * {
+  box-sizing: border-box;
+}
+.shell h1,
+.shell h2,
+.shell h3,
+.shell h4,
+.shell h5,
+.shell h6 {
+  font-family: inherit;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.shell :is(button, input, select, textarea) {
+  font-family: inherit;
+  letter-spacing: inherit;
+}
+.shell strong,
+.shell b {
+  font-weight: 600;
+}
+.shell :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid #0c2230;
+  outline-offset: 2px;
+}
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 28px 14px 14px;
+  background: var(--admin-sidebar);
+  color: var(--admin-sidebar-text);
+}
+.wordmark {
+  display: flex;
+  gap: 7px;
+  align-items: baseline;
+  color: inherit;
+  text-decoration: none;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.sidebar > .wordmark {
+  padding: 0 12px;
+  margin-bottom: 48px;
+}
+.desk {
+  color: var(--admin-sidebar-muted, #8fa3b0);
+  font-weight: 600;
+}
+.navHeading {
+  padding: 0 12px;
+  color: var(--admin-sidebar-muted);
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.navItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: var(--admin-sidebar-muted);
+  text-decoration: none;
+  font-size: 13px;
+}
+.navItem svg {
+  flex-shrink: 0;
+}
+.navItem:first-child {
+  margin-bottom: 16px;
+}
+.navLabel {
+  flex: 1;
+  white-space: nowrap;
+}
+.count {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.navItem:hover {
+  background: #ffffff0a;
+  color: var(--admin-sidebar-text);
+}
+.navItem[data-active] {
+  background: var(--admin-active);
+  color: var(--admin-sidebar);
+  font-weight: 600;
+}
+.navItem:focus-visible,
+.wordmark:focus-visible,
+.account:focus-visible,
+.memberRetry:focus-visible {
+  outline: 2px solid #0c2230;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px #fff;
+}
+.sidebarBottom {
+  margin-top: auto;
+  padding-top: 40px;
+}
+.account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 8px 4px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid #ffffff16;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.accountText {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+.accountText strong {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.accountText > span {
+  font-size: 13px;
+  color: var(--admin-sidebar-muted);
+}
+.accountChevron {
+  color: var(--admin-sidebar-muted);
+  flex-shrink: 0;
+}
+.accountMenu {
+  min-width: 210px;
+  max-width: calc(100vw - 24px);
+  border: 1px solid var(--admin-line, #e3e8eb);
+  border-radius: 8px;
+  padding: 6px;
+  background: var(--admin-card, white);
+  color: var(--admin-text, #0e1b24);
+  box-shadow: 0 12px 32px rgb(12 34 48 / 0.16);
+  font-family: var(--font-geist-sans), Arial, sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+.accountIdentity {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  padding: 9px 10px;
+  color: var(--admin-muted, #5b6b76);
+  border-bottom: 1px solid var(--admin-line, #e3e8eb);
+  margin-bottom: 5px;
+}
+.signOut {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.signOut[data-highlighted] {
+  background: #f4f6f7;
+  outline: 2px solid #0c2230;
+  outline-offset: -2px;
+}
+.signOut[data-pending] {
+  opacity: 0.6;
+}
+.tooltip {
+  padding: 7px 10px;
+  border: 1px solid var(--admin-line, #e3e8eb);
+  border-radius: 8px;
+  background: #0c2230;
+  color: #e8eef2;
+  font-size: 13px;
+  font-family: var(--font-geist-sans), Arial, sans-serif;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  box-shadow: 0 12px 32px rgb(12 34 48 / 0.16);
+}
+.memberRetry {
+  background: none;
+  border: 0;
+  color: #e8eef2;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  margin-bottom: 10px;
+}
+.queuePane,
+.detailPane {
+  min-width: 0;
+  min-height: 0;
+}
+.detailPane {
+  overflow: hidden;
+}
+.topbar {
+  display: none;
+}
+.toasts {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  width: min(390px, calc(100vw - 32px));
+  z-index: 20;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px;
+  border: 1px solid var(--admin-line, #e3e8eb);
+  border-radius: 8px;
+  background: var(--admin-card, #fff);
+  color: var(--admin-text, #0e1b24);
+  box-shadow: 0 12px 32px rgb(12 34 48 / 0.16);
+  font-family: var(--font-geist-sans), Arial, sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+.toast > div {
+  flex: 1;
+  min-width: 0;
+}
+.toastTitle {
+  font-weight: 600;
+}
+.toastDescription {
+  color: var(--admin-muted, #5b6b76);
+  font-size: 13px;
+}
+.shell time {
+  font-variant-numeric: tabular-nums;
+}
+.toastAction,
+.toastClose {
+  border: 0;
+  padding: 4px;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.toastClose {
+  display: inline-flex;
+}
+.toast[data-type="error"] {
+  border-color: #d9b2ac;
+}
+.navItem,
+.account,
+.memberRetry,
+.signOut,
+.toastAction,
+.toastClose {
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.accountMenu :focus-visible,
+.toast :focus-visible {
+  outline: 2px solid #0c2230;
+  outline-offset: 2px;
+}
+@media (min-width: 768px) and (max-width: 1179px) {
+  .shell {
+    grid-template-columns: 64px 340px minmax(0, 1fr);
+  }
+  .sidebar {
+    padding: 28px 9px 14px;
+  }
+  .sidebar > .wordmark {
+    font-size: 0;
+    padding: 0;
+    justify-content: center;
+    height: 27px;
+  }
+  .sidebar > .wordmark > span:first-child {
+    display: block;
+    width: 17px;
+    overflow: hidden;
+    font-size: 18px;
+  }
+  .sidebar .desk,
+  .navHeading,
+  .navLabel,
+  .count,
+  .accountText,
+  .accountChevron {
+    display: none;
+  }
+  .navItem {
+    justify-content: center;
+    padding: 11px;
+  }
+  .account {
+    padding: 14px 0 4px;
+    justify-content: center;
+  }
+  .memberRetry {
+    font-size: 13px;
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 767px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .sidebar {
+    display: none;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    color: var(--admin-sidebar-text);
+    background: var(--admin-sidebar);
+    min-height: 64px;
+  }
+  .topbar .wordmark {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .topbar > :global([data-slot="select-trigger"]) {
+    margin-left: auto;
+    max-width: 180px;
+    flex-shrink: 1;
+  }
+  .topbar .account {
+    flex-shrink: 0;
+    border: 0;
+    padding: 0;
+    width: 24px;
+  }
+  .topbar .accountText,
+  .topbar .accountChevron {
+    display: none;
+  }
+  .shell[data-detail="true"] .queuePane,
+  .shell[data-detail="false"] .detailPane {
+    display: none;
+  }
+  .toasts {
+    bottom: 16px;
+    right: 16px;
+  }
+  .topbar :focus-visible {
+    outline: 2px solid #0c2230;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px #fff;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell *,
+  .accountMenu *,
+  .tooltip,
+  .toast * {
+    animation: none;
+    transition: none;
+    scroll-behavior: auto;
+  }
+}
