@@ -2,19 +2,23 @@
 
 import Link from "next/link";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
+  appointmentWhen,
   categoryLabel,
-  dateTimeText,
   listRequests,
+  progressStep,
+  progressSteps,
   readRequest,
   RequestError,
-  statusLabels,
+  statusSentences,
   timingText,
+  upcomingAppointment,
+  updateDate,
   type RequestSummary,
   type RequestView,
 } from "@/lib/concierge/requests";
-import { BackLink, ConciergeFrame, receivedDate } from "./frame";
+import { BackLink, ConciergeFrame } from "./frame";
 import shared from "./concierge.module.css";
 import styles from "./requests.module.css";
 
@@ -47,14 +51,6 @@ function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, key: string) {
   return result.key === key ? result.load : ({ state: "loading" } as Load<T>);
 }
 
-function Status({ status }: { status: RequestSummary["status"] }) {
-  return (
-    <span className={styles.status} data-status={status}>
-      {statusLabels[status]}
-    </span>
-  );
-}
-
 function Problem({ load, next }: { load: Load<unknown>; next: string }) {
   if (load.state === "loading")
     return (
@@ -83,6 +79,31 @@ function Problem({ load, next }: { load: Load<unknown>; next: string }) {
   );
 }
 
+function Row({ request }: { request: RequestSummary }) {
+  const next = request.next_appointment;
+  const when = next && appointmentWhen(next);
+  return (
+    <li>
+      <Link href={`/requests/${encodeURIComponent(request.id)}`}>
+        <span className={styles.rowMain}>
+          <span className={styles.rowTitle}>{request.title}</span>
+          <span className={styles.rowStatus} data-status={request.status}>
+            {statusSentences[request.status]}
+          </span>
+          {next && when && (
+            <small>
+              Next: {next.title}, {when.day},{" "}
+              <span className={styles.time}>{when.time}</span>
+              {next.status === "proposed" && " (proposed)"}
+            </small>
+          )}
+        </span>
+        <ArrowRight size={17} aria-hidden="true" />
+      </Link>
+    </li>
+  );
+}
+
 export function RequestList({ sentId }: { sentId: string | null }) {
   const load = useLoad(listRequests, "list");
   return (
@@ -91,9 +112,6 @@ export function RequestList({ sentId }: { sentId: string | null }) {
         <BackLink href="/">Back to Today</BackLink>
         <header className={shared.heading}>
           <h1>Your requests</h1>
-          <p className={shared.muted}>
-            Everything you’ve asked Harbor to handle, newest first.
-          </p>
         </header>
         {sentId && (
           <p className={styles.sent} role="status">
@@ -105,26 +123,7 @@ export function RequestList({ sentId }: { sentId: string | null }) {
           load.value.length ? (
             <ul className={styles.list}>
               {load.value.map((request) => (
-                <li key={request.id}>
-                  <Link href={`/requests/${encodeURIComponent(request.id)}`}>
-                    <span className={styles.rowMain}>
-                      <span className={styles.rowTitle}>{request.title}</span>
-                      <small>
-                        {categoryLabel(request.category)} ·{" "}
-                        {timingText(request.timing)}
-                      </small>
-                      {request.next_appointment && (
-                        <small>
-                          Next: {request.next_appointment.title},{" "}
-                          {dateTimeText(request.next_appointment.starts_at)}
-                        </small>
-                      )}
-                      <small>Sent {receivedDate(request.created_at)}</small>
-                    </span>
-                    <Status status={request.status} />
-                    <ArrowRight size={17} aria-hidden="true" />
-                  </Link>
-                </li>
+                <Row key={request.id} request={request} />
               ))}
             </ul>
           ) : (
@@ -140,15 +139,6 @@ export function RequestList({ sentId }: { sentId: string | null }) {
         )}
       </div>
     </ConciergeFrame>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className={styles.section}>
-      <h2>{title}</h2>
-      {children}
-    </section>
   );
 }
 
@@ -173,98 +163,145 @@ export function RequestDetail({ id }: { id: string }) {
 }
 
 function Detail({ request }: { request: RequestView }) {
-  const choice =
-    request.provider_choice.kind === "harbor_decides"
-      ? "Harbor is choosing the provider."
-      : (request.provider_choice.name ?? "A provider you picked");
+  const [now] = useState(() => Date.now());
+  const closed =
+    request.status === "completed" || request.status === "cancelled";
+  const next = closed ? null : upcomingAppointment(request.appointments, now);
   return (
-    <article>
-      <header className={shared.heading}>
-        <p className={styles.eyebrow}>
-          {categoryLabel(request.category)} · <Status status={request.status} />
-        </p>
-        <h1>{request.title}</h1>
-        <p className={shared.muted}>Sent {receivedDate(request.created_at)}</p>
+    <article className={styles.detail}>
+      <header className={styles.summary}>
+        <p className={styles.eyebrow}>{categoryLabel(request.category)}</p>
+        <h1 className={styles.title}>{request.title}</h1>
+        <p className={styles.sentence}>{statusSentences[request.status]}</p>
       </header>
-
-      <Section title="Details">
-        <p className={styles.body}>{request.details}</p>
-        {(request.for_whom || request.town || request.service_zip) && (
-          <p className={shared.muted}>
-            {[request.for_whom, request.town, request.service_zip]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        )}
-      </Section>
-
-      <Section title="When">
-        <p>{timingText(request.timing)}</p>
-      </Section>
-
-      <Section title="Provider">
-        <p>{choice}</p>
-      </Section>
-
-      <Section title="Appointments">
-        {request.appointments.length ? (
-          <ul className={styles.items}>
-            {request.appointments.map((appointment) => (
-              <li key={appointment.id}>
-                <strong>{appointment.title}</strong>
-                <small>
-                  {dateTimeText(appointment.starts_at)}
-                  {appointment.ends_at &&
-                    ` – ${dateTimeText(appointment.ends_at)}`}
-                </small>
-                {(appointment.provider_name || appointment.location) && (
-                  <small>
-                    {[appointment.provider_name, appointment.location]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </small>
-                )}
-                <small>
-                  {appointment.status[0].toUpperCase() +
-                    appointment.status.slice(1)}
-                </small>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className={shared.muted}>No appointments yet.</p>
-        )}
-      </Section>
-
-      <Section title="Notes from Harbor">
-        {request.notes.length ? (
-          <ul className={styles.items}>
-            {request.notes.map((note) => (
-              <li key={note.id}>
-                <p className={styles.body}>{note.body}</p>
-                <small>{dateTimeText(note.created_at)}</small>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className={shared.muted}>No notes yet.</p>
-        )}
-      </Section>
-
-      <Section title="Activity">
-        {request.events.length ? (
-          <ul className={styles.items}>
-            {request.events.map((event) => (
-              <li key={event.id}>
-                <span>{event.summary}</span>
-                <small>{dateTimeText(event.created_at)}</small>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className={shared.muted}>No activity yet.</p>
-        )}
-      </Section>
+      <Progress status={request.status} />
+      {next && <Next appointment={next} />}
+      <Updates updates={request.updates} now={now} />
+      <Asked request={request} />
     </article>
+  );
+}
+
+function Progress({ status }: { status: RequestSummary["status"] }) {
+  const current = progressStep(status);
+  return (
+    <div className={styles.progress}>
+      <ol aria-label="Progress">
+        {progressSteps.map((label, index) => (
+          <li
+            key={label}
+            aria-current={index === current ? "step" : undefined}
+            data-reached={
+              current !== null && index <= current ? true : undefined
+            }
+            data-finished={status === "completed" ? true : undefined}
+          >
+            {current !== null && <span>{label}</span>}
+          </li>
+        ))}
+      </ol>
+      {current === null && <p>Cancelled</p>}
+    </div>
+  );
+}
+
+function Next({
+  appointment,
+}: {
+  appointment: RequestView["appointments"][number];
+}) {
+  const { day, time } = appointmentWhen(appointment);
+  const place = [appointment.provider_name, appointment.location].filter(
+    Boolean,
+  );
+  return (
+    <section className={styles.next} aria-labelledby="request-next">
+      <h2 id="request-next">Next</h2>
+      <h3>{appointment.title}</h3>
+      <p className={styles.when}>
+        <span>{day}</span>
+        <span>{time}</span>
+      </p>
+      {place.map((line) => (
+        <p key={line} className={styles.place}>
+          {line}
+        </p>
+      ))}
+      <p className={styles.chip} data-status={appointment.status}>
+        {appointment.status === "confirmed"
+          ? "Confirmed"
+          : "Proposed - Harbor will confirm"}
+      </p>
+    </section>
+  );
+}
+
+function Updates({
+  updates,
+  now,
+}: {
+  updates: RequestView["updates"];
+  now: number;
+}) {
+  if (!updates.length) return null;
+  return (
+    <section className={styles.updates} aria-labelledby="request-updates">
+      <h2 id="request-updates">Updates</h2>
+      <ol>
+        {updates.toReversed().map((update) => {
+          const date = (
+            <time dateTime={update.created_at}>
+              {updateDate(update.created_at, now)}
+            </time>
+          );
+          return update.kind === "message" && update.body ? (
+            <li key={update.id} className={styles.message}>
+              <p className={styles.from}>
+                <strong>Harbor</strong>
+                {date}
+              </p>
+              <p className={styles.body}>{update.body}</p>
+            </li>
+          ) : (
+            <li key={update.id}>
+              <p>{update.text}</p>
+              {date}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function Asked({ request }: { request: RequestView }) {
+  const where = [request.town, request.service_zip].filter(Boolean).join(" ");
+  return (
+    <details className={styles.asked}>
+      <summary>What you asked for</summary>
+      <p className={styles.body}>{request.details}</p>
+      <dl>
+        <dt>When</dt>
+        <dd>{timingText(request.timing)}</dd>
+        {request.for_whom && (
+          <>
+            <dt>For</dt>
+            <dd>{request.for_whom}</dd>
+          </>
+        )}
+        {where && (
+          <>
+            <dt>Where</dt>
+            <dd>{where}</dd>
+          </>
+        )}
+        <dt>Provider</dt>
+        <dd>
+          {request.provider_choice.kind === "harbor_decides"
+            ? "Harbor chooses"
+            : (request.provider_choice.name ?? "A provider you picked")}
+        </dd>
+      </dl>
+    </details>
   );
 }

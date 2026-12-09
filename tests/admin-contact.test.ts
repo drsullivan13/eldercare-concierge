@@ -171,6 +171,11 @@ test("mail drafts encode query content without literal space or plus substitutio
   );
   assert.ok(href.includes("%20") && href.includes("%0D%0A"));
   assert.doesNotMatch(href, /\+/);
+  assert.ok(
+    mailtoHref("Hi", "", "a+b@example.test").startsWith(
+      "mailto:a%2Bb%40example.test?subject=Hi",
+    ),
+  );
 });
 
 test("staff calls prefix paths, preserve caller options and headers, and disable caching", async (t) => {

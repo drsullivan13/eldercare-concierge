@@ -78,9 +78,3 @@ export function BackLink({
     </Link>
   );
 }
-
-export function receivedDate(value: string) {
-  return new Intl.DateTimeFormat("en-US", { dateStyle: "long" }).format(
-    new Date(value),
-  );
-}

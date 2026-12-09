@@ -55,7 +55,7 @@ function jwt(payload: object) {
 }
 
 // A browser-level stand-in for Supabase Auth and harbor-backend. Nothing leaves the page.
-async function mockBackend(page: Page) {
+async function mockBackend(page: Page, { invited = true } = {}) {
   const userId = "7b0d3c6e-5f8a-4b1e-9c2d-3a4f5e6d7c8b";
   const posts: Record<string, unknown>[] = [];
   const stored: Record<string, unknown>[] = [];
@@ -115,6 +115,8 @@ async function mockBackend(page: Page) {
     if (request.method() === "POST") {
       const body = request.postDataJSON();
       posts.push(body);
+      if (!invited)
+        return json(route, 403, { error: "Invite only", code: "not_invited" });
       const now = new Date().toISOString();
       const view = {
         id: "c3d1f7a2-8e4b-4f6a-9d1c-2b3a4c5d6e7f",
@@ -143,6 +145,15 @@ async function mockBackend(page: Page) {
             id: "event-1",
             kind: "submitted",
             summary: "Harbor received your request.",
+            created_at: now,
+          },
+        ],
+        updates: [
+          {
+            id: "update-1",
+            kind: "received",
+            text: "Harbor received your request.",
+            body: null,
             created_at: now,
           },
         ],
@@ -241,8 +252,7 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   const row = page.getByRole("link", {
     name: new RegExp(details.slice(0, 30)),
   });
-  await expect(row).toContainText("New");
-  await expect(row).toContainText("In-home care");
+  await expect(row).toContainText("Harbor got your request");
   await capture(page, "your-requests", label);
 
   expect(backend.posts).toHaveLength(1);
@@ -268,9 +278,11 @@ test("a signed-out family sends a request after logging in and finds it under Yo
 
   await row.click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(details);
-  await expect(page.getByText("Right at Home Morris & Union")).toBeVisible();
+  await expect(page.getByText("Harbor got your request")).toBeVisible();
   await expect(page.getByText("Harbor received your request.")).toBeVisible();
-  await expect(page.getByText("No appointments yet.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Next" })).toHaveCount(0);
+  await page.getByText("What you asked for").click();
+  await expect(page.getByText("Right at Home Morris & Union")).toBeVisible();
   await capture(page, "request-detail", label);
 
   await page.goto("/");
@@ -278,6 +290,43 @@ test("a signed-out family sends a request after logging in and finds it under Yo
     page.getByRole("textbox", { name: "What do you need?" }),
   ).toHaveValue("");
   expect(backend.posts).toHaveLength(1);
+});
+
+test("an uninvited family keeps the draft and can switch accounts", async ({
+  page,
+}, info) => {
+  const backend = await mockBackend(page, { invited: false });
+  const details = "A weekly house cleaning for Dad.";
+
+  await page.goto("/signup?email=family%40example.test");
+  await expect(page.getByLabel("Email address")).toHaveValue(
+    "family@example.test",
+  );
+  await page.getByRole("link", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/login\?next=%2F$/);
+  await page.getByLabel("Email address").fill("family@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("correct horse");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "What do you need?" }).fill(details);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("radio", { name: "Help around the house" }).check();
+  await page.getByRole("button", { name: "Send to Harbor" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Harbor is invite-only for now" }),
+  ).toBeVisible();
+  await capture(page, "invite-only", info.project.name);
+  expect(backend.posts).toHaveLength(1);
+  await page
+    .getByRole("button", { name: "Sign in with a different email" })
+    .click();
+  await expect(page).toHaveURL(/\/login\?next=%2F%3Fsend%3D1$/);
+  expect(
+    await page.evaluate(() => localStorage.getItem("harbor.request.draft.v1")),
+  ).toContain(details);
 });
 
 test("the preview inbox is gone", async ({ page }) => {

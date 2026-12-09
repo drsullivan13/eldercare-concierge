@@ -1,7 +1,7 @@
 /* Provider cards: decision signals, care alerts and shortlist controls. */
 .provider-card {
   background: #fff;
-  border: 1px solid #e2e8d9;
+  border: 1px solid #dae2e7;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -12,12 +12,12 @@
   border-radius: 8px;
 }
 .provider-card:hover {
-  border-color: #cbd8bc;
+  border-color: #bccdd8;
   box-shadow: 0 5px 22px #34432909;
 }
 .provider-card.is-compared {
-  border-color: #528574;
-  box-shadow: 0 0 0 1px #528574;
+  border-color: #527185;
+  box-shadow: 0 0 0 1px #527185;
 }
 .provider-card-top {
   display: flex;
@@ -27,9 +27,9 @@
   margin-bottom: 12px;
 }
 .provider-symbol {
-  background: #ecf3e7;
-  border: 1px solid #e2ebd9;
-  color: #88a373;
+  background: #e8eef2;
+  border: 1px solid #dae4ea;
+  color: #7391a3;
   width: 39px;
   height: 39px;
   border-radius: 8px;
@@ -59,13 +59,13 @@
   font-size: 13px;
   letter-spacing: 0;
   text-transform: none;
-  color: #52694f;
+  color: #4f5f69;
 }
 .distance {
   display: flex;
   align-items: center;
   gap: 3px;
-  color: #60724c;
+  color: #4c6372;
   font-size: 13px;
   margin-top: 4px;
 }
@@ -78,11 +78,11 @@
   width: 44px;
   height: 44px;
   margin: -5px -6px 0 0;
-  color: #56714e;
+  color: #4e6471;
 }
 .save-button.is-saved {
-  color: #89a56d;
-  background: #edf4e5;
+  color: #6d90a5;
+  background: #e6eef3;
 }
 .provider-title {
   font-family: var(--serif);
@@ -92,11 +92,11 @@
   display: block;
   font-size: 27px;
   line-height: 1.2;
-  color: #284b3d;
+  color: #17384d;
   overflow-wrap: anywhere;
 }
 .provider-title:hover {
-  color: #284c21;
+  color: #17384d;
   text-decoration: underline;
   text-underline-offset: 4px;
 }
@@ -104,11 +104,11 @@
   line-height: 1.5;
   margin: 8px 0 0;
   font-size: 15px;
-  color: #5f6e61;
+  color: #5f686e;
 }
 .provider-description {
   margin: 12px 0 0;
-  color: #294a40;
+  color: #17384d;
   font-size: 15px;
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -124,7 +124,7 @@
   align-items: center;
   flex-wrap: wrap;
   font-size: 12px;
-  color: #9aac86;
+  color: #869dac;
   gap: 7px;
 }
 .rating-stars {
@@ -133,16 +133,16 @@
   color: #9a8437;
 }
 .rating-stars .star-empty {
-  color: #e4e6d7;
+  color: #d8e0e5;
 }
 .rating strong {
   font-weight: 600;
   font-size: 12px;
-  color: #4f6548;
+  color: #485a65;
 }
 .rating > span:last-child {
   font-size: 12px;
-  color: #4f6548;
+  color: #485a65;
 }
 .provider-tags {
   display: flex;
@@ -154,7 +154,7 @@
   line-height: 1.5;
   padding: 0;
   font-size: 13px;
-  color: #4c6449;
+  color: #495a64;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
@@ -184,7 +184,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-top: 1px solid #eaf0df;
+  border-top: 1px solid #e0e9ef;
   margin-top: auto;
   gap: 10px;
   padding: 8px 0;
@@ -195,7 +195,7 @@
   min-height: 44px;
   font-size: 14px;
   margin-left: auto;
-  color: #24594c;
+  color: #17384d;
 }
 .provider-footer .text-link svg {
   width: 12px;
@@ -207,7 +207,7 @@
   gap: 8px;
   cursor: pointer;
   position: relative;
-  color: #5e7346;
+  color: #466273;
   min-height: 44px;
   font-size: 14px;
   padding-right: 8px;
@@ -228,17 +228,17 @@
   width: 18px;
   height: 18px;
   background: white;
-  border: 1px solid #d6e0c6;
+  border: 1px solid #c6d6e0;
   border-radius: 3px;
   pointer-events: none;
 }
 .compare-check input:checked + span {
-  background: #8fa773;
-  border-color: #8fa773;
+  background: #7393a7;
+  border-color: #7393a7;
   color: #fff;
 }
 .compare-check input:focus-visible + span {
-  outline: 3px solid #7cae9e;
+  outline: 3px solid #7c9bae;
   outline-offset: 2px;
 }
 .symbol-life-plan {
@@ -253,7 +253,7 @@
   gap: 12px;
 }
 .experience-card-score > strong {
-  color: #284b3d;
+  color: #17384d;
   font-size: 30px;
   padding: 0;
   letter-spacing: -0.8px;
@@ -266,14 +266,14 @@
   margin-left: 2px;
 }
 .experience-card-score > span {
-  color: #294a40;
+  color: #17384d;
   font-size: 14px;
   font-weight: 500;
 }
 .experience-card-score > span small {
   display: block;
   margin-top: 4px;
-  color: #637064;
+  color: #636b70;
   font-size: 14px;
   line-height: 1.5;
   font-weight: 400;
@@ -293,7 +293,7 @@
 .experience-card-unrated small {
   display: block;
   margin-top: 2px;
-  color: #637064;
+  color: #636b70;
   font-size: 14px;
   line-height: 1.5;
   font-weight: 400;
@@ -301,10 +301,10 @@
 .provider-research-summary {
   padding: 16px 0;
   margin-top: 16px;
-  border-top: 1px solid #edf0e8;
+  border-top: 1px solid #e8edf0;
 }
 .experience-card-unrated > span {
-  color: #637064;
+  color: #636b70;
   font-size: 14px;
   font-weight: 400;
 }
@@ -315,7 +315,7 @@
   color: #775b2b;
 }
 .provider-location-note {
-  color: #637064;
+  color: #636b70;
   font-size: 14px;
   line-height: 1.5;
   margin: 4px 0 0;
@@ -335,7 +335,7 @@
   margin-top: 8px;
   padding: 4px 0;
   text-align: left;
-  color: #24594c;
+  color: #17384d;
   font-size: 15px;
   font-weight: 600;
   text-decoration: underline;
@@ -346,19 +346,19 @@
 }
 .provider-rating-count {
   margin: 4px 0 0;
-  color: #526153;
+  color: #525b61;
   font-size: 14px;
   line-height: 1.5;
 }
 .provider-family-insight {
   margin-top: 9px;
-  color: #58685c;
+  color: #586268;
   line-height: 1.5;
 }
 .provider-family-insight .family-experience {
   margin: 0;
   font-size: 14px;
-  color: #3f5d4c;
+  color: #3f525d;
 }
 .provider-family-insight > p {
   font-size: 13px;

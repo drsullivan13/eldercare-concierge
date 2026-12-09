@@ -41,7 +41,7 @@ type StaffAppointment = RequestView["appointments"][number] & {
 };
 type StaffRequestDetail = Omit<
   RequestView,
-  "notes" | "events" | "appointments"
+  "notes" | "events" | "appointments" | "updates"
 > & {
   details_excerpt: string;
   request_hash: string;
@@ -329,6 +329,12 @@ let controls: Controls = {
 };
 const defaultControls = { ...controls };
 let requests = seeds();
+type Family = {
+  email: string;
+  invited_at: string | null;
+  created_at: string;
+};
+let families: Family[] = [];
 type Invite = {
   email: string;
   display_name: string;
@@ -499,6 +505,7 @@ const server = Bun.serve({
       members[0].role = controls.role;
       members[0].active = controls.active;
       requests = seeds();
+      families = [];
       if (controls.truncatedTitle)
         requests[0].title = requests[0].details.slice(0, 30);
       resetInvites();
@@ -661,6 +668,31 @@ const server = Bun.serve({
         expires_at: new Date(expires).toISOString(),
         emailed: controls.inviteEmailed,
       });
+    }
+    if (path === "/api/staff/families" && req.method === "GET")
+      return json({ families });
+    if (path === "/api/staff/families" && req.method === "POST") {
+      if (
+        !body ||
+        typeof body.email !== "string" ||
+        typeof body.send_invite !== "boolean"
+      )
+        return json({ error: "Invalid staff request." }, 400);
+      const now = new Date().toISOString();
+      const emailed = body.send_invite && controls.inviteEmailed;
+      const family = {
+        email: body.email.toLowerCase(),
+        invited_at: emailed ? now : null,
+        created_at: now,
+      };
+      families = [family, ...families.filter((f) => f.email !== family.email)];
+      return json({ ...family, emailed });
+    }
+    const familyMatch = path.match(/^\/api\/staff\/families\/([^/]+)$/);
+    if (familyMatch && req.method === "DELETE") {
+      const email = decodeURIComponent(familyMatch[1]);
+      families = families.filter((f) => f.email !== email);
+      return new Response(null, { status: 204 });
     }
     if (controls.delayMs) await Bun.sleep(Math.min(controls.delayMs, 5000));
     if (requestSession !== session)

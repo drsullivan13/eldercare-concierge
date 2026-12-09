@@ -235,3 +235,28 @@ export function acceptStaffInvite(token: string) {
     body: JSON.stringify({ token }),
   });
 }
+
+export type StaffFamily = {
+  email: string;
+  invited_at: string | null;
+  created_at: string;
+};
+
+export function listStaffFamilies(signal?: AbortSignal) {
+  return staffCall<{ families: StaffFamily[] }>("families", { signal }).then(
+    ({ families }) => families,
+  );
+}
+
+export function addStaffFamily(input: { email: string; send_invite: boolean }) {
+  return staffCall<StaffFamily & { emailed: boolean }>("families", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function removeStaffFamily(email: string) {
+  return staffCall<void>(`families/${encodeURIComponent(email)}`, {
+    method: "DELETE",
+  });
+}

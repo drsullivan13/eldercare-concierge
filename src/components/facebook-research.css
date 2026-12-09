@@ -1,8 +1,8 @@
 .fb-research {
   margin-top: 1.5rem;
   padding-top: 1.5rem;
-  border-top: 1px solid var(--line, #e4e7e1);
-  color: var(--ink, #1c3437);
+  border-top: 1px solid var(--line, #e1e5e7);
+  color: var(--ink, #0c2230);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -19,12 +19,12 @@
 }
 .fb-research .fb-research-status,
 .fb-research .fb-research-topics li {
-  background: var(--teal-pale, #eaf2ee);
-  border: 1px solid #c8d9d1;
+  background: var(--teal-pale, #eaeff2);
+  border: 1px solid #c8d2d9;
   border-radius: 0.35rem;
   padding: 0.25rem 0.5rem;
   font-size: 0.78rem;
-  color: #254c44;
+  color: #17384d;
 }
 .fb-research p {
   margin: 0.65rem 0;
@@ -33,18 +33,18 @@
 .fb-research blockquote {
   margin: 14px 0;
   padding-left: 13px;
-  border-left: 2px solid #a7bdae;
+  border-left: 2px solid #a7b5bd;
   font-family: var(--serif);
   font-size: 20px;
   line-height: 1.5;
 }
 .fb-research .fb-research-caution {
   font-size: 0.83rem;
-  color: #4c6060;
+  color: #4c5860;
 }
 .fb-research .fb-research-intro {
   font-size: 0.86rem;
-  color: #4c6060;
+  color: #4c5860;
 }
 .fb-research .fb-research-dates,
 .fb-research .fb-research-basis,
@@ -54,7 +54,7 @@
 .fb-research .fb-research-source-note,
 .fb-research .fb-research-finding-meta span,
 .fb-research .fb-research-limits {
-  color: #4c6060;
+  color: #4c5860;
   font-size: 0.8rem;
   line-height: 1.55;
 }
@@ -72,10 +72,10 @@
 .fb-research select {
   min-height: 44px;
   max-width: 100%;
-  border: 1px solid #899d94;
+  border: 1px solid #89959d;
   border-radius: 0.45rem;
   background: white;
-  color: #1c3437;
+  color: #0c2230;
   padding: 0.5rem 0.6rem;
   font: inherit;
   font-size: 0.85rem;
@@ -86,7 +86,7 @@
 }
 .fb-research .fb-research-finding {
   padding: 1rem;
-  border: 1px solid #d9e1d9;
+  border: 1px solid #d9dee1;
   border-radius: 0.65rem;
   background: white;
   min-width: 0;
@@ -116,7 +116,7 @@
   align-items: center;
   gap: 0.3rem;
   min-height: 36px;
-  color: #205c51;
+  color: #17384d;
   text-decoration: underline;
   text-underline-offset: 3px;
   font-size: 0.83rem;
@@ -140,11 +140,11 @@
   cursor: pointer;
   min-height: 44px;
   padding: 0.7rem 0;
-  color: #3f5e53;
+  color: #3f525e;
   font-weight: 600;
 }
 .fb-research .fb-research-additional a {
-  color: #205c51;
+  color: #17384d;
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
@@ -154,16 +154,16 @@
   margin-top: 1rem;
   min-height: 44px;
   padding: 0.55rem 0.8rem;
-  border: 1px solid #647f72;
+  border: 1px solid #64757f;
   border-radius: 0.45rem;
   background: white;
-  color: #205c51;
+  color: #17384d;
   font: inherit;
   font-size: 0.85rem;
   cursor: pointer;
 }
 .fb-research :is(a, button, select, summary):focus-visible {
-  outline: 3px solid #246b61;
+  outline: 3px solid #17384d;
   outline-offset: 3px;
 }
 @media (max-width: 480px) {

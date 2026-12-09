@@ -44,13 +44,13 @@
 
 .provider-detail .offering-fact:focus,
 .provider-detail .public-reviews article:focus {
-  background: #f3f6ed;
+  background: #edf2f6;
 }
 
 .provider-detail .offering-more > summary {
   cursor: pointer;
   padding-block: 12px;
-  color: #24594c;
+  color: #17384d;
 }
 
 .provider-detail .catalog-services ul {
@@ -108,13 +108,13 @@
 .provider-detail .review-sampling .research-source {
   min-height: 44px;
   margin-top: 0;
-  color: #4d645a;
+  color: #4d5b64;
   font-size: 13px;
   line-height: 1.6;
 }
 
 .provider-detail .location-research .research-price-note {
-  color: #4d645a;
+  color: #4d5b64;
   font-size: 13px;
   line-height: 1.6;
 }
@@ -128,7 +128,7 @@
 }
 
 .provider-detail .location-research .research-source:hover {
-  color: #24594c;
+  color: #17384d;
   text-decoration-thickness: 2px;
 }
 
@@ -201,7 +201,7 @@
 }
 
 .provider-detail .research-values dt {
-  color: #526153;
+  color: #525b61;
   font-size: 14px;
 }
 
@@ -299,7 +299,7 @@
 }
 
 .provider-detail .review-count-clarity strong {
-  color: #284b3d;
+  color: #17384d;
 }
 
 .provider-detail .review-source-scope {
@@ -325,7 +325,7 @@
 .provider-detail .review-filter input {
   width: 18px;
   height: 18px;
-  accent-color: #24594c;
+  accent-color: #17384d;
 }
 
 .provider-detail .review-page-heading {
@@ -351,7 +351,7 @@
 .provider-detail .review-link-only span {
   display: block;
   margin-top: 8px;
-  color: #526153;
+  color: #525b61;
   font-size: 15px;
 }
 

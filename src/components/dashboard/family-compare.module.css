@@ -29,7 +29,7 @@
 
 .outline {
   color: var(--ink);
-  border-color: #cbd7ce;
+  border-color: #cbd2d7;
   background: white;
 }
 
@@ -80,7 +80,7 @@
   width: max-content;
   max-width: calc(100vw - 24px);
   padding: 8px 12px;
-  border: 1px solid #cbd7ce;
+  border: 1px solid #cbd2d7;
   border-radius: 12px;
   background: white;
   box-shadow: 0 8px 32px #1c34371f;
@@ -161,7 +161,7 @@
   min-height: 44px;
   max-width: 100%;
   padding: 8px;
-  border: 1px solid #cbd7ce;
+  border: 1px solid #cbd2d7;
   border-radius: 6px;
   background: white;
   color: var(--ink);
@@ -174,7 +174,7 @@
   min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid #d4ded6;
+  border: 1px solid #d5dade;
   border-radius: 8px;
   color: var(--ink);
 }
@@ -189,8 +189,8 @@
   position: sticky;
   top: 0;
   z-index: 3;
-  background: #edf3ee;
-  box-shadow: 0 1px 0 #cbd7ce;
+  background: #edf1f3;
+  box-shadow: 0 1px 0 #cbd2d7;
 }
 
 .identity,
@@ -198,7 +198,7 @@
   min-width: 0;
   padding: 12px;
   overflow-wrap: anywhere;
-  border-inline-end: 1px solid #e2e8e1;
+  border-inline-end: 1px solid #e1e5e8;
 }
 
 .identity {
@@ -228,7 +228,7 @@
   display: block;
   font-size: 11px;
   font-weight: 400;
-  color: #4c6658;
+  color: #4c5c66;
   line-height: 1.4;
 }
 
@@ -237,7 +237,7 @@
   grid-column: 1 / -1;
   margin: 0;
   padding: 10px 12px;
-  border-block: 1px solid #dce4dc;
+  border-block: 1px solid #dce1e4;
   background: var(--teal-pale);
   font-size: 14px;
   font-weight: 650;
@@ -309,7 +309,7 @@
 }
 
 .secondaryDetails {
-  border-top: 1px solid #dce4dc;
+  border-top: 1px solid #dce1e4;
 }
 
 .secondaryDetails > summary {
@@ -412,7 +412,7 @@
   flex-direction: column;
   align-items: center;
   padding: 48px 24px;
-  border: 1px dashed #ccd9cc;
+  border: 1px dashed #ccd4d9;
   border-radius: 14px;
   background: white;
   text-align: center;

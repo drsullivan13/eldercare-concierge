@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { startTransition, useEffect, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
@@ -157,23 +157,40 @@ export function AdminQueue({
   const category = params.get("category") || "all";
   const assignee = params.get("assignee") || "anyone";
   const [retry, setRetry] = useState(0);
+  const [tick, setTick] = useState(0);
   const [result, setResult] = useState<{
     key: string;
     data?: StaffQueue;
     error?: string;
+    stale?: boolean;
   }>({ key: "" });
+  const loadedKey = useRef<string | null>(null);
   const apiParams = new URLSearchParams();
   if (view !== "open") apiParams.set("status", view);
   if (query) apiParams.set("q", query);
   if (category !== "all") apiParams.set("category", category);
   if (assignee !== "anyone") apiParams.set("assignee", assignee);
   const apiSearch = apiParams.toString();
-  const key = `${apiSearch}:${refreshKey}:${retry}`;
+  // Only a new filter or a retry shows the skeleton. Other reloads swap rows in place,
+  // so the list keeps its scroll position and focus.
+  const key = `${apiSearch}:${retry}`;
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") setTick((value) => value + 1);
+    };
+    const timer = setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     listStaffRequests(new URLSearchParams(apiSearch), controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
+        loadedKey.current = key;
         setResult({ key, data });
         onCounts(data.status_counts);
       })
@@ -183,11 +200,16 @@ export function AdminQueue({
           error instanceof Error
             ? error.message
             : "Requests couldn’t be loaded. Please try again.";
-        setResult({ key, error: message });
-        toast.error(message);
+        setResult((previous) =>
+          previous.key === key && previous.data
+            ? { ...previous, stale: true }
+            : { key, error: message },
+        );
+        // A failed quiet reload says so in the header instead of toasting every 30 s.
+        if (loadedKey.current !== key) toast.error(message);
       });
     return () => controller.abort();
-  }, [apiSearch, key, onCounts]);
+  }, [apiSearch, key, refreshKey, tick, onCounts]);
   function filter(name: string, value: string, defaultValue: string) {
     const url = new URL(window.location.href);
     if (value === defaultValue) url.searchParams.delete(name);
@@ -240,6 +262,11 @@ export function AdminQueue({
             ]}
           />
         </div>
+        {current?.stale && (
+          <p className={styles.stale} role="status">
+            Couldn’t refresh. Showing the last list.
+          </p>
+        )}
       </header>
       <div className={styles.scroll}>
         {!current ? (

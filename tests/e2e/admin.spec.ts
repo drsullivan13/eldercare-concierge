@@ -499,6 +499,49 @@ test("operators see the team without administrative actions and cannot mutate ac
   ).toBe(403);
 });
 
+test("staff add a family, see whether it was emailed and remove it after confirming", async ({
+  page,
+}) => {
+  await signIn(page.context());
+  await page.goto("/admin/families");
+  await expect(page.getByText("No families yet.")).toBeVisible();
+  const email = page.getByRole("textbox", { name: /^Family email/ });
+  await expect(
+    page.getByRole("checkbox", { name: "Send invite email" }),
+  ).toBeChecked();
+  await email.fill("family@example.test");
+  await page.getByRole("button", { name: "Add family" }).click();
+  await expect(
+    page.getByText("Added - invite link not emailed", { exact: true }),
+  ).toBeVisible();
+  const list = page.getByRole("list", { name: "Invited families" });
+  await expect(list.getByRole("listitem")).toContainText("Not emailed");
+  await fixtureCall("control", { inviteEmailed: true });
+  await email.fill("family@example.test");
+  await page.getByRole("button", { name: "Add family" }).click();
+  await expect(page.getByText("Invite sent", { exact: true })).toBeVisible();
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.getByRole("listitem")).toContainText("Invited ");
+
+  await list
+    .getByRole("button", { name: "Remove family@example.test" })
+    .click();
+  const confirm = page.getByRole("alertdialog", {
+    name: "Remove this family?",
+  });
+  await confirm.getByRole("button", { name: "Remove family" }).click();
+  await expect(page.getByText("No families yet.")).toBeVisible();
+  expect(
+    (await records())
+      .filter((r) => r.path.startsWith("/api/staff/families"))
+      .map((r) => r.method)
+      .filter((method) => method !== "GET"),
+  ).toEqual(["POST", "POST", "DELETE"]);
+  expect((await records()).find((r) => r.method === "DELETE")?.path).toBe(
+    "/api/staff/families/family%40example.test",
+  );
+});
+
 test("admin fixture rejects self removal, self demotion and invalid member filters", async ({
   page,
 }) => {
@@ -1019,7 +1062,13 @@ test("internal notes and family messages keep their visibility with Command-Ente
     exact: true,
   });
   await internal.fill("Synthetic internal handoff, not for the family.");
+  await expect(
+    composer.getByRole("button", { name: "Save internal note" }),
+  ).toBeVisible();
   await composer.getByRole("tab", { name: "Message to family" }).click();
+  await expect(
+    composer.getByRole("button", { name: "Send to family" }),
+  ).toBeVisible();
   await composer
     .getByRole("textbox", { name: "Message to family" })
     .fill("Synthetic family update: we are finding morning help.");

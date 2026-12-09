@@ -17,7 +17,7 @@
 }
 
 .property-overview .overview-more {
-  color: #24594c;
+  color: #17384d;
   text-decoration: underline;
   text-underline-offset: 3px;
   border: 0;
@@ -48,12 +48,12 @@
   min-height: 44px;
   padding-block: 10px;
   cursor: pointer;
-  color: #24594c;
+  color: #17384d;
   font-size: 14px;
 }
 
 .overview-description-notes summary:focus-visible {
-  outline: 2px solid #24594c;
+  outline: 2px solid #17384d;
   outline-offset: 3px;
 }
 
@@ -62,7 +62,7 @@
 }
 
 .property-overview .overview-more:focus-visible {
-  outline: 2px solid #24594c;
+  outline: 2px solid #17384d;
   outline-offset: 3px;
 }
 

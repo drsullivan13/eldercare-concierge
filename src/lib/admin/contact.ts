@@ -59,6 +59,6 @@ export function smsHref(phone: string, body?: string) {
     : "";
 }
 
-export function mailtoHref(subject: string, body: string) {
-  return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+export function mailtoHref(subject: string, body: string, to?: string | null) {
+  return `mailto:${encodeURIComponent(to ?? "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }

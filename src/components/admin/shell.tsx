@@ -35,6 +35,7 @@ import {
   Circle,
   CircleDashed,
   Clock3,
+  House,
   Inbox,
   LogOut,
   UserRound,
@@ -69,6 +70,16 @@ export function useAdmin() {
   if (!context) throw new Error("useAdmin must be used inside AdminShell.");
   return context;
 }
+
+const pages = [
+  {
+    value: "families",
+    href: "/admin/families",
+    label: "Families",
+    icon: House,
+  },
+  { value: "team", href: "/admin/team", label: "Team", icon: Users },
+];
 
 const views = [
   { value: "open", label: "Open", icon: Inbox },
@@ -138,13 +149,16 @@ function Account({ me }: { me: StaffMe }) {
       </MenuTrigger>
       <MenuContent className={styles.accountMenu} sideOffset={8} align="end">
         <div className={styles.accountIdentity}>{me.email}</div>
-        <MenuItem
-          value="team"
-          className={styles.signOut}
-          render={<Link href="/admin/team" />}
-        >
-          <Users size={15} aria-hidden="true" /> Team
-        </MenuItem>
+        {pages.map(({ value, href, label, icon: Icon }) => (
+          <MenuItem
+            key={value}
+            value={value}
+            className={styles.signOut}
+            render={<Link href={href} />}
+          >
+            <Icon size={15} aria-hidden="true" /> {label}
+          </MenuItem>
+        ))}
         <MenuItem
           value="sign-out"
           className={styles.signOut}
@@ -166,7 +180,9 @@ export function AdminShell({
   children: ReactNode;
 }) {
   const params = useParams<{ id?: string }>();
-  const isTeam = usePathname() === "/admin/team";
+  const pathname = usePathname();
+  // Families and Team are full-width pages; every other desk route shows the queue.
+  const page = pages.find(({ href }) => href === pathname);
   const selectedId = typeof params.id === "string" ? params.id : null;
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -203,16 +219,17 @@ export function AdminShell({
       });
     return () => controller.abort();
   }, [memberRetry]);
-  // The queue reports the view counts; pages without it (Team) load them once here.
+  // The queue reports the view counts; pages without it load them once here.
+  const hasPage = Boolean(page);
   useEffect(() => {
-    if (!isTeam) return;
+    if (!hasPage) return;
     const controller = new AbortController();
     listStaffRequests(new URLSearchParams(), controller.signal)
       .then((queue) => setCounts(queue.status_counts))
       // Counts are secondary here: a failed or aborted load keeps the "…" placeholder.
       .catch(() => setCounts((current) => current));
     return () => controller.abort();
-  }, [isTeam]);
+  }, [hasPage]);
   const requestedView = searchParams.get("view") || "open";
   const view = views.some(({ value }) => value === requestedView)
     ? requestedView
@@ -239,7 +256,7 @@ export function AdminShell({
       <div
         className={styles.shell}
         data-detail={selectedId ? "true" : "false"}
-        data-team={isTeam ? "true" : undefined}
+        data-page={page ? "true" : undefined}
       >
         <aside className={styles.sidebar} aria-label="Staff workspace">
           <Button
@@ -258,8 +275,8 @@ export function AdminShell({
                   render={<Link href={viewHref(value)} />}
                   className={styles.navItem}
                   aria-label={`${label}, ${viewCount(value)} ${viewCount(value) === 1 ? "request" : "requests"}`}
-                  aria-current={!isTeam && view === value ? "page" : undefined}
-                  data-active={!isTeam && view === value ? "true" : undefined}
+                  aria-current={!page && view === value ? "page" : undefined}
+                  data-active={!page && view === value ? "true" : undefined}
                 >
                   <Icon size={18} strokeWidth={1.6} aria-hidden="true" />
                   <span className={styles.navLabel}>{label}</span>
@@ -274,21 +291,23 @@ export function AdminShell({
           <div className={styles.teamNavigation}>
             <div className={styles.navHeading}>Workspace</div>
             <nav aria-label="Workspace">
-              <Tooltip>
-                <TooltipTrigger
-                  render={<Link href="/admin/team" />}
-                  className={styles.navItem}
-                  aria-label="Team"
-                  aria-current={isTeam ? "page" : undefined}
-                  data-active={isTeam ? "true" : undefined}
-                >
-                  <Users size={18} strokeWidth={1.6} aria-hidden="true" />
-                  <span className={styles.navLabel}>Team</span>
-                </TooltipTrigger>
-                <TooltipContent className={styles.tooltip} side="right">
-                  Team
-                </TooltipContent>
-              </Tooltip>
+              {pages.map(({ value, href, label, icon: Icon }) => (
+                <Tooltip key={value}>
+                  <TooltipTrigger
+                    render={<Link href={href} />}
+                    className={styles.navItem}
+                    aria-label={label}
+                    aria-current={page?.href === href ? "page" : undefined}
+                    data-active={page?.href === href ? "true" : undefined}
+                  >
+                    <Icon size={18} strokeWidth={1.6} aria-hidden="true" />
+                    <span className={styles.navLabel}>{label}</span>
+                  </TooltipTrigger>
+                  <TooltipContent className={styles.tooltip} side="right">
+                    {label}
+                  </TooltipContent>
+                </Tooltip>
+              ))}
             </nav>
           </div>
           <div className={styles.sidebarBottom}>
@@ -310,12 +329,15 @@ export function AdminShell({
           </Button>
           <AdminSelect
             label="Request view"
-            value={isTeam ? "team" : view}
+            value={page?.value ?? view}
             onValueChange={(value) =>
-              router.push(value === "team" ? "/admin/team" : viewHref(value))
+              router.push(
+                pages.find((item) => item.value === value)?.href ??
+                  viewHref(value),
+              )
             }
             items={[
-              ...(isTeam ? [{ value: "team", label: "Team" }] : []),
+              ...(page ? [{ value: page.value, label: page.label }] : []),
               ...views.map(({ value, label }) => ({
                 value,
                 label: `${label} (${viewCount(value)})`,
@@ -324,8 +346,8 @@ export function AdminShell({
           />
           <Account me={me} />
         </header>
-        {isTeam ? (
-          <main className={styles.teamPane} id="admin-team">
+        {page ? (
+          <main className={styles.pagePane} id={`admin-${page.value}`}>
             {children}
           </main>
         ) : (

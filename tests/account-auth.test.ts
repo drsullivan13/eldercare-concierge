@@ -58,11 +58,12 @@ function mocks(server = false) {
         if (path === "next/navigation")
           return {
             contents: server
-              ? 'export function redirect(path) { throw new Error("REDIRECT " + path); } export function useRouter() { throw new Error("Client component rendered on server"); }'
+              ? 'export function redirect(path) { throw new Error("REDIRECT " + path); } export function useRouter() { throw new Error("Client component rendered on server"); } export function usePathname() { throw new Error("Client component rendered on server"); }'
               : `export function useRouter() { return {
                     push(path) { window.__accountTest.paths.push(path); },
                     refresh() {},
-                  }; }`,
+                  }; }
+                  export function usePathname() { return window.location.pathname; }`,
           };
         if (path === "next/headers")
           return {
@@ -417,7 +418,7 @@ test("account changes verify identity, pass current_password and retain the conf
       "until the change is confirmed",
     );
     await expect(
-      page.getByText("Signed in as family@example.test."),
+      page.getByText("Signed in as family@example.test", { exact: true }),
     ).toBeVisible();
     assert.deepEqual(
       await page.evaluate(() => window.__accountTest.calls.slice(-2)),
