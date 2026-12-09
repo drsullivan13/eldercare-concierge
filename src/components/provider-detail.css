@@ -26,7 +26,7 @@
   border-bottom: 3px solid transparent;
   border-radius: 0;
   background: transparent;
-  color: #596452;
+  color: #525d64;
   white-space: nowrap;
   font: inherit;
   font-size: 14px;
@@ -34,19 +34,19 @@
 }
 
 .provider-detail .place-sections button[aria-selected="true"] {
-  border-bottom-color: #315c44;
-  color: #244b37;
+  border-bottom-color: #17384d;
+  color: #17384d;
   font-weight: 700;
 }
 
 .provider-detail .place-sections button:hover {
-  color: #244b37;
-  background: #f6f8f3;
+  color: #17384d;
+  background: #f3f6f8;
 }
 
 .provider-detail :focus-visible,
 .provider-detail [tabindex="-1"]:focus {
-  outline: 2px solid #24594c;
+  outline: 2px solid #17384d;
   outline-offset: 4px;
 }
 
@@ -98,7 +98,7 @@
   padding: 6px 0;
   border: 0;
   background: transparent;
-  color: #315c44;
+  color: #17384d;
   box-shadow: none;
 }
 
@@ -106,12 +106,12 @@
   order: -1;
   padding: 10px 16px;
   margin-block: 8px;
-  background: #315c44;
+  background: #17384d;
   color: white;
 }
 
 .provider-detail .detail-actions .concierge-action:hover {
-  background: #244b37;
+  background: #17384d;
 }
 
 .provider-detail .detail-actions > .text-link {
@@ -133,7 +133,7 @@
 
 .provider-detail .detail-notes > summary {
   padding-block: 8px;
-  color: #315c44;
+  color: #17384d;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;

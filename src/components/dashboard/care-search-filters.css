@@ -1,5 +1,5 @@
 .care-filter-form.research-search label > span {
-  color: #526447;
+  color: #475964;
   font-size: 12px;
   font-weight: 600;
 }
@@ -23,7 +23,7 @@
 }
 
 .care-filter-backdrop {
-  background: rgb(20 34 24 / 42%);
+  background: rgb(12 34 48 / 42%);
 }
 
 .care-filter-drawer {
@@ -33,11 +33,11 @@
   flex-direction: column;
   min-height: 0;
   background: var(--paper, #fffdf8);
-  color: var(--ink, #243728);
-  border: 1px solid var(--line, #dbe1d5);
+  color: var(--ink, #0c2230);
+  border: 1px solid var(--line, #d6dce0);
   border-bottom: 0;
   border-radius: 20px 20px 0 0;
-  box-shadow: 0 -12px 48px rgb(20 34 24 / 12%);
+  box-shadow: 0 -12px 48px rgb(12 34 48 / 12%);
 }
 
 .care-filter-grip {
@@ -45,7 +45,7 @@
   width: 36px;
   height: 4px;
   border-radius: 2px;
-  background: #bdc7b8;
+  background: #b8c1c7;
   margin: 10px auto 0;
 }
 
@@ -55,7 +55,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 18px 20px;
-  border-bottom: 1px solid var(--line, #dbe1d5);
+  border-bottom: 1px solid var(--line, #d6dce0);
   flex-shrink: 0;
 }
 
@@ -71,7 +71,7 @@
   flex-shrink: 0;
   min-width: 44px;
   min-height: 44px;
-  border: 1px solid var(--line, #dbe1d5);
+  border: 1px solid var(--line, #d6dce0);
   border-radius: 50%;
   background: transparent;
   color: inherit;
@@ -79,7 +79,7 @@
 }
 
 .care-filter-close:hover {
-  background: #edf1e7;
+  background: #e8edf1;
 }
 
 .care-filter-scroll {
@@ -141,7 +141,7 @@
   flex-shrink: 0;
   background: var(--paper, #fffdf8);
   padding: 16px 20px max(20px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line, #dbe1d5);
+  border-top: 1px solid var(--line, #d6dce0);
 }
 
 .care-filter-drawer .care-filter-actions .button {
@@ -151,7 +151,7 @@
 }
 
 .care-filter-drawer :focus-visible {
-  outline: 2px solid #456333;
+  outline: 2px solid #17384d;
   outline-offset: 3px;
 }
 

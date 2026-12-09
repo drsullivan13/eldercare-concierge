@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ArrowLeft, CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { Brand } from "./brand";
+import { ConciergeFrame } from "./concierge/frame";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
 import { safeRelativeRedirect } from "@/lib/workspace";
@@ -59,7 +60,7 @@ export function AuthForm({
   const destination = safeRelativeRedirect(next);
   const local = conciergeMode() === "local";
   const conciergeSend = local && destination === conciergeSendReturn;
-  const concierge = conciergeSend || (local && destination === "/requests");
+  const concierge = local;
   const resetDestination = conciergeSend
     ? encodeURIComponent(conciergeRecoveryPath)
     : "/reset-password";
@@ -154,7 +155,9 @@ export function AuthForm({
       setBusy(false);
     }
   }
-  return (
+  // Inside the concierge frame the page already has a <main> landmark.
+  const Main = concierge ? "div" : "main";
+  const page = (
     <div
       className={
         concierge
@@ -187,7 +190,7 @@ export function AuthForm({
           <span className="auth-location">CARE RESEARCH · EARLY ACCESS</span>
         </aside>
       )}
-      <main className="auth-main">
+      <Main className="auth-main">
         {consultationOffice ? (
           <Brand />
         ) : (
@@ -416,7 +419,8 @@ export function AuthForm({
             </>
           )}
         </div>
-      </main>
+      </Main>
     </div>
   );
+  return concierge ? <ConciergeFrame>{page}</ConciergeFrame> : page;
 }

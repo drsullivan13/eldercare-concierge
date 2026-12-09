@@ -1,10 +1,16 @@
 "use client";
 
-import { useState, useSyncExternalStore, type FormEvent } from "react";
+import {
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
 import Link from "next/link";
 import styles from "./account-settings.module.css";
+import shared from "./concierge/concierge.module.css";
 import { FamilyAssistantAccess } from "./family-assistant-access";
 
 const subscribe = () => () => {};
@@ -17,9 +23,11 @@ type Submission =
 export function AccountSettings({
   userId,
   email,
+  children,
 }: {
   userId: string;
   email: string;
+  children?: ReactNode;
 }) {
   const [newEmail, setNewEmail] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -96,100 +104,115 @@ export function AccountSettings({
   }
 
   return (
-    <div className={`auth-card ${styles.settings}`}>
-      <span className="eyebrow">YOUR ACCOUNT</span>
-      <h1>Account settings</h1>
-      <p>Signed in as {email || "your verified account"}.</p>
+    <div className={styles.settings}>
+      <header className={shared.heading}>
+        <h1>Account</h1>
+        <p className={shared.muted}>Signed in as {email}</p>
+      </header>
       <FamilyAssistantAccess key={userId} userId={userId} disabled={busy} />
-      <form
-        method="post"
-        onSubmit={(event) => submit(event, "email")}
-        aria-label="Change email"
-      >
+      <section className={shared.panel}>
         <h2>Change email</h2>
-        <label>
-          New email address
-          <input
-            type="email"
-            name="email"
-            autoComplete="email"
-            required
-            maxLength={254}
-            value={newEmail}
-            onChange={(event) => setNewEmail(event.target.value)}
-          />
-        </label>
-        <button
-          className="button button-primary"
-          disabled={!hydrated || busy || !ACCOUNTS_ENABLED}
+        <form
+          className={shared.stack}
+          method="post"
+          onSubmit={(event) => submit(event, "email")}
+          aria-label="Change email"
         >
-          Request email change
-        </button>
-      </form>
-      <form
-        method="post"
-        onSubmit={(event) => submit(event, "password")}
-        aria-label="Change password"
-      >
+          <label>
+            New email address
+            <input
+              type="email"
+              name="email"
+              autoComplete="email"
+              required
+              maxLength={254}
+              value={newEmail}
+              onChange={(event) => setNewEmail(event.target.value)}
+            />
+          </label>
+          <button
+            className={shared.primary}
+            disabled={!hydrated || busy || !ACCOUNTS_ENABLED}
+          >
+            Request email change
+          </button>
+        </form>
+      </section>
+      <section className={shared.panel}>
         <h2>Change password</h2>
-        <label>
-          Current password
-          <input
-            type="password"
-            name="currentPassword"
-            autoComplete="current-password"
-            required
-            maxLength={128}
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-          />
-        </label>
-        <label>
-          New password
-          <input
-            type="password"
-            name="password"
-            autoComplete="new-password"
-            required
-            minLength={10}
-            maxLength={128}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
-        <label>
-          Confirm new password
-          <input
-            type="password"
-            name="confirmation"
-            autoComplete="new-password"
-            required
-            minLength={10}
-            maxLength={128}
-            value={confirmation}
-            onChange={(event) => setConfirmation(event.target.value)}
-          />
-        </label>
-        <button
-          className="button button-primary"
-          disabled={!hydrated || busy || !ACCOUNTS_ENABLED}
+        <form
+          className={shared.stack}
+          method="post"
+          onSubmit={(event) => submit(event, "password")}
+          aria-label="Change password"
         >
-          Update password
-        </button>
-      </form>
+          <label>
+            Current password
+            <input
+              type="password"
+              name="currentPassword"
+              autoComplete="current-password"
+              required
+              maxLength={128}
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+            />
+          </label>
+          <label>
+            New password
+            <input
+              type="password"
+              name="password"
+              autoComplete="new-password"
+              required
+              minLength={10}
+              maxLength={128}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
+          <label>
+            Confirm new password
+            <input
+              type="password"
+              name="confirmation"
+              autoComplete="new-password"
+              required
+              minLength={10}
+              maxLength={128}
+              value={confirmation}
+              onChange={(event) => setConfirmation(event.target.value)}
+            />
+          </label>
+          <button
+            className={shared.primary}
+            disabled={!hydrated || busy || !ACCOUNTS_ENABLED}
+          >
+            Update password
+          </button>
+        </form>
+        <small>
+          <Link className={shared.inlineLink} href="/forgot-password">
+            Forgot your current password?
+          </Link>
+        </small>
+      </section>
       {submission.state === "error" && (
-        <p className="form-error" role="alert">
+        <p className={shared.error} role="alert">
           {submission.message}
         </p>
       )}
       {submission.state === "success" && (
-        <p className="inline-notice" role="status">
+        <p className={shared.muted} role="status">
           {submission.message}
         </p>
       )}
-      <p className="auth-switch">
-        <Link href="/forgot-password">Forgot your current password?</Link>
-      </p>
+      {children && (
+        <section className={shared.panel}>
+          <h2>Sign out</h2>
+          {children}
+        </section>
+      )}
     </div>
   );
 }

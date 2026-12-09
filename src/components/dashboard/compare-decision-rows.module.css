@@ -11,13 +11,13 @@
   margin: 0;
   padding: 9px 12px;
   background: var(--teal-pale);
-  border-block: 1px solid #dce4dc;
+  border-block: 1px solid #dce1e4;
   font-size: 14px;
 }
 .cell {
   min-width: 0;
   padding: 12px;
-  border-inline-end: 1px solid #e2e8e1;
+  border-inline-end: 1px solid #e1e5e8;
   font-size: 15px;
   line-height: 1.45;
   overflow-wrap: anywhere;

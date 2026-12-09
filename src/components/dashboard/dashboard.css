@@ -21,7 +21,7 @@
   gap: 9px;
   margin: 30px 10px 0;
   padding: 12px 0;
-  color: #d1ddc9;
+  color: #c9d5dd;
   font-size: 11px;
   text-align: left;
 }
@@ -102,13 +102,13 @@
 
 .care-search-home .quick-search label > span {
   font-size: 13px;
-  color: #4d6054;
+  color: #4d5960;
   margin-bottom: 8px;
 }
 
 .care-search-home .quick-search label > div {
   padding-left: 12px;
-  border: 1px solid #cbd5cb;
+  border: 1px solid #cbd1d5;
   border-radius: 6px;
   background: white;
 }
@@ -120,8 +120,8 @@
   height: 48px;
   padding: 10px 12px;
   font-size: 16px;
-  color: #284b3d;
-  border: 1px solid #cbd5cb;
+  color: #17384d;
+  border: 1px solid #cbd1d5;
   border-radius: 6px;
   background: white;
 }
@@ -166,9 +166,9 @@
   gap: 16px;
   min-height: 80px;
   padding: 16px 0;
-  border-top: 1px solid #d5ddd3;
+  border-top: 1px solid #d3d9dd;
   background: none;
-  color: #365544;
+  color: #17384d;
   text-align: left;
 }
 
@@ -230,7 +230,7 @@
   justify-content: space-between;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
-  color: #365642;
+  color: #17384d;
 }
 
 .search-summary > div {
@@ -252,7 +252,7 @@
 }
 
 .search-summary small {
-  color: #5f6e61;
+  color: #5f686e;
   font-size: 14px;
 }
 
@@ -265,10 +265,10 @@
 
 .experience-category-prompt {
   padding: 16px;
-  border: 1px solid #cdd8c4;
+  border: 1px solid #c4d0d8;
   border-radius: 8px;
   margin-top: 12px;
-  background: #f5f7f0;
+  background: #f0f4f7;
 }
 
 .experience-category-prompt h2 {
@@ -282,7 +282,7 @@
 .experience-category-prompt p {
   font-size: 13px;
   line-height: 1.5;
-  color: #5f6e61;
+  color: #5f686e;
   margin: 8px 0 12px;
 }
 
@@ -297,7 +297,7 @@
   gap: 10px;
   margin-top: 12px;
   font-size: 13px;
-  color: #52694f;
+  color: #4f5f69;
 }
 
 .search-sort select {
@@ -305,10 +305,10 @@
   min-height: 44px;
   max-width: 100%;
   padding: 8px 28px 8px 10px;
-  border: 1px solid #dce4d4;
+  border: 1px solid #d5dee3;
   border-radius: 6px;
   background: white;
-  color: #284b3d;
+  color: #17384d;
   font-size: 14px;
 }
 
@@ -318,19 +318,19 @@
   gap: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: #425c38;
+  color: #17384d;
 }
 
 .search-filter-field select {
   width: 100%;
   min-width: 0;
   min-height: 48px;
-  border: 1px solid #cdd8c4;
+  border: 1px solid #c4d0d8;
   border-radius: 6px;
   background: white;
   padding: 10px;
   font-size: 14px;
-  color: #284b3d;
+  color: #17384d;
 }
 
 .comparison-entry {
@@ -339,11 +339,11 @@
   align-items: center;
   gap: 12px;
   padding: 16px;
-  border: 1px solid #d4e0da;
+  border: 1px solid #d5dbdf;
   border-radius: 10px;
-  background: #edf5f1;
+  background: #edf2f5;
   margin: 16px 0;
-  color: #284b3d;
+  color: #17384d;
 }
 
 .comparison-entry > svg {
@@ -362,7 +362,7 @@
   margin: 5px 0 0;
   font-size: 12px;
   line-height: 1.5;
-  color: #4f675c;
+  color: #4f5e67;
 }
 
 .comparison-entry .button {
@@ -382,7 +382,7 @@
 .care-search-view .results-toolbar > div:first-child > strong {
   font-size: 18px;
   font-weight: 500;
-  color: #284b3d;
+  color: #17384d;
 }
 
 .care-search-view .provider-grid {
@@ -395,9 +395,9 @@
   flex-shrink: 0;
   gap: 2px;
   padding: 3px;
-  border: 1px solid #dfe7d5;
+  border: 1px solid #d6e0e6;
   border-radius: 5px;
-  background: #fbfdf7;
+  background: #f8fafc;
 }
 
 .result-view-control label {
@@ -423,17 +423,17 @@
   width: 44px;
   height: 44px;
   border-radius: 3px;
-  color: #526745;
+  color: #455a67;
 }
 
 .result-view-control input:checked + span {
-  background: #e8f0de;
-  color: #3f5b2d;
-  box-shadow: inset 0 0 0 1px #7e9a62;
+  background: #dfe9ef;
+  color: #17384d;
+  box-shadow: inset 0 0 0 1px #62859a;
 }
 
 .result-view-control input:focus-visible + span {
-  outline: 2px solid #365529;
+  outline: 2px solid #17384d;
   outline-offset: -2px;
 }
 
@@ -458,7 +458,7 @@
   margin: 12px 0;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #f5f7f0;
+  background: #f0f4f7;
 }
 
 .care-search-view .research-search[hidden] {
@@ -468,7 +468,7 @@
 .search-evidence {
   margin: 0 0 14px;
   font-size: 14px;
-  color: #52694f;
+  color: #4f5f69;
 }
 
 .search-evidence > summary {
@@ -518,7 +518,7 @@
 .search-research-disclosure summary,
 .care-plan-suggestions summary {
   cursor: pointer;
-  color: #456333;
+  color: #17384d;
   font-weight: 600;
 }
 
@@ -531,7 +531,7 @@
   padding: 18px 20px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #f5f7f0;
+  background: #f0f4f7;
 }
 
 .search-research-content p,

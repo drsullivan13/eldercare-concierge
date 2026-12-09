@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
+import shared from "./concierge/concierge.module.css";
 
 type Assistant = "Claude" | "ChatGPT";
 type Notice = { kind: "error" | "status"; message: string };
@@ -143,21 +144,27 @@ export function FamilyAssistantAccess({
     <section
       aria-labelledby="assistant-access-title"
       aria-busy={busy}
-      style={{ marginBlock: 32 }}
+      className={shared.panel}
     >
       <h2 id="assistant-access-title">Assistant access</h2>
-      <p>
+      <p className={shared.muted}>
         Choose which assistants can use your Harbor account. You can reconnect
         an assistant later.
       </p>
       {!ACCOUNTS_ENABLED && (
-        <p>Assistant access is unavailable in this build.</p>
+        <p className={shared.muted}>
+          Assistant access is unavailable in this build.
+        </p>
       )}
-      {operation === "loading" && <p>Loading assistant access…</p>}
+      {operation === "loading" && (
+        <p className={shared.muted}>Loading assistant access…</p>
+      )}
       {assistants !== null && (
         <>
           {assistants.length === 0 ? (
-            <p>No assistants have active Harbor access.</p>
+            <p className={shared.muted}>
+              No assistants have active Harbor access.
+            </p>
           ) : (
             <ul>
               {assistants.map((assistant) => (
@@ -167,7 +174,7 @@ export function FamilyAssistantAccess({
                   </p>
                   <button
                     type="button"
-                    className="button button-outline"
+                    className={shared.secondary}
                     disabled={unavailable}
                     onClick={() => void request(assistant)}
                   >
@@ -182,7 +189,7 @@ export function FamilyAssistantAccess({
         </>
       )}
       {checkedAt && !sessionChanged && (
-        <small>
+        <small className={shared.muted}>
           Last checked at{" "}
           {checkedAt.toLocaleTimeString([], {
             hour: "numeric",
@@ -192,7 +199,7 @@ export function FamilyAssistantAccess({
       )}
       {notice && (
         <p
-          className={notice.kind === "error" ? "form-error" : "inline-notice"}
+          className={notice.kind === "error" ? shared.error : shared.muted}
           role={notice.kind === "error" ? "alert" : "status"}
         >
           {notice.message}
@@ -200,13 +207,15 @@ export function FamilyAssistantAccess({
       )}
       {sessionChanged && (
         <p>
-          <Link href="/login?next=/account">Sign in again</Link>
+          <Link className={shared.inlineLink} href="/login?next=/account">
+            Sign in again
+          </Link>
         </p>
       )}
       {ACCOUNTS_ENABLED && (
         <button
           type="button"
-          className="button button-outline"
+          className={shared.secondary}
           disabled={unavailable}
           onClick={() => void request()}
         >

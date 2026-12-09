@@ -22,7 +22,7 @@
   overscroll-behavior: contain;
   border: 0;
   background: transparent;
-  color: #203c36;
+  color: #0c2230;
 }
 
 .dashboard-notifications:not([role="region"]) {
@@ -45,9 +45,9 @@
 .dashboard-notification {
   flex: none;
   padding: 14px 16px 10px;
-  border: 1px solid #b9cbb9;
+  border: 1px solid #b9c4cb;
   border-radius: 12px;
-  background: #f8faf6;
+  background: #f6f8fa;
   box-shadow: 0 3px 12px #203c3626;
   translate: var(--toast-swipe-x, 0px) var(--toast-swipe-y, 0px);
 }
@@ -68,7 +68,7 @@
 
 .dashboard-notification-description {
   margin-top: 4px;
-  color: #425a4c;
+  color: #42515a;
   font-size: 14px;
   line-height: 1.5;
 }
@@ -85,7 +85,7 @@
   min-width: 44px;
   min-height: 44px;
   padding: 8px 14px;
-  border: 1px solid #9cad9a;
+  border: 1px solid #9aa6ad;
   border-radius: 7px;
   font: inherit;
   font-size: 14px;
@@ -93,18 +93,18 @@
 }
 
 .dashboard-notification-undo {
-  background: #203c36;
+  background: #0c2230;
   color: #fff;
 }
 
 .dashboard-notification-dismiss {
   background: transparent;
-  color: #203c36;
+  color: #0c2230;
 }
 
 .dashboard-notification:focus-visible,
 .dashboard-notification-actions button:focus-visible {
-  outline: 3px solid #537b37;
+  outline: 3px solid #37617b;
   outline-offset: 2px;
 }
 

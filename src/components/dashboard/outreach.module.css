@@ -69,7 +69,7 @@
   width: 100%;
   min-height: 44px;
   padding: 10px;
-  border: 1px solid var(--border, #d8ddd8);
+  border: 1px solid var(--border, #d8dbdd);
   border-radius: 6px;
   font: inherit;
   font-size: 16px;
@@ -79,7 +79,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--border, #d8ddd8);
+  border: 1px solid var(--border, #d8dbdd);
   border-radius: 6px;
   padding: 10px 12px;
   min-height: 44px;
@@ -89,12 +89,12 @@
 }
 
 .goals label:has(input:checked) {
-  background: #edf5f1;
-  border-color: #25665b;
+  background: #edf2f5;
+  border-color: #17384d;
 }
 
 .goals input {
-  accent-color: #25665b;
+  accent-color: #17384d;
   flex-shrink: 0;
 }
 
@@ -107,7 +107,7 @@
 .familyField :is(input, select) {
   width: 100%;
   min-height: 44px;
-  border: 1px solid var(--border, #d8ddd8);
+  border: 1px solid var(--border, #d8dbdd);
   border-radius: 6px;
   padding: 8px 12px;
   font: inherit;
@@ -120,7 +120,7 @@
   min-width: 0;
   min-height: 72px;
   max-height: 160px;
-  border: 1px solid var(--border, #d8ddd8);
+  border: 1px solid var(--border, #d8dbdd);
   border-radius: 6px;
   padding: 12px;
   font: inherit;
@@ -165,7 +165,7 @@
 .history :is(button, a, summary):focus-visible,
 .editor :is(button, input, select, textarea):focus-visible,
 .entry:focus {
-  outline: 3px solid var(--teal, #246b61);
+  outline: 3px solid var(--teal, #17384d);
   outline-offset: 4px;
 }
 
@@ -188,7 +188,7 @@
 .empty {
   padding: 16px;
   margin-top: 14px;
-  border: 1px solid var(--border, #d8ddd8);
+  border: 1px solid var(--border, #d8dbdd);
   background: var(--white, #fff);
   border-radius: 8px;
   overflow-wrap: anywhere;
@@ -232,16 +232,16 @@
 .stage {
   padding: 6px 10px;
   border-radius: 4px;
-  background: #edf5f1;
-  color: #245d52;
+  background: #edf2f5;
+  color: #17384d;
   font-size: 12px;
   font-weight: 600;
 }
 
 .stage[data-state="requested"],
 .stage[data-state="opened"] {
-  color: var(--muted, #596861);
-  background: #f2f4f1;
+  color: var(--muted, #596268);
+  background: #f1f3f4;
 }
 
 .stage[data-state="failed"] {
@@ -250,7 +250,7 @@
 }
 
 .order {
-  color: var(--muted, #596861);
+  color: var(--muted, #596268);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -258,8 +258,8 @@
 .disclaimer {
   margin: 16px 0 4px;
   padding-left: 12px;
-  border-left: 2px solid var(--line, #e4e7e1);
-  color: var(--muted, #596861);
+  border-left: 2px solid var(--line, #e1e5e7);
+  color: var(--muted, #596268);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -288,7 +288,7 @@
 .commitments {
   display: grid;
   gap: 8px;
-  border-top: 1px solid var(--line, #e4e7e1);
+  border-top: 1px solid var(--line, #e1e5e7);
   padding-top: 16px;
 }
 
@@ -298,7 +298,7 @@
 }
 
 .commitmentList li {
-  border-left: 3px solid var(--teal, #246b61);
+  border-left: 3px solid var(--teal, #17384d);
   padding: 4px 0 4px 12px;
 }
 
@@ -324,7 +324,7 @@
 .commitmentKind {
   font-size: 12px;
   font-weight: 600;
-  color: var(--teal-dark, #1b5149);
+  color: var(--teal-dark, #17384d);
 }
 
 .commitmentKind[data-kind="proposed"] {
@@ -336,13 +336,13 @@
 }
 
 .activity {
-  border-top: 1px solid var(--line, #e4e7e1);
+  border-top: 1px solid var(--line, #e1e5e7);
   padding-top: 8px;
 }
 
 .activity summary {
   align-content: center;
-  color: var(--teal-dark, #1b5149);
+  color: var(--teal-dark, #17384d);
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
@@ -359,7 +359,7 @@
 .activity time {
   display: block;
   margin-top: 4px;
-  color: var(--muted, #596861);
+  color: var(--muted, #596268);
   font-size: 12px;
 }
 
@@ -367,7 +367,7 @@
   display: inline-flex;
   align-items: center;
   width: fit-content;
-  color: var(--teal-dark, #1b5149);
+  color: var(--teal-dark, #17384d);
   text-decoration: underline;
   text-underline-offset: 3px;
   font-size: 13px;
@@ -376,7 +376,7 @@
 
 .topics {
   font-size: 13px;
-  color: var(--muted, #596861);
+  color: var(--muted, #596268);
 }
 
 .nextSteps li + li {

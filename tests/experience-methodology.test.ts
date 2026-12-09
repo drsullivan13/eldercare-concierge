@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import Methodology from "../src/app/methodology/page";
+import { MethodologyContent } from "../src/components/methodology-content";
 import { EvidenceStandards } from "../src/components/dashboard/research-standards";
 import { ExperienceExplanation } from "../src/components/experience-explanation";
 import { FamilyExperienceEvidence } from "../src/components/family-experience";
@@ -16,7 +16,7 @@ test("public research explanations retain source context without disclosing scor
     getLocationResearch("lifeplan-brooksby-village", "2026-11-12"),
   );
   const surfaces = [
-    createElement(Methodology),
+    createElement(MethodologyContent, { concierge: false }),
     createElement(EvidenceStandards),
     createElement(ExperienceExplanation, { data: detail, uid: "test" }),
     createElement(FamilyExperienceEvidence, {
