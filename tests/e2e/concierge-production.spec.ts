@@ -146,6 +146,15 @@ async function mockBackend(page: Page) {
             created_at: now,
           },
         ],
+        updates: [
+          {
+            id: "update-1",
+            kind: "received",
+            text: "Harbor received your request.",
+            body: null,
+            created_at: now,
+          },
+        ],
       };
       stored.push(view);
       return json(route, 200, view);
@@ -241,8 +250,7 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   const row = page.getByRole("link", {
     name: new RegExp(details.slice(0, 30)),
   });
-  await expect(row).toContainText("New");
-  await expect(row).toContainText("In-home care");
+  await expect(row).toContainText("Harbor got your request");
   await capture(page, "your-requests", label);
 
   expect(backend.posts).toHaveLength(1);
@@ -268,9 +276,11 @@ test("a signed-out family sends a request after logging in and finds it under Yo
 
   await row.click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(details);
-  await expect(page.getByText("Right at Home Morris & Union")).toBeVisible();
+  await expect(page.getByText("Harbor got your request")).toBeVisible();
   await expect(page.getByText("Harbor received your request.")).toBeVisible();
-  await expect(page.getByText("No appointments yet.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Next" })).toHaveCount(0);
+  await page.getByText("What you asked for").click();
+  await expect(page.getByText("Right at Home Morris & Union")).toBeVisible();
   await capture(page, "request-detail", label);
 
   await page.goto("/");

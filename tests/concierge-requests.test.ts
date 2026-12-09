@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  appointmentWhen,
   blankDraft,
   clearStoredDraft,
   draftIssue,
@@ -10,6 +11,8 @@ import {
   storeDraft,
   submitRequest,
   timingText,
+  upcomingAppointment,
+  updateDate,
   type RequestDraft,
 } from "../src/lib/concierge/requests";
 import { safeRelativeRedirect } from "../src/lib/workspace";
@@ -118,6 +121,46 @@ test("timing reads as one line", () => {
     }),
     "Weekly on Mon, Fri · 9:00 AM – 1:30 PM · from Fri, Dec 11",
   );
+});
+
+test("the next appointment is the soonest live one that has not ended", () => {
+  const appointment = (
+    id: string,
+    starts_at: string,
+    status: "proposed" | "confirmed" | "completed" | "cancelled",
+  ) => ({
+    id,
+    title: id,
+    starts_at,
+    ends_at: null,
+    location: null,
+    provider_name: null,
+    status,
+  });
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  const items = [
+    appointment("past", "2026-12-01T14:00:00Z", "confirmed"),
+    appointment("cancelled", "2026-12-10T14:00:00Z", "cancelled"),
+    appointment("later", "2026-12-20T14:00:00Z", "confirmed"),
+    appointment("soon", "2026-12-16T14:00:00Z", "proposed"),
+  ];
+  assert.equal(upcomingAppointment(items, now)?.id, "soon");
+  assert.equal(upcomingAppointment(items.slice(0, 2), now), null);
+  assert.deepEqual(
+    appointmentWhen({
+      starts_at: "2026-12-16T14:00:00Z",
+      ends_at: "2026-12-16T18:00:00Z",
+    }),
+    { day: "Wednesday, December 16", time: "9:00 AM – 1:00 PM" },
+  );
+});
+
+test("update dates follow the New York calendar", () => {
+  const now = Date.parse("2026-12-09T15:00:00Z");
+  assert.equal(updateDate("2026-12-09T05:30:00Z", now), "Today");
+  assert.equal(updateDate("2026-12-09T04:30:00Z", now), "Yesterday");
+  assert.equal(updateDate("2026-12-01T15:00:00Z", now), "Dec 1");
+  assert.equal(updateDate("2025-12-31T15:00:00Z", now), "Dec 31, 2025");
 });
 
 test("a stored draft survives sign-in and ignores damaged storage", () => {

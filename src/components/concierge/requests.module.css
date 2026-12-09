@@ -28,11 +28,10 @@
 
 .list a {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  min-height: 56px;
-  padding: 14px 0;
+  gap: 16px;
+  padding: 18px 0;
   color: var(--text);
 }
 
@@ -47,79 +46,257 @@
 
 .rowMain {
   display: grid;
-  gap: 2px;
+  justify-items: start;
+  gap: 4px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .rowTitle {
-  color: var(--accent);
   font-weight: 650;
 }
 
-.rowMain small,
-.items small {
+.rowStatus {
+  color: var(--subtle);
+}
+
+.rowStatus[data-status="waiting_on_family"] {
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--highlight);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.rowMain small {
   color: var(--subtle);
   font-size: 0.875rem;
 }
 
-.status {
-  display: inline-block;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--wash);
-  color: var(--accent);
-  font-size: 0.8125rem;
-  font-weight: 650;
+.time {
   white-space: nowrap;
 }
 
-.status[data-status="completed"],
-.status[data-status="cancelled"] {
-  color: var(--subtle);
-}
-
-.eyebrow.eyebrow {
-  margin-bottom: 10px;
-  color: var(--subtle);
-  font-weight: 600;
-}
-
-.section {
+.detail {
   display: grid;
-  gap: 8px;
-  padding-block: 16px;
-  border-top: 1px solid var(--rule);
-}
-
-.section > h2:first-child {
-  font-size: clamp(1.2rem, 2vw, 1.45rem);
-}
-
-.body {
-  white-space: pre-wrap;
+  gap: 32px;
   overflow-wrap: anywhere;
 }
 
-.items {
+.summary {
   display: grid;
-  gap: 10px;
+  gap: 6px;
+}
+
+.summary .eyebrow {
+  color: var(--subtle);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.summary .title.title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+
+.summary .sentence {
+  margin-top: 14px;
+  font-size: clamp(2.25rem, 6vw, 3.5rem);
+  font-weight: 620;
+  line-height: 1.06;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.progress {
+  display: grid;
+  gap: 8px;
+  color: var(--subtle);
+  font-size: 0.875rem;
+}
+
+.progress ol {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.items li {
+.progress li {
   display: grid;
-  gap: 2px;
+  align-content: start;
+  gap: 8px;
+  line-height: 1.3;
 }
 
-@media (max-width: 560px) {
-  .list a {
-    grid-template-columns: minmax(0, 1fr) auto;
+.progress li::before {
+  content: "";
+  height: 8px;
+  border-radius: 999px;
+  background: var(--rule);
+}
+
+.progress span {
+  padding-right: 8px;
+  text-wrap: balance;
+}
+
+.progress li[data-reached] {
+  color: var(--text);
+}
+
+.progress li[data-reached]::before {
+  background: var(--accent);
+}
+
+.progress li[aria-current="step"] {
+  font-weight: 650;
+}
+
+.progress li[aria-current="step"]:not([data-finished])::before {
+  background: var(--highlight);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.next {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: clamp(20px, 4vw, 28px);
+  border-radius: 20px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.next > h2:first-child {
+  margin-bottom: 8px;
+  color: var(--highlight);
+  font-size: 0.875rem;
+  letter-spacing: 0;
+}
+
+.next h3 {
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+
+.next .when {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.next .place {
+  opacity: 0.82;
+}
+
+.next .chip {
+  margin-top: 12px;
+  padding: 4px 12px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.next .chip[data-status="confirmed"] {
+  border-color: var(--highlight);
+  background: var(--highlight);
+  color: var(--text);
+}
+
+.updates > h2:first-child {
+  margin-bottom: 6px;
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+
+.updates ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.updates li {
+  display: grid;
+  gap: 2px;
+  padding-block: 14px;
+}
+
+.updates li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.updates time {
+  color: var(--subtle);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.updates li.message {
+  gap: 6px;
+  margin-block: 8px;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--wash);
+}
+
+.updates li.message + li {
+  border-top: 0;
+}
+
+.updates .from {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.body {
+  white-space: pre-wrap;
+}
+
+.asked {
+  border-block: 1px solid var(--rule);
+}
+
+.asked summary {
+  min-height: 56px;
+  padding-block: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.asked dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 20px;
+  margin: 16px 0 20px;
+}
+
+.asked dt {
+  color: var(--subtle);
+}
+
+.asked dd {
+  margin: 0;
+}
+
+@media (max-width: 350px) {
+  .progress {
+    font-size: 0.8125rem;
   }
 
-  .list a > svg {
-    display: none;
+  .progress ol {
+    gap: 4px;
+  }
+
+  .progress span {
+    padding-right: 0;
   }
 }

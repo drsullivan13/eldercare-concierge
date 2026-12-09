@@ -41,7 +41,7 @@ type StaffAppointment = RequestView["appointments"][number] & {
 };
 type StaffRequestDetail = Omit<
   RequestView,
-  "notes" | "events" | "appointments"
+  "notes" | "events" | "appointments" | "updates"
 > & {
   details_excerpt: string;
   request_hash: string;

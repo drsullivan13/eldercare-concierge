@@ -58,7 +58,17 @@ export type RequestView = RequestSummary & {
   appointments: Appointment[];
   notes: { id: string; body: string; created_at: string }[];
   events: { id: string; kind: string; summary: string; created_at: string }[];
+  /** The family timeline, oldest first. `text` is already family copy. */
+  updates: RequestUpdate[];
   replayed?: boolean;
+};
+
+type RequestUpdate = {
+  id: string;
+  kind: "received" | "status" | "message" | "appointment";
+  text: string;
+  body: string | null;
+  created_at: string;
 };
 
 export type CuratedProvider = {
@@ -97,6 +107,88 @@ export const statusLabels: Record<RequestStatus, string> = {
   completed: "Completed",
   cancelled: "Cancelled",
 };
+
+/** What the family reads about where a request stands. */
+export const statusSentences: Record<RequestStatus, string> = {
+  new: "Harbor got your request",
+  in_progress: "Harbor is working on it",
+  waiting_on_family: "Harbor needs something from you",
+  waiting_on_provider: "Waiting to hear back from a provider",
+  scheduled: "You’re scheduled",
+  completed: "All done",
+  cancelled: "Cancelled",
+};
+
+export const progressSteps = ["Received", "Working on it", "Scheduled", "Done"];
+
+/** Index of the current step in `progressSteps`; null once cancelled. */
+export function progressStep(status: RequestStatus) {
+  return {
+    new: 0,
+    in_progress: 1,
+    waiting_on_family: 1,
+    waiting_on_provider: 1,
+    scheduled: 2,
+    completed: 3,
+    cancelled: null,
+  }[status];
+}
+
+/** The soonest proposed or confirmed appointment that has not ended. */
+export function upcomingAppointment(appointments: Appointment[], now: number) {
+  return (
+    appointments
+      .filter(
+        ({ status, starts_at, ends_at }) =>
+          (status === "proposed" || status === "confirmed") &&
+          Date.parse(ends_at ?? starts_at) >= now,
+      )
+      .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))[0] ??
+    null
+  );
+}
+
+function eastern(options: Intl.DateTimeFormatOptions) {
+  return new Intl.DateTimeFormat("en-US", {
+    ...options,
+    timeZone: "America/New_York",
+  });
+}
+
+/** An appointment's day and hours in America/New_York. */
+export function appointmentWhen({
+  starts_at,
+  ends_at,
+}: Pick<Appointment, "starts_at" | "ends_at">) {
+  const day = eastern({ weekday: "long", month: "long", day: "numeric" });
+  const clockTime = eastern({ hour: "numeric", minute: "2-digit" });
+  const start = new Date(starts_at);
+  return {
+    day: day.format(start),
+    time: ends_at
+      ? `${clockTime.format(start)} – ${clockTime.format(new Date(ends_at))}`
+      : clockTime.format(start),
+  };
+}
+
+/** "Today", "Yesterday" or a short date, by the America/New_York calendar. */
+export function updateDate(value: string, now: number) {
+  const key = eastern({ year: "numeric", month: "numeric", day: "numeric" });
+  const date = new Date(value);
+  const today = new Date(key.format(now));
+  const days = Math.round(
+    (today.getTime() - new Date(key.format(date)).getTime()) / 86_400_000,
+  );
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return eastern({
+    month: "short",
+    day: "numeric",
+    ...(key.format(date).endsWith(String(today.getFullYear()))
+      ? {}
+      : { year: "numeric" }),
+  }).format(date);
+}
 
 export function categoryLabel(category: RequestCategory) {
   return categories.find(({ id }) => id === category)?.label ?? category;
