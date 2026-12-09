@@ -184,6 +184,9 @@ textarea.input {
 .appointments li + li {
   border-top: 1px solid var(--admin-line, #e3e8eb);
 }
+.appointments li > button {
+  flex-shrink: 0;
+}
 .appointmentBody {
   display: grid;
   gap: 5px;
