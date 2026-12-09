@@ -1,0 +1,36 @@
+.add {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  margin-bottom: 20px;
+  border: 1px solid var(--admin-line);
+  border-radius: 10px;
+  background: var(--admin-card);
+}
+.row {
+  display: flex;
+  gap: 10px;
+}
+.row button {
+  flex-shrink: 0;
+}
+.add p {
+  margin: 0;
+}
+/* A family row stays on one line; only the address wraps. */
+.family.family {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.warning {
+  padding-bottom: 20px;
+  overflow-wrap: anywhere;
+}
+.none {
+  color: var(--admin-muted);
+}
+@media (max-width: 480px) {
+  .row {
+    flex-direction: column;
+  }
+}

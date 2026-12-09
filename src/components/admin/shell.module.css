@@ -90,10 +90,15 @@
 .teamNavigation {
   margin-top: 28px;
 }
-.shell[data-team="true"] {
+.teamNavigation nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.shell[data-page="true"] {
   grid-template-columns: 232px minmax(0, 1fr);
 }
-.teamPane {
+.pagePane {
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -112,7 +117,7 @@
 .navItem svg {
   flex-shrink: 0;
 }
-.navItem:first-child {
+.navigation > .navItem:first-child {
   margin-bottom: 16px;
 }
 .navLabel {
@@ -324,7 +329,7 @@
   outline-offset: 2px;
 }
 @media (min-width: 768px) and (max-width: 1179px) {
-  .shell[data-team="true"] {
+  .shell[data-page="true"] {
     grid-template-columns: 64px minmax(0, 1fr);
   }
   .shell {
@@ -368,7 +373,7 @@
   }
 }
 @media (max-width: 767px) {
-  .shell[data-team="true"] {
+  .shell[data-page="true"] {
     grid-template-columns: minmax(0, 1fr);
   }
   .shell {
