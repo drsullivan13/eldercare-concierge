@@ -12,7 +12,7 @@ import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 const geist = Geist({ subsets: ["latin"], weight: ["400", "500", "600"] });
 
 export const metadata: Metadata = {
-  title: "Staff workspace · Harbor",
+  title: "Harbor Desk",
   robots: { index: false, follow: false },
 };
 
