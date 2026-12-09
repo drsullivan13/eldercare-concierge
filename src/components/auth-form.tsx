@@ -41,7 +41,11 @@ const copy = {
   },
 };
 
-type AuthFormProps = { initialError?: string; consultationOffice?: string } & (
+type AuthFormProps = {
+  initialError?: string;
+  initialEmail?: string;
+  consultationOffice?: string;
+} & (
   | { mode: "reset"; userId: string; next?: string }
   | { mode: "signup" | "login" | "forgot"; next?: string; userId?: never }
 );
@@ -49,6 +53,7 @@ type AuthFormProps = { initialError?: string; consultationOffice?: string } & (
 export function AuthForm({
   mode,
   initialError,
+  initialEmail,
   next,
   userId,
   consultationOffice,
@@ -69,7 +74,7 @@ export function AuthForm({
     ? `/login?next=${encodeURIComponent(destination)}`
     : "/login";
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail ?? "");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [visible, setVisible] = useState(false);

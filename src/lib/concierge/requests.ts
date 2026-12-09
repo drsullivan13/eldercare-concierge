@@ -301,6 +301,7 @@ export class RequestError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -324,7 +325,9 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
       "Harbor couldn’t be reached. Check your connection and try again.",
     );
   }
-  if (!response.ok)
+  if (!response.ok) {
+    // A proxy error may not be JSON; the status alone still explains it.
+    const body: unknown = await response.json().catch(() => null);
     throw new RequestError(
       response.status,
       response.status === 401
@@ -332,7 +335,9 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
         : response.status === 404
           ? "Harbor couldn’t find that request."
           : "Harbor couldn’t complete that just now. Please try again.",
+      (body as { code?: string } | null)?.code,
     );
+  }
   return (await response.json()) as T;
 }
 

@@ -31,6 +31,7 @@ import {
 import { useAccount } from "@/lib/concierge/use-account";
 import { ConciergeFrame } from "./frame";
 import { conciergeSendReturn } from "./paths";
+import { ConciergeSignOut } from "./sign-out";
 import { TimingField } from "./timing-field";
 import shared from "./concierge.module.css";
 import styles from "./home.module.css";
@@ -188,6 +189,8 @@ function RequestForm({
   );
   const [issue, setIssue] = useState("");
   const [busy, setBusy] = useState(false);
+  const [uninvited, setUninvited] = useState(false);
+  const inviteRef = useRef<HTMLHeadingElement>(null);
   const resumed = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const askRef = useRef<HTMLTextAreaElement>(null);
@@ -267,6 +270,13 @@ function RequestForm({
       setBusy(false);
       if (error instanceof RequestError && error.status === 401)
         return signIn("login");
+      if (error instanceof RequestError && error.code === "not_invited") {
+        // Kept as "send", so signing in with the invited email delivers it.
+        storeDraft(window.localStorage, pending, true);
+        flushSync(() => setUninvited(true));
+        reveal(inviteRef.current);
+        return;
+      }
       setIssue(
         error instanceof RequestError
           ? error.message
@@ -303,7 +313,25 @@ function RequestForm({
       onSubmit={submit}
       aria-busy={busy}
     >
-      {step === "ask" ? (
+      {uninvited ? (
+        <div className={`${styles.step} ${styles.invite}`}>
+          <h2 ref={inviteRef} tabIndex={-1}>
+            Harbor is invite-only for now
+          </h2>
+          <p>
+            We’re opening Harbor to a small circle of families in North Jersey.
+            If someone from Harbor invited you, sign in with the email they
+            used.
+          </p>
+          <ConciergeSignOut
+            className={styles.send}
+            returnTo={`/login?next=${encodeURIComponent(conciergeSendReturn)}`}
+            keepDraft
+          >
+            Sign in with a different email
+          </ConciergeSignOut>
+        </div>
+      ) : step === "ask" ? (
         <div key="ask" className={`${styles.step} ${styles.ask}`}>
           <label className={styles.askLabel} htmlFor="harbor-request">
             What do you need?

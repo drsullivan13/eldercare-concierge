@@ -87,6 +87,24 @@
   font-size: 0.9375rem;
 }
 
+.invite {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: clamp(32px, 6vw, 64px) clamp(20px, 4vw, 48px);
+  text-align: center;
+}
+
+.invite p {
+  max-width: 46ch;
+  color: var(--subtle);
+  text-wrap: pretty;
+}
+
+.invite .send {
+  margin-top: 8px;
+}
+
 .section {
   display: grid;
   gap: 8px;

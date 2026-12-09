@@ -204,6 +204,16 @@ test("send posts JSON to the proxy and reports a signed-out session", async (t) 
   assert.equal(calls[0].init.method, "POST");
   assert.deepEqual(JSON.parse(String(calls[0].init.body)), body);
 
+  status = 403;
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ code: "not_invited" }, { status }),
+  );
+  await assert.rejects(
+    submitRequest(body),
+    (error) => error instanceof RequestError && error.code === "not_invited",
+  );
+  t.mock.method(globalThis, "fetch", async () => Response.json({}, { status }));
+
   status = 401;
   await assert.rejects(
     submitRequest(body),
