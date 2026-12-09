@@ -64,6 +64,11 @@
   gap: 8px;
   margin-top: 10px;
 }
+.stale {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--admin-muted, #5b6b76);
+}
 .scroll {
   overflow-y: auto;
   overscroll-behavior: contain;
