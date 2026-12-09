@@ -89,7 +89,11 @@ export function RequestRail({
             <Button
               render={
                 <a
-                  href={`mailto:${encodeURIComponent(request.family.email)}`}
+                  href={mailtoHref(
+                    `Your Harbor request: ${requestDisplayTitle(request.title, request.details)}`,
+                    "",
+                    request.family.email,
+                  )}
                 />
               }
             >

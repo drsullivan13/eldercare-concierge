@@ -1062,7 +1062,13 @@ test("internal notes and family messages keep their visibility with Command-Ente
     exact: true,
   });
   await internal.fill("Synthetic internal handoff, not for the family.");
+  await expect(
+    composer.getByRole("button", { name: "Save internal note" }),
+  ).toBeVisible();
   await composer.getByRole("tab", { name: "Message to family" }).click();
+  await expect(
+    composer.getByRole("button", { name: "Send to family" }),
+  ).toBeVisible();
   await composer
     .getByRole("textbox", { name: "Message to family" })
     .fill("Synthetic family update: we are finding morning help.");

@@ -9,9 +9,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import {
   ArrowLeft,
-  ArrowUpRight,
   CalendarDays,
-  Check,
   CircleDot,
   Inbox,
   LockKeyhole,
@@ -668,7 +666,7 @@ function NoteComposer({
               <div className={styles.composeFooter}>
                 <p className={styles.hint} id={`note-hint-${value}`}>
                   {value === "family"
-                    ? "The family will see this on their request."
+                    ? "The family will see this in Harbor and get notified."
                     : "Only the Harbor team can see this."}
                 </p>
                 <Button
@@ -676,9 +674,17 @@ function NoteComposer({
                   className={`${styles.button} ${styles.send}`}
                   disabled={sending || !drafts[value].trim()}
                 >
-                  <Check size={14} aria-hidden="true" />
-                  {sending ? "Saving…" : "Post"}
-                  <ArrowUpRight size={13} aria-hidden="true" />
+                  {value === "family" ? (
+                    <>
+                      <Send size={14} aria-hidden="true" />
+                      {sending ? "Sending…" : "Send to family"}
+                    </>
+                  ) : (
+                    <>
+                      <LockKeyhole size={14} aria-hidden="true" />
+                      {sending ? "Saving…" : "Save internal note"}
+                    </>
+                  )}
                 </Button>
               </div>
             </form>
