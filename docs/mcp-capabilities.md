@@ -55,7 +55,6 @@ Scope consent is not consent for an external action. Before a booking, show the 
 ## Browser-only and configuration boundaries
 
 - **Browser sign-in, account settings and approvals:** Signup, recovery and credential changes are website auth flows. Initial OAuth consent and first-week grant approval require the family in the browser. A connected OAuth account can prepare a consultation ticket without opening a review link.
-- **Browser data and UI:** Demo storage and its explicit import, dashboard comparison and plan download, the coverage CSV, and legacy voice rehearsal launch/history are not MCP tools. Demo data lives in the browser, and rehearsal records are simulation, not provider evidence.
 - **Direct office intake and unsupported schedulers:** Use the selected-office review page, published phone/callback options or the agency's own calendar when there is no supported integration. A link is not permission to submit arbitrary forms, call or message offices. Live preview and managed booking require per-office Calendly or HighLevel configuration; phone booking requires the configured office, Twilio carrier, callback origin and invitation setup. Phone preview cannot list live slots. Public-form booking is limited to supported offices and needs its configured booking integration to fulfill the queued request.
 - **Not available through MCP:** There is no generic live care inventory, cancellation/rescheduling, payment, enrollment or confirmed care start. A consultation is not admission, staffing or a first-week care schedule.
 

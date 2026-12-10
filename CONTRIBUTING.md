@@ -1,6 +1,6 @@
 # Working on Harbor
 
-Start with [the architecture map](docs/architecture.md) and [domain terms](GLOSSARY.md). The [documentation index](docs/README.md) links to scoring policy, data provenance and operations.
+Start with [the architecture map](docs/architecture.md) and [domain terms](GLOSSARY.md). The [documentation index](docs/README.md) links to the rest.
 
 ## Local workflow
 
@@ -11,7 +11,7 @@ bun install
 bun run dev
 ```
 
-Provider research works without secrets. Accounts are off by default, so the dashboard opens the browser-local demo at `/dashboard?demo=1`. Do not turn on accounts just to test care search. To work on the account flow, follow "Enable accounts" in the README; account workspaces are stored per user in Supabase, separate from demo storage.
+Set `HARBOR_BACKEND_URL` to a Harbor backend. Accounts are off by default; to work on sign-in or requests, follow "Enable accounts" in the README.
 
 Install Bun for local hooks, then run `bunx --no-install lefthook install` from the checkout after `bun install`. On commit, Harbor formats staged files with Prettier and runs Oxlint on staged JavaScript and TypeScript. Oxlint prints agent-format diagnostics and treats warnings as failures. The hook uses the locked project tools and preserves unstaged edits.
 
@@ -31,7 +31,7 @@ PLAYWRIGHT_START_SERVER=1 bun run test:e2e
 
 Stop any server using `.next` before rebuilding it. Playwright uses system Chromium when available; otherwise install its browser with `bunx --no-install playwright install chromium`. Use Node 24 for these local checks.
 
-Run focused tests while changing a module, then the complete relevant checks at integration. Tests should exercise behavior through a module's interface: search results, score exclusions, exported plans, request recovery and actual user actions. Avoid tests that merely repeat implementation details.
+Run focused tests while changing a module, then the complete relevant checks at integration. Tests should exercise behavior through a module's interface: request drafts and sends, Desk mutations, auth redirects and actual user actions. Avoid tests that merely repeat implementation details.
 
 ## Vercel deployments
 
@@ -39,27 +39,11 @@ Vercel builds production from `main`. Push to a `preview/<name>` branch when a h
 
 ## Code organization
 
-- Keep search requests, workspace persistence and provider evidence separate. A view should not need to know how local storage or a score calculation works.
+- Keep business rules in the backend. The site renders, validates input at the form, and calls `/api`.
 - Prefer a small interface that owns a complete job. Do not extract a wrapper solely to shorten a file or introduce a generic framework for one caller.
-- Export only declarations used outside their file. Knip checks routes, browser tests, standalone scripts and the Deno worker; its configuration explains the one Deno protocol exception.
-- Keep domain types and display constants independent of the large server-side research snapshots. Use type-only imports when a browser module needs only a type.
+- Export only declarations used outside their file. Knip checks routes, browser tests and standalone scripts.
 - Use existing CSS rules and component styles deliberately; avoid stacking contradictory overrides to fix one screen size.
-- Keep data provenance. Generated JSON is an output of reviewed inputs, not a place to patch a rating or address directly.
-
-## Data changes
-
-The offline rebuilds are independent commands:
-
-```sh
-python scripts/prepare-data.py
-python scripts/prepare-inspections.py
-python scripts/prepare-home-health.py
-python scripts/prepare-location-research.py
-```
-
-Review the resulting diff. A formatting or architecture change should not alter these snapshots. Prettier excludes `src/data/` and retained `research/` files so formatting cannot invalidate source hashes. A research update should retain the source, date, exact provider or care unit, and exclusions. The registry seed preserves existing database rows; it is not a synchronization command.
-
-Consumer experience scores, CMS clinical evidence and selected social accounts have different meanings. Keep their labels and calculations separate. Missing evidence stays missing. Do not hide abuse, special-focus or admission warnings when simplifying the interface.
+- Keep provider evidence meaning intact: ratings, sources and warnings shown on Providers come from the backend unchanged. Missing evidence stays missing.
 
 ## Engineering skills
 
