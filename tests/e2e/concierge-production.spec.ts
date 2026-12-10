@@ -334,15 +334,7 @@ test("the preview inbox is gone", async ({ page }) => {
   expect(response?.status()).toBe(404);
 });
 
-test("reaches the care workspace and sign-in routes without credentials", async ({
-  page,
-}) => {
-  await page.goto("/");
-
-  await page.getByRole("link", { name: /care workspace/i }).click();
-  await expect(page).toHaveURL(/\/(dashboard|login)([?#]|$)/);
-  await expect(page.getByRole("heading").first()).toBeVisible();
-
+test("reaches sign-in without credentials", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/login\?next=\/requests$/);

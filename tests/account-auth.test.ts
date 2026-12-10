@@ -12,7 +12,6 @@ const publicEnv = {
   "process.env.NEXT_PUBLIC_ENABLE_ACCOUNTS": '"true"',
   "process.env.NEXT_PUBLIC_SUPABASE_URL": '"https://auth.harbor.test"',
   "process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": '"public-test-key"',
-  "process.env.NEXT_PUBLIC_VERCEL_ENV": "undefined",
 };
 
 type Harness = {
@@ -239,7 +238,7 @@ test("recovery requests conceal account existence and use the PKCE callback", as
   }
 });
 
-test("login and signup preserve safe destinations, generic errors and demo access", async () => {
+test("login and signup preserve safe destinations and generic errors", async () => {
   const browser = await chromium.launch({
     ...chromiumLaunchOptions,
     headless: true,
@@ -247,9 +246,6 @@ test("login and signup preserve safe destinations, generic errors and demo acces
   try {
     const page = await browser.newPage();
     await mount(page, "login", "//foreign.example");
-    await expect(
-      page.getByRole("link", { name: "Explore the demo" }),
-    ).toHaveAttribute("href", "/dashboard?demo=1");
     await expect(
       page.getByRole("link", { name: "Forgot your password?" }),
     ).toHaveAttribute("href", "/forgot-password");
@@ -268,7 +264,7 @@ test("login and signup preserve safe destinations, generic errors and demo acces
     await page.getByRole("button", { name: "Log in", exact: true }).click();
     await page.waitForFunction(() => window.__accountTest.paths.length === 1);
     assert.deepEqual(await page.evaluate(() => window.__accountTest.paths), [
-      "/dashboard",
+      "/",
     ]);
     await mount(page, "login");
     await page.getByLabel("Email address").fill("family@example.test");
@@ -300,7 +296,7 @@ test("login and signup preserve safe destinations, generic errors and demo acces
       page.getByRole("button", { name: "Log in", exact: true }),
     ).toBeDisabled();
     await expect(
-      page.getByRole("link", { name: "Explore the demo" }),
+      page.getByText("Account access is temporarily unavailable."),
     ).toBeVisible();
   } finally {
     await browser.close();
@@ -478,7 +474,6 @@ async function serverModule(
   flag = "true",
   url = publicEnv["process.env.NEXT_PUBLIC_SUPABASE_URL"],
   key = publicEnv["process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"],
-  vercelEnv = publicEnv["process.env.NEXT_PUBLIC_VERCEL_ENV"],
 ) {
   globalThis.__authServer = {
     method: "recovery",
@@ -517,7 +512,6 @@ async function serverModule(
       "process.env.NEXT_PUBLIC_ENABLE_ACCOUNTS": JSON.stringify(flag),
       "process.env.NEXT_PUBLIC_SUPABASE_URL": url,
       "process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": key,
-      "process.env.NEXT_PUBLIC_VERCEL_ENV": vercelEnv,
     },
     plugins: [mocks(true)],
   });
@@ -529,7 +523,11 @@ async function serverModule(
   );
   return loaded.exports as {
     enabled: boolean;
-    account(): Promise<{ props: { children: { props: { email: string } }[] } }>;
+    account(): Promise<{
+      props: {
+        children: { props: { children: { props: { email: string } }[] } };
+      };
+    }>;
     reset(options?: {
       searchParams: Promise<{ return?: string }>;
     }): Promise<{ props: { userId: string; next?: string } }>;
@@ -551,7 +549,7 @@ test("account and reset routes require verified users and a complete enabled con
   await assert.rejects(routes.reset(), /forgot-password/);
   globalThis.__authServer.method = "recovery";
   assert.equal(
-    (await routes.account()).props.children[1].props.email,
+    (await routes.account()).props.children.props.children[1].props.email,
     "family@example.test",
   );
   for (const failure of ["missing", "error", "offline"]) {
@@ -573,7 +571,7 @@ test("account and reset routes require verified users and a complete enabled con
         searchParams: Promise.resolve({ next: "//foreign.example" }),
       })
     ).props.next,
-    "/dashboard",
+    "/",
   );
   assert.equal(
     (
@@ -589,19 +587,19 @@ test("account and reset routes require verified users and a complete enabled con
     await serverModule("true", undefined, '""'),
   ]) {
     assert.equal(disabled.enabled, false);
-    await assert.rejects(disabled.account(), /REDIRECT \/dashboard\?demo=1/);
-    await assert.rejects(disabled.reset(), /REDIRECT \/dashboard\?demo=1/);
+    await assert.rejects(disabled.account(), /^Error: REDIRECT \/$/);
+    await assert.rejects(disabled.reset(), /^Error: REDIRECT \/$/);
     await assert.rejects(
       disabled.login({ searchParams: Promise.resolve({}) }),
-      /REDIRECT \/dashboard\?demo=1/,
+      /^Error: REDIRECT \/$/,
     );
     await assert.rejects(
       disabled.signup({ searchParams: Promise.resolve({}) }),
-      /REDIRECT \/dashboard\?demo=1/,
+      /^Error: REDIRECT \/$/,
     );
     await assert.rejects(
       disabled.forgot({ searchParams: Promise.resolve({}) }),
-      /REDIRECT \/dashboard\?demo=1/,
+      /^Error: REDIRECT \/$/,
     );
   }
 });
@@ -623,7 +621,7 @@ test("callback preserves PKCE cookie writes, no-store headers and safe recovery 
     assert.equal(response.status, 303);
     assert.equal(
       response.headers.get("location"),
-      next === "/account" || next === "/reset-password" ? next : "/dashboard",
+      next === "/account" || next === "/reset-password" ? next : "/",
     );
     assert.equal(response.headers.get("cache-control"), "private, no-store");
     assert.equal(response.headers.get("pragma"), "no-cache");
@@ -655,12 +653,7 @@ test("callback preserves PKCE cookie writes, no-store headers and safe recovery 
 });
 
 test("concierge recovery returns to the request after a verified recovery session", async () => {
-  const routes = await serverModule(
-    "true",
-    undefined,
-    undefined,
-    '"production"',
-  );
+  const routes = await serverModule();
   const reset = { searchParams: Promise.resolve({ return: "concierge" }) };
   assert.equal((await routes.reset(reset)).props.next, "/?send=1");
 

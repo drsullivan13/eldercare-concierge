@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
 import { createClient } from "@/lib/supabase/server";
-import { conciergeMode } from "@/lib/concierge/config";
 import {
   conciergeForgotPath,
   conciergeSendReturn,
@@ -13,9 +12,8 @@ export default async function Page({
 }: {
   searchParams?: Promise<{ return?: string }>;
 } = {}) {
-  if (!ACCOUNTS_ENABLED) redirect("/dashboard?demo=1");
-  const concierge =
-    conciergeMode() === "local" && (await searchParams)?.return === "concierge";
+  if (!ACCOUNTS_ENABLED) redirect("/");
+  const concierge = (await searchParams)?.return === "concierge";
   const failed = concierge
     ? `${conciergeForgotPath}&error=recovery_session`
     : "/forgot-password?error=recovery_session";

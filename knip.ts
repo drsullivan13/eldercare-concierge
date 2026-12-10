@@ -7,14 +7,7 @@ const config: KnipConfig = {
     "tests/*.test.ts",
     // The admin E2E tests spawn this fixture dynamically.
     "tests/fixtures/admin-server.ts",
-    "scripts/capture-preview.mjs",
     "scripts/check-accessibility.mjs",
-    "scripts/check-hosted.mjs",
-    "scripts/check-location-research.mjs",
-    "scripts/import-research.ts",
-    "scripts/office-evidence-review.ts",
-    "scripts/release-activated-insights-office-directory.ts",
-    "scripts/release-home-care-office-identifiers.ts",
   ],
   project: [
     "*.{ts,mjs}",

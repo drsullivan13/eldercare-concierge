@@ -3,12 +3,10 @@ import { useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ArrowLeft, CheckCircle2, Eye, EyeOff } from "lucide-react";
-import { Brand } from "./brand";
 import { ConciergeFrame } from "./concierge/frame";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
-import { safeRelativeRedirect } from "@/lib/workspace";
-import { conciergeMode } from "@/lib/concierge/config";
+import { safeRelativeRedirect } from "@/lib/safe-redirect";
 import {
   conciergeForgotPath,
   conciergeRecoveryPath,
@@ -44,7 +42,6 @@ const copy = {
 type AuthFormProps = {
   initialError?: string;
   initialEmail?: string;
-  consultationOffice?: string;
 } & (
   | { mode: "reset"; userId: string; next?: string }
   | { mode: "signup" | "login" | "forgot"; next?: string; userId?: never }
@@ -56,16 +53,13 @@ export function AuthForm({
   initialEmail,
   next,
   userId,
-  consultationOffice,
 }: AuthFormProps) {
   const router = useRouter();
   const signup = mode === "signup";
   const forgot = mode === "forgot";
   const reset = mode === "reset";
   const destination = safeRelativeRedirect(next);
-  const local = conciergeMode() === "local";
-  const conciergeSend = local && destination === conciergeSendReturn;
-  const concierge = local;
+  const conciergeSend = destination === conciergeSendReturn;
   const resetDestination = conciergeSend
     ? encodeURIComponent(conciergeRecoveryPath)
     : "/reset-password";
@@ -161,98 +155,24 @@ export function AuthForm({
     }
   }
   // Inside the concierge frame the page already has a <main> landmark.
-  const Main = concierge ? "div" : "main";
   const page = (
-    <div
-      className={
-        concierge
-          ? "auth-page consultation-auth concierge-auth"
-          : consultationOffice
-            ? "auth-page consultation-auth"
-            : "auth-page"
-      }
-    >
-      {!consultationOffice && !concierge && (
-        <aside className="auth-story">
-          <Brand dark />
-          <div>
-            <span className="eyebrow">A LITTLE MORE CLARITY</span>
-            <h1>
-              Good care starts <br />
-              with better <br />
-              <em>questions.</em>
-            </h1>
-            <p>
-              A place to understand your options, keep the details straight, and
-              move forward together.
-            </p>
-            <div className="auth-lines" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </div>
-          </div>
-          <span className="auth-location">CARE RESEARCH · EARLY ACCESS</span>
-        </aside>
-      )}
-      <Main className="auth-main">
-        {consultationOffice ? (
-          <Brand />
-        ) : (
-          <Link href="/" className="text-link muted">
-            <ArrowLeft size={16} />{" "}
-            {conciergeSend ? "Back to your request" : "Back to Harbor"}
-          </Link>
-        )}
+    <div className="auth-page consultation-auth concierge-auth">
+      <div className="auth-main">
+        <Link href="/" className="text-link muted">
+          <ArrowLeft size={16} />{" "}
+          {conciergeSend ? "Back to your request" : "Back to Harbor"}
+        </Link>
         <div className="auth-card">
-          {consultationOffice ? (
-            <header className="consultation-auth-header">
-              <span className="eyebrow">Your consultation</span>
-              <h1>{consultationOffice}</h1>
-              {!sent && (
-                <>
-                  <p>
-                    {signup
-                      ? "Create an account to review your request with Harbor."
-                      : "Sign in to review your request with Harbor."}
-                  </p>
-                  <nav aria-label="Account options">
-                    <Link
-                      href={`/login?next=${encodeURIComponent(destination)}`}
-                      aria-current={signup ? undefined : "page"}
-                    >
-                      Sign in
-                    </Link>
-                    <Link
-                      href={`/signup?next=${encodeURIComponent(destination)}`}
-                      aria-current={signup ? "page" : undefined}
-                    >
-                      Create an account
-                    </Link>
-                  </nav>
-                </>
-              )}
-            </header>
-          ) : concierge ? (
-            <header className="consultation-auth-header">
-              <h1>
-                {mode === "login" ? "Sign in to Harbor" : copy[mode].title}
-              </h1>
-              <p>
-                {conciergeSend && (mode === "login" || signup)
-                  ? "Harbor sends your request as soon as you’re signed in."
-                  : mode === "login"
-                    ? "See your requests and their status."
-                    : copy[mode].description}
-              </p>
-            </header>
-          ) : (
-            <>
-              <span className="eyebrow">YOUR CARE WORKSPACE</span>
-              <h2>{copy[mode].title}</h2>
-              <p>{copy[mode].description}</p>
-            </>
-          )}
+          <header className="consultation-auth-header">
+            <h1>{mode === "login" ? "Sign in to Harbor" : copy[mode].title}</h1>
+            <p>
+              {conciergeSend && (mode === "login" || signup)
+                ? "Harbor sends your request as soon as you’re signed in."
+                : mode === "login"
+                  ? "See your requests and their status."
+                  : copy[mode].description}
+            </p>
+          </header>
           {sent ? (
             <div className="confirmation" role="status">
               <CheckCircle2 size={32} />
@@ -261,7 +181,7 @@ export function AuthForm({
                 {reset
                   ? conciergeSend
                     ? "Your new password is saved. You can return to your request."
-                    : "Your new password is saved. You can return to your workspace."
+                    : "Your new password is saved. You can return to Harbor."
                   : forgot
                     ? "If an account can receive a reset email at that address, a link will arrive shortly. Open it in this browser. Check your spam folder too."
                     : "If this address needs confirmation, an email will arrive shortly. Open the link in this browser. If you already have an account, sign in instead."}
@@ -277,7 +197,7 @@ export function AuthForm({
                 {reset
                   ? conciergeSend
                     ? "Return to your request"
-                    : "Back to workspace"
+                    : "Back to Harbor"
                   : "Back to sign in"}
               </Link>
             </div>
@@ -366,9 +286,7 @@ export function AuthForm({
                 )}
                 {!configured && (
                   <div className="inline-notice">
-                    {consultationOffice
-                      ? "Account access is temporarily unavailable."
-                      : "Account sign-in is being connected. You can explore the working demo now; its plan stays in this browser."}
+                    Account access is temporarily unavailable.
                   </div>
                 )}
                 <button
@@ -384,48 +302,29 @@ export function AuthForm({
                   <Link href={forgotPath}>Forgot your password?</Link>
                 </p>
               )}
-              {!consultationOffice &&
-                (reset ? (
-                  <p className="auth-switch">
-                    <Link href={forgotPath}>Request a new reset link</Link>
-                  </p>
-                ) : forgot ? (
-                  <p className="auth-switch">
-                    <Link href={loginPath}>Back to sign in</Link>
-                  </p>
-                ) : (
-                  <p className="auth-switch">
-                    {signup ? "Already have an account?" : "New to Harbor?"}{" "}
-                    <Link
-                      href={`${signup ? "/login" : "/signup"}?next=${encodeURIComponent(destination)}`}
-                    >
-                      {signup ? "Log in" : "Create an account"}
-                    </Link>
-                  </p>
-                ))}
-              {!consultationOffice && !concierge && (
-                <>
-                  <div className="auth-divider">
-                    <span>or take a look first</span>
-                  </div>
+              {reset ? (
+                <p className="auth-switch">
+                  <Link href={forgotPath}>Request a new reset link</Link>
+                </p>
+              ) : forgot ? (
+                <p className="auth-switch">
+                  <Link href={loginPath}>Back to sign in</Link>
+                </p>
+              ) : (
+                <p className="auth-switch">
+                  {signup ? "Already have an account?" : "New to Harbor?"}{" "}
                   <Link
-                    href="/dashboard?demo=1"
-                    className="button button-outline full-width"
+                    href={`${signup ? "/login" : "/signup"}?next=${encodeURIComponent(destination)}`}
                   >
-                    Explore the demo <ArrowRight size={17} />
+                    {signup ? "Log in" : "Create an account"}
                   </Link>
-                  <p className="privacy-note">
-                    The demo uses real public provider records. Keep medical,
-                    financial and other sensitive details out of this early
-                    version.
-                  </p>
-                </>
+                </p>
               )}
             </>
           )}
         </div>
-      </Main>
+      </div>
     </div>
   );
-  return concierge ? <ConciergeFrame>{page}</ConciergeFrame> : page;
+  return <ConciergeFrame>{page}</ConciergeFrame>;
 }

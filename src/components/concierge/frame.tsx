@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { Brand } from "@/components/brand";
 import { useAccount } from "@/lib/concierge/use-account";
@@ -57,9 +57,6 @@ export function ConciergeFrame({ children }: { children: ReactNode }) {
       </main>
       <footer className={styles.footer}>
         <Link href="/methodology">Sources &amp; research standards</Link>
-        <Link href="/dashboard">
-          Care workspace <ArrowUpRight aria-hidden="true" size={15} />
-        </Link>
       </footer>
     </div>
   );

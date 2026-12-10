@@ -7,7 +7,7 @@ import {
   StaffApiError,
   updateStaffMember,
 } from "../src/lib/admin/api";
-import { safeRelativeRedirect } from "../src/lib/workspace";
+import { safeRelativeRedirect } from "../src/lib/safe-redirect";
 
 test("managed staff listing keeps the signal first and requests inactive members explicitly", async (t) => {
   const controller = new AbortController();
@@ -109,5 +109,5 @@ test("login returns preserve a relative join query and reject external destinati
     "/%2f/evil.test",
     "/api/staff/invites/accept",
   ])
-    assert.equal(safeRelativeRedirect(unsafe), "/dashboard");
+    assert.equal(safeRelativeRedirect(unsafe), "/");
 });

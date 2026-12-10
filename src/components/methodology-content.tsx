@@ -8,21 +8,11 @@ import {
   MessageSquare,
   MapPin,
 } from "lucide-react";
-import { Brand } from "@/components/brand";
-export function MethodologyContent({ concierge }: { concierge: boolean }) {
+export function MethodologyContent() {
   // Inside the concierge frame the page already has a <main> landmark.
-  const Main = concierge ? "div" : "main";
   return (
     <div className="method-page">
-      {!concierge && (
-        <header className="landing-nav">
-          <Brand />
-          <Link className="button button-outline" href="/dashboard?demo=1">
-            Explore care <ArrowRight size={16} />
-          </Link>
-        </header>
-      )}
-      <Main className="method-content">
+      <div className="method-content">
         <Link href="/" className="text-link">
           <ArrowLeft size={16} /> Harbor home
         </Link>
@@ -219,7 +209,7 @@ export function MethodologyContent({ concierge }: { concierge: boolean }) {
           a dated research snapshot, not a complete inventory of every care
           option or an emergency service.
         </p>
-      </Main>
+      </div>
     </div>
   );
 }

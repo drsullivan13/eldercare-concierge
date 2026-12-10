@@ -26,47 +26,16 @@ async function check(name) {
     })),
   });
 }
-for (const path of ["/", "/signup", "/login", "/methodology"]) {
+const paths = ["/", "/providers", "/signup", "/login", "/methodology"];
+for (const path of paths) {
   await page.goto(base + path);
   await check(path);
 }
-await page.goto(base + "/dashboard?demo=1");
-await page.getByRole("heading", { name: /A clearer plan/ }).waitFor();
-await check("overview");
-await page
-  .getByRole("button", { name: "Find care", exact: true })
-  .first()
-  .click();
-await page.locator(".provider-card").first().waitFor();
-await check("search");
-await page.locator(".provider-card .provider-title").first().click();
-await check("provider detail");
-await page.getByRole("button", { name: "Close dialog", exact: true }).click();
-await page
-  .locator(".side-nav")
-  .getByRole("button", { name: "Your plan", exact: true })
-  .click();
-await check("plan");
-await page
-  .getByRole("button", { name: "Add a next step", exact: true })
-  .first()
-  .click();
-await check("task dialog");
-await page.getByRole("button", { name: "Close dialog", exact: true }).click();
-await page
-  .getByRole("button", { name: "Research standards", exact: true })
-  .click();
-await check("standards");
 await page.setViewportSize({ width: 390, height: 844 });
-await page.goto(base + "/dashboard?demo=1");
-await page.getByRole("heading", { name: /A clearer plan/ }).waitFor();
-await check("mobile overview");
-await page
-  .getByRole("button", { name: "Find care", exact: true })
-  .last()
-  .click();
-await page.locator(".provider-card").first().waitFor();
-await check("mobile search");
+for (const path of paths) {
+  await page.goto(base + path);
+  await check(`mobile ${path}`);
+}
 mkdirSync("artifacts", { recursive: true });
 writeFileSync("artifacts/accessibility.json", JSON.stringify(reports, null, 2));
 console.log(

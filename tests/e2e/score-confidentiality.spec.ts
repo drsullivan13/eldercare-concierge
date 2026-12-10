@@ -37,43 +37,6 @@ test("public pages, research downloads and loaded client scripts keep scoring de
   await expect(page.locator("main")).not.toContainText(
     /square root|weighted|threshold|EXPERIENCE V2|scores tie|five each/i,
   );
-  await page.goto("/dashboard?demo=1");
-  await page
-    .getByRole("combobox", { name: "Care type", exact: true })
-    .selectOption("all");
-
-  await page.getByRole("textbox", { name: "Search ZIP code" }).fill("02459");
-  await page
-    .locator("form.quick-search")
-    .getByRole("button", { name: "Find care" })
-    .click();
-  await page.getByRole("button", { name: "Filters", exact: true }).click();
-  await page
-    .getByRole("combobox", { name: "Provider or town" })
-    .fill("Brooksby");
-  await page
-    .getByRole("button", { name: "Apply filters", exact: true })
-    .click();
-  const card = page.locator("article.provider-card").filter({
-    has: page.getByRole("button", { name: "Brooksby Village", exact: true }),
-  });
-  await card
-    .getByRole("button", { name: /Read \d+ reviews|Browse \d+ review links/ })
-    .click();
-  const dialog = page.getByRole("dialog", {
-    name: "Brooksby Village",
-    exact: true,
-  });
-  await expect(dialog.locator(".experience-overview")).toContainText(
-    "44 source-reported ratings",
-  );
-  await dialog.locator(".experience-method summary").click();
-  await expect(dialog.locator(".experience-method")).toContainText(
-    "Reviewers are not independently authenticated",
-  );
-  await expect(dialog).not.toContainText(
-    /square root|weighted calculation|Publication requirements|scores tie/i,
-  );
   expect(scripts.size).toBeGreaterThan(0);
   for (const url of scripts) {
     const response = await request.get(url);

@@ -15,7 +15,7 @@ import {
   updateDate,
   type RequestDraft,
 } from "../src/lib/concierge/requests";
-import { safeRelativeRedirect } from "../src/lib/workspace";
+import { safeRelativeRedirect } from "../src/lib/safe-redirect";
 
 const id = "6f1c2f56-3f7e-4d2a-9b7e-0a4b8f1d2c3e";
 

@@ -12,10 +12,10 @@ import {
   Star,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { LocationResearchResponse } from "@/lib/location-research-types";
 import {
   getProviders,
   getProviderResearch,
+  type ProviderResearch,
   publicLink,
   publicZIP,
   serviceNames,
@@ -397,9 +397,7 @@ export function ConciergeDirectory({
 
 function ProviderDetail({ provider }: { provider: DirectoryProvider }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const [research, setResearch] = useState<LocationResearchResponse | null>(
-    null,
-  );
+  const [research, setResearch] = useState<ProviderResearch | null>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     if (provider.branch !== "care") return;

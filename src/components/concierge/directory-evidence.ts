@@ -1,7 +1,89 @@
-import type { CompactSearchResponse, Provider } from "@/lib/providers";
-import type { LocationResearchResponse } from "@/lib/location-research-types";
-import { publicConsultationOfficeName } from "@/lib/public-consultation-office-name";
 import { providerDisplayName } from "../provider-display-name";
+
+// The fields of the backend's /api/providers and /api/search records the directory reads.
+type ProviderRecord = {
+  id: string;
+  name: string;
+  category: string;
+  city: string;
+  state: string;
+  website?: string;
+  locationDescription?: {
+    summary: string;
+    sources?: { url: string }[];
+  } | null;
+  services: string[];
+  sources: { kind: string; url: string }[];
+  warnings: string[];
+  serviceAreaMatch?: boolean;
+};
+
+// The fields of the backend's /api/research response the provider page reads.
+export type ProviderResearch = {
+  providerId: string;
+  sources: { id: string; url: string }[];
+  reviewAggregates: {
+    sourceId: string;
+    platform: string;
+    rating: number | null;
+    scale: number | null;
+    count: number | null;
+  }[];
+  reviewLinks?: { publisher: string; url: string }[];
+  verifiedReviewLinks?: { publisher: string; url: string }[];
+  experience: { value: number | null };
+};
+
+// Match HarborMobile's CareStore.swift catalogueName branch names and sources.
+const branchNames = new Map<string, { name: string; url: string }>([
+  [
+    "north-jersey-hp-hp0397500",
+    {
+      name: "Home Instead Morris County",
+      url: "https://www.homeinstead.com/home-care/usa/nj/morris-county/322/",
+    },
+  ],
+  [
+    "north-jersey-hp-hp0104400",
+    {
+      name: "Senior Helpers Madison",
+      url: "https://www.seniorhelpers.com/nj/madison/",
+    },
+  ],
+  [
+    "north-jersey-hp-hp0045700",
+    {
+      name: "Right at Home Morris & Union Counties",
+      url: "https://www.rightathome.net/morris-union/about-us/areas-served",
+    },
+  ],
+  [
+    "north-jersey-hp-hp0058900",
+    {
+      name: "Right at Home Essex County",
+      url: "https://www.rightathome.net/essex-county/about-us/areas-served",
+    },
+  ],
+  [
+    "north-jersey-hp-hp0065000",
+    {
+      name: "Visiting Angels Union",
+      url: "https://www.visitingangels.com/union/home",
+    },
+  ],
+]);
+
+function branchName(provider: ProviderRecord) {
+  const branch = branchNames.get(provider.id);
+  if (
+    branch &&
+    provider.sources.some(
+      (source) => source.kind === "provider" && source.url === branch.url,
+    )
+  )
+    return branch.name;
+  return provider.name.trim();
+}
 
 export type Service = "cleaning" | "care";
 export const serviceNames = { cleaning: "Cleaning", care: "In-home care" };
@@ -86,12 +168,12 @@ export function publicLink(value?: string) {
   }
 }
 
-function careBranch(provider: Provider): DirectoryProvider {
+function careBranch(provider: ProviderRecord): DirectoryProvider {
   const description = provider.locationDescription;
   const website = publicLink(provider.website);
   return {
     id: provider.id,
-    name: providerDisplayName(publicConsultationOfficeName(provider)),
+    name: providerDisplayName(branchName(provider)),
     city: [providerDisplayName(provider.city), provider.state]
       .filter(Boolean)
       .join(", "),
@@ -133,7 +215,9 @@ export async function getProviders(
       { signal },
     );
     if (!response.ok) throw new Error("Directory unavailable");
-    const { providers } = (await response.json()) as { providers: Provider[] };
+    const { providers } = (await response.json()) as {
+      providers: ProviderRecord[];
+    };
     return {
       providers: providers
         .filter((provider) => provider.category === "home-care")
@@ -151,8 +235,10 @@ export async function getProviders(
   });
   const response = await fetch(`/api/search?${params}`, { signal });
   if (!response.ok) throw new Error("Directory unavailable");
-  const { providers, pagination } =
-    (await response.json()) as CompactSearchResponse;
+  const { providers, pagination } = (await response.json()) as {
+    providers: ProviderRecord[];
+    pagination: { hasMore: boolean };
+  };
   return {
     providers: providers
       .filter(
@@ -169,6 +255,6 @@ export async function getProviderResearch(id: string, signal: AbortSignal) {
     signal,
   });
   if (!response.ok) return null;
-  const research = (await response.json()) as LocationResearchResponse;
+  const research = (await response.json()) as ProviderResearch;
   return research.providerId === id ? research : null;
 }
