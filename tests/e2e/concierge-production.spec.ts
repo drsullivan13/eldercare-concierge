@@ -59,6 +59,7 @@ async function mockBackend(page: Page, { invited = true } = {}) {
   const userId = "7b0d3c6e-5f8a-4b1e-9c2d-3a4f5e6d7c8b";
   const posts: Record<string, unknown>[] = [];
   const stored: Record<string, unknown>[] = [];
+  const replies: string[] = [];
   let signedIn = false;
   const cors = {
     "access-control-allow-origin": "*",
@@ -129,9 +130,9 @@ async function mockBackend(page: Page, { invited = true } = {}) {
         updated_at: now,
         next_appointment: null,
         details: body.details,
-        for_whom: null,
-        town: null,
-        service_zip: null,
+        for_whom: body.for_whom,
+        town: body.town,
+        service_zip: body.service_zip,
         provider_choice: {
           ...body.provider_choice,
           name: providers.find(
@@ -164,6 +165,23 @@ async function mockBackend(page: Page, { invited = true } = {}) {
     return json(route, 200, { requests: stored });
   });
 
+  await page.route("**/api/requests/*/notes", (route) => {
+    const id = decodeURIComponent(route.request().url().split("/").at(-2)!);
+    const view = stored.find((item) => item.id === id);
+    if (!view) return json(route, 404, { error: "Not found" });
+    const { body } = route.request().postDataJSON();
+    replies.push(body);
+    const now = new Date().toISOString();
+    (view.updates as Record<string, unknown>[]).push({
+      id: `reply-${replies.length}`,
+      kind: "reply",
+      text: "You replied.",
+      body,
+      created_at: now,
+    });
+    return json(route, 200, view);
+  });
+
   await page.route("**/api/requests/*", (route) => {
     const id = decodeURIComponent(route.request().url().split("/").pop()!);
     const view = stored.find((item) => item.id === id);
@@ -172,7 +190,7 @@ async function mockBackend(page: Page, { invited = true } = {}) {
       : json(route, 404, { error: "Not found" });
   });
 
-  return { posts };
+  return { posts, replies };
 }
 
 function dayAfter(days: number) {
@@ -203,6 +221,9 @@ test("a signed-out family sends a request after logging in and finds it under Yo
 
   await page.getByRole("radio", { name: "In-home care" }).check();
   await expect(page.getByText("Researched by Harbor")).toHaveCount(3);
+  await expect(page.getByText("Why we picked them")).toHaveCount(3);
+  await page.getByLabel("For whom (optional)").fill("Mom");
+  await page.getByLabel("Town or ZIP (optional)").fill("07928");
   await expect(
     page.getByRole("radio", { name: /Have Harbor handle it/ }),
   ).toBeChecked();
@@ -263,9 +284,9 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   expect(body).toMatchObject({
     category: "in_home_care",
     details,
-    for_whom: null,
-    town: null,
-    service_zip: null,
+    for_whom: "Mom",
+    town: "Chatham",
+    service_zip: "07928",
     timing: { kind: "day", date, start: "08:30", end: "12:00" },
     provider_choice: {
       kind: "provider",
@@ -284,6 +305,14 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   await page.getByText("What you asked for").click();
   await expect(page.getByText("Right at Home Morris & Union")).toBeVisible();
   await capture(page, "request-detail", label);
+
+  await page
+    .getByLabel("Send Harbor a note")
+    .fill("The side door, by the garage.");
+  await page.getByRole("button", { name: "Send reply" }).click();
+  await expect(page.getByText("The side door, by the garage.")).toHaveCount(1);
+  await expect(page.getByLabel("Send Harbor a note")).toHaveValue("");
+  expect(backend.replies).toEqual(["The side door, by the garage."]);
 
   await page.goto("/");
   await expect(

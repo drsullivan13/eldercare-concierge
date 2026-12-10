@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   isInternalEvent,
+  noteHeadline,
   outreachDefaultOutcome,
   requestDisplayTitle,
 } from "../src/lib/admin/display";
@@ -11,6 +12,7 @@ test("only family event kinds are public, independent of the internal payload", 
     "submitted",
     "status_changed",
     "family_note",
+    "family_reply",
     "appointment_created",
     "appointment_updated",
   ])
@@ -24,6 +26,37 @@ test("only family event kinds are public, independent of the internal payload", 
     "Submitted",
   ])
     assert.equal(isInternalEvent(kind), true);
+});
+
+test("family replies read as the family's, whoever is signed in", () => {
+  assert.deepEqual(
+    noteHeadline({
+      author: "family",
+      visibility: "family",
+      display_name: "Dan (staff)",
+    }),
+    { actor: "Family", title: "Replied", from: "family" },
+  );
+  assert.deepEqual(
+    noteHeadline({
+      author: "harbor",
+      visibility: "family",
+      display_name: "Dan",
+    }),
+    { actor: "Dan", title: "Sent a message to the family", from: "staff" },
+  );
+  assert.deepEqual(
+    noteHeadline({
+      author: "harbor",
+      visibility: "internal",
+      display_name: null,
+    }),
+    {
+      actor: "Harbor staff",
+      title: "Added an internal note",
+      from: "internal",
+    },
+  );
 });
 
 test("titles expand truncated prefixes to a short first sentence", () => {

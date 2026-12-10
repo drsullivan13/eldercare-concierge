@@ -251,6 +251,12 @@
   border-top: 0;
 }
 
+.updates li.mine {
+  margin-left: clamp(24px, 8vw, 64px);
+  border: 1px solid var(--rule);
+  background: var(--panel);
+}
+
 .updates .from {
   display: flex;
   justify-content: space-between;
@@ -259,6 +265,37 @@
 
 .body {
   white-space: pre-wrap;
+}
+
+.replyBox {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.replyBox label {
+  font-weight: 620;
+}
+
+.replyBox textarea {
+  width: 100%;
+}
+
+.replyBox.needed {
+  padding: clamp(20px, 4vw, 28px);
+  border: 1px solid var(--accent);
+  border-radius: 20px;
+  background: var(--wash);
+  box-shadow: inset 6px 0 0 var(--highlight);
+}
+
+.replyBox.needed label {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+
+.hint {
+  color: var(--subtle);
 }
 
 .asked {

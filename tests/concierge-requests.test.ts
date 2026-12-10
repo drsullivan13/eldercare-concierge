@@ -6,8 +6,11 @@ import {
   clearStoredDraft,
   draftIssue,
   readStoredDraft,
+  replyIssue,
   requestBody,
   RequestError,
+  requestPlace,
+  sendReply,
   storeDraft,
   submitRequest,
   timingText,
@@ -40,6 +43,8 @@ test("the request body matches the backend contract", () => {
           repeat_weekdays: ["fri", "mon"],
         },
         choice: { kind: "provider", provider_id: "sandys-quality-cleaning" },
+        forWhom: "  Mom  ",
+        place: " 07928 ",
       }),
       id,
     ),
@@ -47,9 +52,9 @@ test("the request body matches the backend contract", () => {
       submission_id: id,
       category: "household_task",
       details: "Deep clean Mom's kitchen before she comes home.",
-      for_whom: null,
-      town: null,
-      service_zip: null,
+      for_whom: "Mom",
+      town: "Chatham",
+      service_zip: "07928",
       timing: {
         kind: "day",
         date: "2026-12-11",
@@ -63,10 +68,38 @@ test("the request body matches the backend contract", () => {
       },
     },
   );
+  const blank = requestBody(draft(), id);
+  assert.deepEqual(
+    [blank.for_whom, blank.town, blank.service_zip],
+    [null, null, null],
+  );
+  assert.equal(
+    requestBody(draft({ forWhom: "x".repeat(90) }), id).for_whom?.length,
+    80,
+  );
   assert.deepEqual(requestBody(draft(), id).timing, { kind: "asap" });
   assert.deepEqual(requestBody(draft(), id).provider_choice, {
     kind: "harbor_decides",
   });
+});
+
+test("town or ZIP follows the iOS rules", () => {
+  assert.deepEqual(requestPlace(""), { town: null, service_zip: null });
+  assert.deepEqual(requestPlace(" Madison "), {
+    town: "Madison",
+    service_zip: null,
+  });
+  assert.deepEqual(requestPlace("07960"), {
+    town: "Morristown",
+    service_zip: "07960",
+  });
+  assert.deepEqual(requestPlace("08540"), {
+    town: null,
+    service_zip: "08540",
+  });
+  assert.equal(requestPlace("y".repeat(130)).town?.length, 120);
+  assert.match(draftIssue(draft({ place: "10001" }))!, /New Jersey ZIP/);
+  assert.equal(draftIssue(draft({ place: "08540" })), null);
 });
 
 test("a draft needs a category, details and complete day timing", () => {
@@ -189,6 +222,42 @@ test("a stored draft survives sign-in and ignores damaged storage", () => {
   );
   assert.equal(readStoredDraft(storage), null);
   assert.equal(safeRelativeRedirect("/?send=1"), "/?send=1");
+});
+
+test("a reply needs text and posts it trimmed to the notes route", async (t) => {
+  assert.match(replyIssue("   ")!, /Write your reply/);
+  assert.match(replyIssue("x".repeat(4001))!, /4,000/);
+  assert.equal(replyIssue(" The side door. "), null);
+
+  const calls: { url: string; init: RequestInit }[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return Response.json({ id: "r 1", status: "in_progress" });
+  });
+  assert.deepEqual(await sendReply("r 1", "  The side door.  "), {
+    id: "r 1",
+    status: "in_progress",
+  });
+  assert.equal(calls[0].url, "/api/requests/r%201/notes");
+  assert.equal(calls[0].init.method, "POST");
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), {
+    body: "The side door.",
+  });
+  assert.equal(
+    (calls[0].init.headers as Record<string, string>)["content-type"],
+    "application/json",
+  );
+
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json(
+      { error: "Your reply was not sent. Please retry." },
+      { status: 503 },
+    ),
+  );
+  await assert.rejects(
+    sendReply("r1", "Hello"),
+    (error) => error instanceof RequestError && error.status === 503,
+  );
 });
 
 test("send posts JSON to the proxy and reports a signed-out session", async (t) => {

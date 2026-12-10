@@ -54,6 +54,8 @@ type StaffNote = {
   request_id: string;
   body: string;
   visibility: "internal" | "family";
+  /** Set by the backend from the family_reply event, not by comparing user ids. */
+  author: "family" | "harbor";
   author_user_id: string;
   display_name: string | null;
   created_at: string;

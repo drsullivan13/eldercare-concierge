@@ -407,6 +407,29 @@ function RequestForm({
             />
           </div>
 
+          <div className={`${styles.section} ${styles.about}`}>
+            <label className={styles.field}>
+              For whom (optional)
+              <input
+                value={draft.forWhom}
+                maxLength={80}
+                autoComplete="off"
+                placeholder="For example, Mom"
+                onChange={(event) => update({ forWhom: event.target.value })}
+              />
+            </label>
+            <label className={styles.field}>
+              Town or ZIP (optional)
+              <input
+                value={draft.place}
+                maxLength={120}
+                autoComplete="postal-code"
+                placeholder="For example, Chatham or 07928"
+                onChange={(event) => update({ place: event.target.value })}
+              />
+            </label>
+          </div>
+
           <div className={styles.section}>
             <Picks
               category={draft.category}
@@ -523,6 +546,11 @@ function Picks({
                     {provider.service} · {provider.town}
                   </small>
                   <small>{provider.summary}</small>
+                  {provider.evidence && (
+                    <small className={styles.why}>
+                      <b>Why we picked them</b> {provider.evidence}
+                    </small>
+                  )}
                   <small className={styles.badge}>Researched by Harbor</small>
                 </span>
               </label>

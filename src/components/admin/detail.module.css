@@ -215,6 +215,20 @@
   background: #f4f6f7;
   border-color: #e3e8eb;
 }
+.fromFamily .eventIcon {
+  border-color: #1f6f5c;
+  background: #e7f4ef;
+  color: #1f6f5c;
+}
+.fromFamily .eventHeader strong {
+  color: #1f6f5c;
+  font-weight: 650;
+}
+.fromFamily .eventNote {
+  border-color: #b9dccf;
+  border-left: 3px solid #1f6f5c;
+  background: #f3faf7;
+}
 .visibility {
   display: inline-flex;
   align-items: center;

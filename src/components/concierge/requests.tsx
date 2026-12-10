@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   appointmentWhen,
   categoryLabel,
@@ -10,7 +10,9 @@ import {
   progressStep,
   progressSteps,
   readRequest,
+  replyIssue,
   RequestError,
+  sendReply,
   statusSentences,
   timingText,
   upcomingAppointment,
@@ -162,7 +164,8 @@ export function RequestDetail({ id }: { id: string }) {
   );
 }
 
-function Detail({ request }: { request: RequestView }) {
+function Detail({ request: loaded }: { request: RequestView }) {
+  const [request, setRequest] = useState(loaded);
   const [now] = useState(() => Date.now());
   const closed =
     request.status === "completed" || request.status === "cancelled";
@@ -176,7 +179,13 @@ function Detail({ request }: { request: RequestView }) {
       </header>
       <Progress status={request.status} />
       {next && <Next appointment={next} />}
+      {request.status === "waiting_on_family" && (
+        <Reply request={request} onSent={setRequest} needed />
+      )}
       <Updates updates={request.updates} now={now} />
+      {!closed && request.status !== "waiting_on_family" && (
+        <Reply request={request} onSent={setRequest} />
+      )}
       <Asked request={request} />
     </article>
   );
@@ -254,10 +263,14 @@ function Updates({
               {updateDate(update.created_at, now)}
             </time>
           );
-          return update.kind === "message" && update.body ? (
-            <li key={update.id} className={styles.message}>
+          return (update.kind === "message" || update.kind === "reply") &&
+            update.body ? (
+            <li
+              key={update.id}
+              className={`${styles.message} ${update.kind === "reply" ? styles.mine : ""}`}
+            >
               <p className={styles.from}>
-                <strong>Harbor</strong>
+                <strong>{update.kind === "reply" ? "You" : "Harbor"}</strong>
                 {date}
               </p>
               <p className={styles.body}>{update.body}</p>
@@ -271,6 +284,80 @@ function Updates({
         })}
       </ol>
     </section>
+  );
+}
+
+function Reply({
+  request,
+  onSent,
+  needed = false,
+}: {
+  request: RequestView;
+  onSent: (request: RequestView) => void;
+  needed?: boolean;
+}) {
+  const [body, setBody] = useState("");
+  const [issue, setIssue] = useState("");
+  const [sending, setSending] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending) return;
+    const problem = replyIssue(body);
+    if (problem) return setIssue(problem);
+    setSending(true);
+    setIssue("");
+    try {
+      onSent(await sendReply(request.id, body));
+      setBody("");
+    } catch (error) {
+      setIssue(
+        error instanceof RequestError && error.status === 401
+          ? error.message
+          : "Your reply wasn’t sent. Please try again.",
+      );
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <form
+      className={`${styles.replyBox} ${needed ? styles.needed : ""}`}
+      onSubmit={submit}
+      aria-busy={sending}
+    >
+      <label htmlFor="request-reply">
+        {needed ? "Reply to Harbor" : "Send Harbor a note"}
+      </label>
+      {needed && (
+        <p className={styles.hint}>
+          Harbor is waiting on your answer before going further.
+        </p>
+      )}
+      <textarea
+        id="request-reply"
+        value={body}
+        rows={needed ? 4 : 3}
+        maxLength={4000}
+        onChange={(event) => {
+          setBody(event.target.value);
+          setIssue("");
+        }}
+      />
+      {issue && (
+        <p className={shared.error} role="alert">
+          {issue}
+        </p>
+      )}
+      <button
+        className={needed ? shared.primary : shared.secondary}
+        type="submit"
+        disabled={sending}
+      >
+        {sending ? "Sending…" : "Send reply"}
+      </button>
+    </form>
   );
 }
 

@@ -56,7 +56,12 @@ export type RequestView = RequestSummary & {
   service_zip: string | null;
   provider_choice: ProviderChoice & { name?: string };
   appointments: Appointment[];
-  notes: { id: string; body: string; created_at: string }[];
+  notes: {
+    id: string;
+    author: "family" | "harbor";
+    body: string;
+    created_at: string;
+  }[];
   events: { id: string; kind: string; summary: string; created_at: string }[];
   /** The family timeline, oldest first. `text` is already family copy. */
   updates: RequestUpdate[];
@@ -65,7 +70,7 @@ export type RequestView = RequestSummary & {
 
 type RequestUpdate = {
   id: string;
-  kind: "received" | "status" | "message" | "appointment";
+  kind: "received" | "status" | "message" | "reply" | "appointment";
   text: string;
   body: string | null;
   created_at: string;
@@ -197,6 +202,9 @@ export function categoryLabel(category: RequestCategory) {
 export type RequestDraft = {
   category: RequestCategory | null;
   details: string;
+  forWhom: string;
+  /** Town name or five-digit ZIP, as the family typed it. */
+  place: string;
   timing: RequestTiming;
   choice: ProviderChoice;
   submissionId: string | null;
@@ -206,6 +214,8 @@ export function blankDraft(): RequestDraft {
   return {
     category: null,
     details: "",
+    forWhom: "",
+    place: "",
     timing: { kind: "asap" },
     choice: { kind: "harbor_decides" },
     submissionId: null,
@@ -214,12 +224,36 @@ export function blankDraft(): RequestDraft {
 
 const time = /^([01]\d|2[0-3]):[0-5]\d$/;
 const day = /^\d{4}-\d{2}-\d{2}$/;
+const zip = /^\d{5}$/;
+
+// The Morris County towns Harbor serves first, matching iOS RequestToday.
+const serviceTowns: Record<string, string> = {
+  "07928": "Chatham",
+  "07940": "Madison",
+  "07960": "Morristown",
+  "07932": "Florham Park",
+  "07054": "Parsippany",
+  "07834": "Denville",
+  "07869": "Randolph",
+  "07950": "Morris Plains",
+};
+
+/** The town and ZIP sent with a request: a ZIP names its town when Harbor knows it. */
+export function requestPlace(place: string) {
+  const text = place.trim();
+  if (zip.test(text))
+    return { town: serviceTowns[text] ?? null, service_zip: text };
+  return { town: text ? text.slice(0, 120) : null, service_zip: null };
+}
 
 export function draftIssue(draft: RequestDraft): string | null {
   if (!draft.category) return "Choose the kind of help you need.";
   if (!draft.details.trim()) return "Tell Harbor what you need.";
   if (draft.details.trim().length > 2000)
     return "Keep the description under 2,000 characters.";
+  const place = draft.place.trim();
+  if (zip.test(place) && !/^0[78]/.test(place))
+    return "Harbor serves New Jersey ZIP codes, which start with 07 or 08.";
   const timing = draft.timing;
   if (timing.kind === "day") {
     if (!day.test(timing.date)) return "Pick a day.";
@@ -241,9 +275,8 @@ export function requestBody(draft: RequestDraft, submissionId: string) {
     submission_id: submissionId,
     category: draft.category,
     details: draft.details.trim(),
-    for_whom: null,
-    town: null,
-    service_zip: null,
+    for_whom: draft.forWhom.trim().slice(0, 80) || null,
+    ...requestPlace(draft.place),
     timing:
       timing.kind === "day"
         ? {
@@ -370,6 +403,21 @@ export function readRequest(id: string, signal: AbortSignal) {
   });
 }
 
+export function replyIssue(body: string): string | null {
+  if (!body.trim()) return "Write your reply first.";
+  if (body.trim().length > 4000)
+    return "Keep your reply under 4,000 characters.";
+  return null;
+}
+
+/** Posts a family reply; the backend answers with the updated request. Not idempotent. */
+export function sendReply(id: string, body: string) {
+  return call<RequestView>(`/api/requests/${encodeURIComponent(id)}/notes`, {
+    method: "POST",
+    body: JSON.stringify({ body: body.trim() }),
+  });
+}
+
 // The draft survives sign-up and email confirmation in this browser. `send` marks a draft the
 // family already asked to send; Today sends it once they return signed in.
 const draftKey = "harbor.request.draft.v1";
@@ -382,6 +430,8 @@ function isDraft(value: unknown): value is RequestDraft {
     (draft.category === null ||
       categories.some(({ id }) => id === draft.category)) &&
     typeof draft.details === "string" &&
+    typeof draft.forWhom === "string" &&
+    typeof draft.place === "string" &&
     ["asap", "this_week", "day"].includes(draft.timing?.kind) &&
     (draft.timing.kind !== "day" ||
       (typeof draft.timing.date === "string" &&

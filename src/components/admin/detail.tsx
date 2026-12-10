@@ -38,7 +38,11 @@ import {
 } from "./common";
 import { useAdmin } from "./shell";
 import { RequestRail } from "./rail";
-import { isInternalEvent, requestDisplayTitle } from "@/lib/admin/display";
+import {
+  isInternalEvent,
+  noteHeadline,
+  requestDisplayTitle,
+} from "@/lib/admin/display";
 import styles from "./detail.module.css";
 
 const conflictMessage =
@@ -371,6 +375,7 @@ type ActivityItem = {
   body?: string;
   actor: string;
   internal: boolean;
+  family?: boolean;
   kind: "note" | "appointment" | "outreach" | "event";
 };
 
@@ -416,6 +421,7 @@ function eventText(event: StaffEvent) {
 const echoedEventKinds = new Set([
   "internal_note",
   "family_note",
+  "family_reply",
   "appointment_created",
 ]);
 
@@ -448,18 +454,19 @@ function Activity({
         internal: isInternalEvent(event.kind),
         kind: event.kind === "provider_contacted" ? "outreach" : "event",
       })),
-    ...request.notes.map((note): ActivityItem => ({
-      key: `note:${note.id}`,
-      date: note.created_at,
-      title:
-        note.visibility === "internal"
-          ? "Added an internal note"
-          : "Sent a message to the family",
-      body: note.body,
-      actor: note.display_name || "Harbor staff",
-      internal: note.visibility === "internal",
-      kind: "note",
-    })),
+    ...request.notes.map((note): ActivityItem => {
+      const { actor, title, from } = noteHeadline(note);
+      return {
+        key: `note:${note.id}`,
+        date: note.created_at,
+        title,
+        body: note.body,
+        actor,
+        internal: from === "internal",
+        family: from === "family",
+        kind: "note",
+      };
+    }),
     ...request.appointments.map((appointment): ActivityItem => ({
       key: `appointment:${appointment.id}`,
       date: appointment.starts_at,
@@ -495,7 +502,10 @@ function Activity({
                     ? Phone
                     : CircleDot;
             return (
-              <li className={styles.event} key={item.key}>
+              <li
+                className={`${styles.event} ${item.family ? styles.fromFamily : ""}`}
+                key={item.key}
+              >
                 <span className={styles.eventIcon}>
                   <Icon size={14} aria-hidden="true" />
                 </span>
