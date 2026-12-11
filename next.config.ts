@@ -14,6 +14,13 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/admin/mcp-consent/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "no-store" },
+        ],
+      },
     ];
   },
 };

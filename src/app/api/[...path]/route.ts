@@ -10,6 +10,35 @@ const forwardedResponseHeaders = [
   "content-disposition",
 ];
 
+// Staff MCP authorizations are server-to-server from /admin/mcp-consent only. Under
+// staff/mcp, forward nothing but the Desk's connections list and revoke routes.
+function forwardable(path: string[]) {
+  let joined = path.join("/");
+  for (let round = 0; round < 3; round++) {
+    try {
+      const decoded = decodeURIComponent(joined);
+      if (decoded === joined) break;
+      joined = decoded;
+    } catch {
+      break;
+    }
+  }
+  const segments = joined
+    .toLowerCase()
+    .split(/[\\/]+/)
+    .map((segment) => segment.trim())
+    .filter((segment) => segment && segment !== ".");
+  if (segments[0] !== "staff" || segments[1] !== "mcp") return true;
+  return (
+    path.length <= 4 &&
+    segments.length === path.length &&
+    path[0] === "staff" &&
+    path[1] === "mcp" &&
+    path[2] === "connections" &&
+    segments[2] === "connections"
+  );
+}
+
 async function accessToken() {
   if (!isSupabaseConfigured()) return null;
   const { data } = await (await createClient()).auth.getSession();
@@ -32,8 +61,14 @@ async function forward(
       { status: 502 },
     );
   const { path } = await params;
-  if (path.some((segment) => segment === "." || segment === ".."))
-    return Response.json({ error: "Not found." }, { status: 404 });
+  if (
+    path.some((segment) => segment === "." || segment === "..") ||
+    !forwardable(path)
+  )
+    return Response.json(
+      { error: "Not found." },
+      { status: 404, headers: { "Cache-Control": "no-store" } },
+    );
   const target = new URL(
     `/api/${path.map(encodeURIComponent).join("/")}`,
     origin,

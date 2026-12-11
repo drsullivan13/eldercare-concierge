@@ -262,3 +262,27 @@ export function removeStaffFamily(email: string) {
     method: "DELETE",
   });
 }
+
+export const staffMcpResource = "https://harbor-booking-api.fly.dev/staff/mcp";
+
+export type StaffConnection = {
+  id: string;
+  client_name: string;
+  scopes: string[];
+  created_at: string;
+  expires_at: string;
+};
+
+export async function listStaffConnections(signal?: AbortSignal) {
+  const { connections } = await staffCall<{ connections: StaffConnection[] }>(
+    "mcp/connections",
+    { signal },
+  );
+  return connections;
+}
+
+export function revokeStaffConnection(id: string) {
+  return staffCall<void>(`mcp/connections/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}

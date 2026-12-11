@@ -38,6 +38,7 @@ import {
   House,
   Inbox,
   LogOut,
+  Bot,
   UserRound,
   Users,
   X,
@@ -79,6 +80,7 @@ const pages = [
     icon: House,
   },
   { value: "team", href: "/admin/team", label: "Team", icon: Users },
+  { value: "agents", href: "/admin/agents", label: "Agents", icon: Bot },
 ];
 
 const views = [
@@ -181,8 +183,12 @@ export function AdminShell({
 }) {
   const params = useParams<{ id?: string }>();
   const pathname = usePathname();
-  // Families and Team are full-width pages; every other desk route shows the queue.
-  const page = pages.find(({ href }) => href === pathname);
+  // Workspace pages use the full width, including the agent consent review.
+  const page = pages.find(
+    ({ href, value }) =>
+      href === pathname ||
+      (value === "agents" && pathname === "/admin/mcp-consent/review"),
+  );
   const selectedId = typeof params.id === "string" ? params.id : null;
   const searchParams = useSearchParams();
   const router = useRouter();
