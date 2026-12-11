@@ -43,7 +43,7 @@ Vercel builds production from `main`. Push to a `preview/<name>` branch when a h
 - Prefer a small interface that owns a complete job. Do not extract a wrapper solely to shorten a file or introduce a generic framework for one caller.
 - Export only declarations used outside their file. Knip checks routes, browser tests and standalone scripts.
 - Use existing CSS rules and component styles deliberately; avoid stacking contradictory overrides to fix one screen size.
-- Keep provider evidence meaning intact: ratings, sources and warnings shown on Providers come from the backend unchanged. Missing evidence stays missing.
+- Keep provider evidence meaning intact: what the site shows about a provider comes from the backend unchanged. Missing evidence stays missing.
 
 ## Engineering skills
 

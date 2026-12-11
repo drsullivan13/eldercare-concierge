@@ -23,12 +23,6 @@ export function ConciergeFrame({ children }: { children: ReactNode }) {
             <span className={styles.brandDescriptor}>Family concierge</span>
           </div>
           <nav aria-label="Harbor">
-            <Link
-              href="/providers"
-              aria-current={pathname === "/providers" ? "page" : undefined}
-            >
-              Providers
-            </Link>
             {owner && (
               <Link
                 href="/requests"

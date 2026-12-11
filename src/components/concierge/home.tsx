@@ -1,9 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ArrowUpRight, ChevronRight } from "lucide-react";
+import { ArrowRight, ChevronRight } from "lucide-react";
 import {
   useEffect,
   useImperativeHandle,
@@ -18,13 +17,11 @@ import {
   categories,
   clearStoredDraft,
   draftIssue,
-  getCuratedProviders,
   readStoredDraft,
   requestBody,
   RequestError,
   storeDraft,
   submitRequest,
-  type CuratedProvider,
   type RequestCategory,
   type RequestDraft,
 } from "@/lib/concierge/requests";
@@ -45,7 +42,7 @@ const steps = [
   },
   {
     title: "Harbor arranges it",
-    text: "We find a trusted local provider, check availability and set it up, or book the one you choose.",
+    text: "We find a trusted local provider, check availability and set it up.",
   },
   {
     title: "Stay in the loop",
@@ -62,10 +59,7 @@ const categoryText: Record<RequestCategory, string> = {
 
 type Restored = ReturnType<typeof readStoredDraft>;
 type Step = "ask" | "details";
-type ComposerHandle = {
-  choose: (category: RequestCategory) => void;
-  focus: () => void;
-};
+type ComposerHandle = { focus: () => void };
 
 export function ConciergeHome() {
   const [restored, setRestored] = useState<Restored | undefined>(undefined);
@@ -135,7 +129,7 @@ export function ConciergeHome() {
                 <button
                   type="button"
                   className={styles.categoryRow}
-                  onClick={() => composer.current?.choose(id)}
+                  onClick={() => composer.current?.focus()}
                 >
                   <strong>{label}</strong>
                   <span>{categoryText[id]}</span>
@@ -195,7 +189,6 @@ function RequestForm({
   const formRef = useRef<HTMLFormElement>(null);
   const askRef = useRef<HTMLTextAreaElement>(null);
   const detailsRef = useRef<HTMLHeadingElement>(null);
-  const categoryRef = useRef<HTMLFieldSetElement>(null);
   const ready = loaded && account.ready;
 
   function update(patch: Partial<RequestDraft>) {
@@ -225,21 +218,6 @@ function RequestForm({
   }
 
   useImperativeHandle(ref, () => ({
-    choose(category) {
-      const next: Step = draft.details.trim() ? "details" : "ask";
-      flushSync(() => {
-        if (draft.category !== category)
-          update({ category, choice: { kind: "harbor_decides" } });
-        setStep(next);
-      });
-      reveal(
-        next === "ask"
-          ? askRef.current
-          : categoryRef.current?.querySelector<HTMLInputElement>(
-              "input:checked",
-            ),
-      );
-    },
     focus() {
       reveal(step === "ask" ? askRef.current : detailsRef.current);
     },
@@ -377,30 +355,6 @@ function RequestForm({
           </div>
 
           <div className={styles.section}>
-            <fieldset ref={categoryRef} className={styles.group}>
-              <legend>What kind of help?</legend>
-              <div className={styles.segments}>
-                {categories.map(({ id, label }) => (
-                  <label key={id} className={styles.segment}>
-                    <input
-                      type="radio"
-                      name="category"
-                      checked={draft.category === id}
-                      onChange={() =>
-                        update({
-                          category: id,
-                          choice: { kind: "harbor_decides" },
-                        })
-                      }
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          </div>
-
-          <div className={styles.section}>
             <TimingField
               value={draft.timing}
               onChange={(timing) => update({ timing })}
@@ -430,24 +384,6 @@ function RequestForm({
             </label>
           </div>
 
-          <div className={styles.section}>
-            <Picks
-              category={draft.category}
-              selected={
-                draft.choice.kind === "provider"
-                  ? draft.choice.provider_id
-                  : null
-              }
-              onSelect={(providerId) =>
-                update({
-                  choice: providerId
-                    ? { kind: "provider", provider_id: providerId }
-                    : { kind: "harbor_decides" },
-                })
-              }
-            />
-          </div>
-
           <div className={`${styles.section} ${styles.sendRow}`}>
             {issue && (
               <p className={shared.error} role="alert">
@@ -471,122 +407,5 @@ function RequestForm({
         </div>
       )}
     </form>
-  );
-}
-
-function Picks({
-  category,
-  selected,
-  onSelect,
-}: {
-  category: RequestCategory | null;
-  selected: string | null;
-  onSelect: (providerId: string | null) => void;
-}) {
-  const [loaded, setLoaded] = useState<{
-    category: RequestCategory;
-    providers: CuratedProvider[] | null;
-  } | null>(null);
-
-  useEffect(() => {
-    if (!category) return;
-    const controller = new AbortController();
-    getCuratedProviders(category, controller.signal)
-      .then((providers) => setLoaded({ category, providers }))
-      .catch(() => {
-        if (!controller.signal.aborted)
-          setLoaded({ category, providers: null });
-      });
-    return () => controller.abort();
-  }, [category]);
-
-  const current = loaded?.category === category ? loaded : null;
-
-  return (
-    <fieldset className={styles.group}>
-      <legend>Who should help?</legend>
-      <div className={styles.picks}>
-        <label className={`${styles.pick} ${styles.harborPick}`}>
-          <input
-            type="radio"
-            name="provider"
-            checked={selected === null}
-            onChange={() => onSelect(null)}
-          />
-          <span>
-            <strong>Have Harbor handle it</strong>
-            <small>Harbor chooses the provider and arranges the details.</small>
-          </span>
-        </label>
-        {!category ? (
-          <p className={styles.pickNote}>
-            Choose a kind of help to see Harbor’s picks.
-          </p>
-        ) : !current ? (
-          <p className={styles.pickNote} role="status">
-            Loading Harbor’s picks…
-          </p>
-        ) : !current.providers ? (
-          <p className={styles.pickNote} role="status">
-            Harbor’s picks couldn’t load. Harbor can still handle it for you.
-          </p>
-        ) : (
-          current.providers.map((provider) => (
-            <div key={provider.id} className={styles.pickRow}>
-              <label className={styles.pick}>
-                <input
-                  type="radio"
-                  name="provider"
-                  checked={selected === provider.id}
-                  onChange={() => onSelect(provider.id)}
-                />
-                <span>
-                  <strong>{provider.name}</strong>
-                  <small>
-                    {provider.service} · {provider.town}
-                  </small>
-                  <small>{provider.summary}</small>
-                  {provider.evidence && (
-                    <small className={styles.why}>
-                      <b>Why we picked them</b> {provider.evidence}
-                    </small>
-                  )}
-                  <small className={styles.badge}>Researched by Harbor</small>
-                </span>
-              </label>
-              {(provider.website || provider.phone) && (
-                <p className={styles.pickLinks}>
-                  {provider.phone && (
-                    <a href={`tel:${provider.phone.replace(/[^\d+]/g, "")}`}>
-                      {provider.phone}
-                    </a>
-                  )}
-                  {provider.website && (
-                    <a
-                      href={
-                        /^https?:\/\//.test(provider.website)
-                          ? provider.website
-                          : `https://${provider.website}`
-                      }
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Website <ArrowUpRight size={14} aria-hidden="true" />
-                      <span className={styles.visuallyHidden}>
-                        {" "}
-                        for {provider.name} (opens in a new tab)
-                      </span>
-                    </a>
-                  )}
-                </p>
-              )}
-            </div>
-          ))
-        )}
-      </div>
-      <Link className={shared.inlineLink} href="/providers">
-        Browse all providers <ArrowRight size={15} aria-hidden="true" />
-      </Link>
-    </fieldset>
   );
 }

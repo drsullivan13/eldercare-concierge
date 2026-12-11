@@ -15,39 +15,6 @@ async function capture(page: Page, label: string, name: string) {
   }
 }
 
-const providers = [
-  {
-    id: "right-at-home-morris-union",
-    name: "Right at Home Morris & Union",
-    town: "Chatham",
-    phone: "973-701-9832",
-    website: "https://www.rightathome.net/morris-union",
-    service: "In-home care",
-    summary: "Personal care and companionship across Morris and Union.",
-    evidence: "Licensed NJ health care service firm.",
-  },
-  {
-    id: "synergy-homecare-mountain-lakes",
-    name: "SYNERGY HomeCare",
-    town: "Mountain Lakes",
-    phone: null,
-    website: null,
-    service: "In-home care",
-    summary: "Hourly and live-in caregivers.",
-    evidence: "Licensed NJ health care service firm.",
-  },
-  {
-    id: "brightstar-care-morris-county",
-    name: "BrightStar Care of Morris County",
-    town: "Cedar Knolls",
-    phone: null,
-    website: null,
-    service: "In-home care",
-    summary: "Nurse-supervised home care.",
-    evidence: "Licensed NJ health care service firm.",
-  },
-];
-
 function jwt(payload: object) {
   const part = (value: object) =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -103,13 +70,6 @@ async function mockBackend(page: Page, { invited = true } = {}) {
     return json(route, 200, user);
   });
 
-  await page.route("**/api/curated-providers?**", (route) =>
-    json(route, 200, {
-      category: new URL(route.request().url()).searchParams.get("category"),
-      providers,
-    }),
-  );
-
   await page.route("**/api/requests", async (route) => {
     const request = route.request();
     if (!signedIn) return json(route, 401, { error: "Sign in" });
@@ -119,10 +79,11 @@ async function mockBackend(page: Page, { invited = true } = {}) {
       if (!invited)
         return json(route, 403, { error: "Invite only", code: "not_invited" });
       const now = new Date().toISOString();
+      // The backend infers the category and Harbor always chooses the provider.
       const view = {
         id: "c3d1f7a2-8e4b-4f6a-9d1c-2b3a4c5d6e7f",
         submission_id: body.submission_id,
-        category: body.category,
+        category: "in_home_care",
         title: body.details.slice(0, 80),
         status: "new",
         timing: body.timing,
@@ -133,12 +94,7 @@ async function mockBackend(page: Page, { invited = true } = {}) {
         for_whom: body.for_whom,
         town: body.town,
         service_zip: body.service_zip,
-        provider_choice: {
-          ...body.provider_choice,
-          name: providers.find(
-            ({ id }) => id === body.provider_choice.provider_id,
-          )?.name,
-        },
+        provider_choice: { kind: "harbor_decides" },
         appointments: [],
         notes: [],
         events: [
@@ -219,14 +175,8 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   await page.getByRole("textbox", { name: "What do you need?" }).fill(details);
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await page.getByRole("radio", { name: "In-home care" }).check();
-  await expect(page.getByText("Researched by Harbor")).toHaveCount(3);
-  await expect(page.getByText("Why we picked them")).toHaveCount(3);
   await page.getByLabel("For whom (optional)").fill("Mom");
   await page.getByLabel("Town or ZIP (optional)").fill("07928");
-  await expect(
-    page.getByRole("radio", { name: /Have Harbor handle it/ }),
-  ).toBeChecked();
 
   const date = dayAfter(10);
   await page.getByRole("radio", { name: "Pick a day" }).check();
@@ -247,15 +197,6 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   await page.getByRole("group", { name: "When do you need help?" }).screenshot({
     path: process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS
       ? `${process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS}/timing-${label}.png`
-      : undefined,
-  });
-
-  await page
-    .getByRole("radio", { name: /Right at Home Morris & Union/ })
-    .check();
-  await page.getByRole("group", { name: "Who should help?" }).screenshot({
-    path: process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS
-      ? `${process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS}/picks-${label}.png`
       : undefined,
   });
 
@@ -281,21 +222,21 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   expect(body.submission_id).toMatch(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
   );
-  expect(body).toMatchObject({
-    category: "in_home_care",
+  // Exactly the contract's fields: the backend refuses any other key.
+  expect(body).toEqual({
+    submission_id: body.submission_id,
     details,
     for_whom: "Mom",
     town: "Chatham",
     service_zip: "07928",
-    timing: { kind: "day", date, start: "08:30", end: "12:00" },
-    provider_choice: {
-      kind: "provider",
-      provider_id: "right-at-home-morris-union",
+    timing: {
+      kind: "day",
+      date,
+      start: "08:30",
+      end: "12:00",
+      repeat_weekdays: expect.arrayContaining(["mon", "wed"]),
     },
   });
-  expect(
-    (body.timing as { repeat_weekdays: string[] }).repeat_weekdays,
-  ).toEqual(expect.arrayContaining(["mon", "wed"]));
 
   await row.click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(details);
@@ -303,7 +244,7 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   await expect(page.getByText("Harbor received your request.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Next" })).toHaveCount(0);
   await page.getByText("What you asked for").click();
-  await expect(page.getByText("Right at Home Morris & Union")).toBeVisible();
+  await expect(page.getByText("Chatham 07928")).toBeVisible();
   await capture(page, "request-detail", label);
 
   await page
@@ -341,7 +282,6 @@ test("an uninvited family keeps the draft and can switch accounts", async ({
   await page.goto("/");
   await page.getByRole("textbox", { name: "What do you need?" }).fill(details);
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("radio", { name: "Help around the house" }).check();
   await page.getByRole("button", { name: "Send to Harbor" }).click();
 
   await expect(

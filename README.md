@@ -1,6 +1,6 @@
 # Harbor
 
-The website for Harbor, an elder-care concierge in North Jersey. Families tell Harbor what they need on **Today**, follow it under **Your requests**, browse Harbor's **Providers**, and manage their **Account**. Harbor staff work requests in **Harbor Desk** at `/admin`.
+The website for Harbor, an elder-care concierge in North Jersey. Families tell Harbor what they need on **Today**, follow it under **Your requests**, and manage their **Account**. Harbor staff work requests in **Harbor Desk** at `/admin`.
 
 Every `/api` request goes to the Harbor backend ([harbor-backend](https://github.com/drsullivan13/harbor-backend)) through one proxy, `src/app/api/[...path]/route.ts`. The API, workers, catalog, notifications and production migrations live there. This repository holds no Supabase functions, workers or production SQL.
 
@@ -52,7 +52,7 @@ Install the browser once with `bunx playwright install chromium`. `node scripts/
 
 ## Structure
 
-- `src/app/`: Today (`/`), `/providers`, `/requests`, `/account`, the auth pages, `/methodology`, Harbor Desk (`/admin`), the assistant consent routes and the `/api` proxy.
+- `src/app/`: Today (`/`), `/requests`, `/account`, the auth pages, `/methodology`, Harbor Desk (`/admin`), the assistant consent routes and the `/api` proxy.
 - `src/components/concierge/`: the family screens. `src/components/admin/`: Harbor Desk.
 - `src/lib/`: the backend proxy origin, Supabase clients, request and Desk API helpers, and the MCP consent flow.
 - `supabase/schema.sql`: reference schema for the local row-security tests.

@@ -26,7 +26,7 @@ async function check(name) {
     })),
   });
 }
-const paths = ["/", "/providers", "/signup", "/login", "/methodology"];
+const paths = ["/", "/signup", "/login", "/methodology"];
 for (const path of paths) {
   await page.goto(base + path);
   await check(path);
