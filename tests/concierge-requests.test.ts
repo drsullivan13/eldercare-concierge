@@ -25,7 +25,6 @@ const id = "6f1c2f56-3f7e-4d2a-9b7e-0a4b8f1d2c3e";
 function draft(patch: Partial<RequestDraft> = {}): RequestDraft {
   return {
     ...blankDraft(),
-    category: "household_task",
     details: "  Deep clean Mom's kitchen before she comes home.  ",
     ...patch,
   };
@@ -42,7 +41,6 @@ test("the request body matches the backend contract", () => {
           end: "13:00",
           repeat_weekdays: ["fri", "mon"],
         },
-        choice: { kind: "provider", provider_id: "sandys-quality-cleaning" },
         forWhom: "  Mom  ",
         place: " 07928 ",
       }),
@@ -50,7 +48,6 @@ test("the request body matches the backend contract", () => {
     ),
     {
       submission_id: id,
-      category: "household_task",
       details: "Deep clean Mom's kitchen before she comes home.",
       for_whom: "Mom",
       town: "Chatham",
@@ -61,10 +58,6 @@ test("the request body matches the backend contract", () => {
         start: "09:00",
         end: "13:00",
         repeat_weekdays: ["mon", "fri"],
-      },
-      provider_choice: {
-        kind: "provider",
-        provider_id: "sandys-quality-cleaning",
       },
     },
   );
@@ -78,9 +71,6 @@ test("the request body matches the backend contract", () => {
     80,
   );
   assert.deepEqual(requestBody(draft(), id).timing, { kind: "asap" });
-  assert.deepEqual(requestBody(draft(), id).provider_choice, {
-    kind: "harbor_decides",
-  });
 });
 
 test("town or ZIP follows the iOS rules", () => {
@@ -102,9 +92,8 @@ test("town or ZIP follows the iOS rules", () => {
   assert.equal(draftIssue(draft({ place: "08540" })), null);
 });
 
-test("a draft needs a category, details and complete day timing", () => {
+test("a draft needs details and complete day timing", () => {
   assert.equal(draftIssue(draft()), null);
-  assert.match(draftIssue(draft({ category: null }))!, /kind of help/);
   assert.match(draftIssue(draft({ details: "   " }))!, /what you need/);
   assert.match(draftIssue(draft({ details: "x".repeat(2001) }))!, /2,000/);
   const day = {
@@ -216,12 +205,27 @@ test("a stored draft survives sign-in and ignores damaged storage", () => {
   values.set(
     "harbor.request.draft.v1",
     JSON.stringify({
-      draft: { ...draft(), category: "groceries" },
+      draft: { ...draft(), timing: { kind: "someday" } },
       send: true,
     }),
   );
   assert.equal(readStoredDraft(storage), null);
   assert.equal(safeRelativeRedirect("/?send=1"), "/?send=1");
+});
+
+test("a stored draft loads without keys a draft does not have", () => {
+  const storage = {
+    getItem: () =>
+      JSON.stringify({
+        draft: {
+          ...draft(),
+          category: "household_task",
+          choice: { kind: "provider", provider_id: "sandys-quality-cleaning" },
+        },
+        send: true,
+      }),
+  };
+  assert.deepEqual(readStoredDraft(storage), { draft: draft(), send: true });
 });
 
 test("a reply needs text and posts it trimmed to the notes route", async (t) => {

@@ -245,7 +245,6 @@
 
 .segment:has(input:focus-visible),
 .chip:has(input:focus-visible),
-.pick:has(input:focus-visible),
 .toggle:has(input:focus-visible) {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
@@ -292,97 +291,9 @@
   font-weight: 620;
 }
 
-.picks {
-  display: grid;
-}
-
-.pick {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 12px;
-  min-height: 44px;
-  padding: 14px 4px;
-  cursor: pointer;
-}
-
-.harborPick {
-  padding-inline: 14px;
-  border-radius: 12px;
-  background: var(--wash);
-}
-
-.pickRow {
-  display: grid;
-}
-
-.pickRow + .pickRow {
-  border-top: 1px solid var(--rule);
-}
-
-.pickNote {
-  padding: 14px 4px;
-  color: var(--subtle);
-  font-size: 0.9375rem;
-}
-
-.pick input {
-  width: 18px;
-  height: 18px;
-  margin: 3px 0 0;
-  accent-color: var(--accent);
-}
-
-.pick > span {
-  display: grid;
-  gap: 2px;
-}
-
-.pick small {
-  color: var(--subtle);
-  font-size: 0.9375rem;
-  font-weight: 450;
-}
-
-.pick .why {
-  margin-top: 4px;
-  color: var(--text);
-}
-
-.pick .why b {
-  display: block;
-  color: var(--accent);
-  font-size: 0.8125rem;
-  font-weight: 650;
-}
-
 .about {
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 14px 20px;
-}
-
-.pick .badge {
-  margin-top: 2px;
-  font-weight: 560;
-}
-
-.pickLinks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 18px;
-  margin-top: -8px;
-  padding: 0 4px 6px 34px;
-  font-size: 0.9375rem;
-}
-
-.pickLinks a {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 44px;
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 .visuallyHidden {

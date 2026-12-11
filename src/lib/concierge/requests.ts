@@ -1,4 +1,4 @@
-// Family requests as served by harbor-backend (/api/requests, /api/curated-providers).
+// Family requests as served by harbor-backend (/api/requests).
 // Types mirror the request-spine contract; every call goes through this site's /api proxy.
 
 export type RequestCategory =
@@ -200,24 +200,20 @@ export function categoryLabel(category: RequestCategory) {
 }
 
 export type RequestDraft = {
-  category: RequestCategory | null;
   details: string;
   forWhom: string;
   /** Town name or five-digit ZIP, as the family typed it. */
   place: string;
   timing: RequestTiming;
-  choice: ProviderChoice;
   submissionId: string | null;
 };
 
 export function blankDraft(): RequestDraft {
   return {
-    category: null,
     details: "",
     forWhom: "",
     place: "",
     timing: { kind: "asap" },
-    choice: { kind: "harbor_decides" },
     submissionId: null,
   };
 }
@@ -247,7 +243,6 @@ export function requestPlace(place: string) {
 }
 
 export function draftIssue(draft: RequestDraft): string | null {
-  if (!draft.category) return "Choose the kind of help you need.";
   if (!draft.details.trim()) return "Tell Harbor what you need.";
   if (draft.details.trim().length > 2000)
     return "Keep the description under 2,000 characters.";
@@ -273,7 +268,6 @@ export function requestBody(draft: RequestDraft, submissionId: string) {
   const timing = draft.timing;
   return {
     submission_id: submissionId,
-    category: draft.category,
     details: draft.details.trim(),
     for_whom: draft.forWhom.trim().slice(0, 80) || null,
     ...requestPlace(draft.place),
@@ -286,7 +280,6 @@ export function requestBody(draft: RequestDraft, submissionId: string) {
               .filter((id) => timing.repeat_weekdays.includes(id)),
           }
         : timing,
-    provider_choice: draft.choice,
   };
 }
 
@@ -374,16 +367,6 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function getCuratedProviders(
-  category: RequestCategory,
-  signal: AbortSignal,
-) {
-  return call<{ providers: CuratedProvider[] }>(
-    `/api/curated-providers?category=${category}`,
-    { signal },
-  ).then(({ providers }) => providers);
-}
-
 export function submitRequest(body: ReturnType<typeof requestBody>) {
   return call<RequestView>("/api/requests", {
     method: "POST",
@@ -427,8 +410,6 @@ function isDraft(value: unknown): value is RequestDraft {
   if (!value || typeof value !== "object") return false;
   const draft = value as RequestDraft;
   return (
-    (draft.category === null ||
-      categories.some(({ id }) => id === draft.category)) &&
     typeof draft.details === "string" &&
     typeof draft.forWhom === "string" &&
     typeof draft.place === "string" &&
@@ -436,17 +417,22 @@ function isDraft(value: unknown): value is RequestDraft {
     (draft.timing.kind !== "day" ||
       (typeof draft.timing.date === "string" &&
         Array.isArray(draft.timing.repeat_weekdays))) &&
-    ["harbor_decides", "provider"].includes(draft.choice?.kind) &&
     (draft.submissionId === null || typeof draft.submissionId === "string")
   );
 }
 
-export function readStoredDraft(storage: Pick<Storage, "getItem">) {
+export function readStoredDraft(
+  storage: Pick<Storage, "getItem">,
+): StoredDraft | null {
   try {
     const value = JSON.parse(storage.getItem(draftKey) ?? "null");
-    return value && isDraft(value.draft)
-      ? ({ draft: value.draft, send: value.send === true } as StoredDraft)
-      : null;
+    if (!value || !isDraft(value.draft)) return null;
+    // Only a draft's own fields are kept; anything else in storage is ignored.
+    const { details, forWhom, place, timing, submissionId } = value.draft;
+    return {
+      draft: { details, forWhom, place, timing, submissionId },
+      send: value.send === true,
+    };
   } catch {
     return null;
   }
