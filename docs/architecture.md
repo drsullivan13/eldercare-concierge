@@ -1,6 +1,6 @@
 # Architecture
 
-Harbor's website is a Next.js application with two audiences: families (Today, Providers, Your requests, Account) and Harbor staff (Harbor Desk at `/admin`). Every `/api` route is served by the Harbor backend (`HARBOR_BACKEND_URL`) through one proxy, `src/app/api/[...path]/route.ts`, which forwards the signed-in user's Supabase session as a bearer token. The site keeps no catalog data or business logic of its own.
+Harbor's website is a Next.js application with two audiences: families (Today, Your requests, Account) and Harbor staff (Harbor Desk at `/admin`). Every `/api` route is served by the Harbor backend (`HARBOR_BACKEND_URL`) through one proxy, `src/app/api/[...path]/route.ts`, which forwards the signed-in user's Supabase session as a bearer token. The site keeps no catalog data or business logic of its own.
 
 ```mermaid
 flowchart LR
@@ -13,11 +13,7 @@ flowchart LR
 
 ### Today and Your requests
 
-The home page is Today (`src/components/concierge/home.tsx`). A family picks a category, says what they need, sets timing (as soon as possible, this week, or a day with optional hours and a weekly repeat) and either picks one of Harbor's researched providers from `/api/curated-providers` or leaves the choice to Harbor. Send posts to the backend's `/api/requests` with a client-generated `submission_id`, so a retried send replays the original request instead of creating a second one. A signed-out family's draft waits in this browser while they sign up or log in; returning to `/?send=1` sends it once. `/requests` lists the family's requests and `/requests/[id]` shows details, timing, provider choice, appointments, family-visible notes and activity. `src/lib/concierge/requests.ts` owns the contract types, validation and calls.
-
-### Providers
-
-`/providers` (`src/components/concierge/directory.tsx`) lists in-home care offices from the backend's `/api/search` and `/api/providers`, and loads a provider's ratings and review links from `/api/research`. `directory-evidence.ts` declares only the response fields the page reads. The cleaning list is still hard-coded there.
+The home page is Today (`src/components/concierge/home.tsx`). A family says what they need, then sets timing (as soon as possible, this week, or a day with optional hours and a weekly repeat) and may add who the help is for and a town or ZIP. Families choose neither a kind of help nor a provider: the backend infers the category from the description, Harbor picks the provider, and staff can correct the category in Harbor Desk. Send posts `submission_id`, `details`, `for_whom`, `town`, `service_zip` and `timing` to the backend's `/api/requests`; any other key is refused. The browser generates `submission_id`, so a retried send replays the original request instead of creating a second one. A signed-out family's draft waits in this browser while they sign up or log in; returning to `/?send=1` sends it once. `/requests` lists the family's requests and `/requests/[id]` shows details, timing, provider choice, appointments, family-visible notes and activity. `src/lib/concierge/requests.ts` owns the contract types, validation and calls.
 
 ## Harbor Desk
 
