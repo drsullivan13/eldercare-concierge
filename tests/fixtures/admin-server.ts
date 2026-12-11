@@ -131,6 +131,7 @@ const user = {
   aud: "authenticated",
   role: "authenticated",
   email: me.email,
+  email_confirmed_at: "2026-12-01T12:00:00Z",
   app_metadata: { provider: "email", providers: ["email"] },
   user_metadata: {},
   created_at: "2026-12-01T12:00:00Z",
@@ -154,10 +155,10 @@ const publicKey = {
   alg: "RS256",
   use: "sig",
 };
-async function newSession() {
+async function newSession(verifiedEmail = true) {
   const now = Math.floor(Date.now() / 1000);
   const sessionId = crypto.randomUUID();
-  const unsigned = `${encode({ alg: "RS256", typ: "JWT", kid })}.${encode({ sub: staffId, aud: "authenticated", role: "authenticated", iss: `${origin}/auth/v1`, iat: now, exp: now + 86400, session_id: sessionId })}`;
+  const unsigned = `${encode({ alg: "RS256", typ: "JWT", kid })}.${encode({ sub: staffId, email: me.email, email_verified: verifiedEmail, aud: "authenticated", role: "authenticated", iss: `${origin}/auth/v1`, iat: now, exp: now + 86400, session_id: sessionId })}`;
   const signature = await crypto.subtle.sign(
     algorithm,
     keys.privateKey,
@@ -169,7 +170,10 @@ async function newSession() {
     token_type: "bearer",
     expires_in: 86400,
     expires_at: now + 86400,
-    user,
+    user: {
+      ...user,
+      email_confirmed_at: verifiedEmail ? user.email_confirmed_at : "",
+    },
   };
 }
 let session = await newSession();
@@ -311,6 +315,9 @@ type Controls = {
   acceptError: string;
   active: boolean;
   truncatedTitle: boolean;
+  verifiedEmail: boolean;
+  mcpStatus: number;
+  mcpExpired: boolean;
 };
 let controls: Controls = {
   meStatus: 200,
@@ -326,8 +333,47 @@ let controls: Controls = {
   acceptError: "Sign in with the invited email address.",
   active: true,
   truncatedTitle: false,
+  verifiedEmail: true,
+  mcpStatus: 200,
+  mcpExpired: false,
 };
 const defaultControls = { ...controls };
+const staffResource = "https://harbor-booking-api.fly.dev/staff/mcp";
+const claudeCallback = "https://claude.ai/api/mcp/auth_callback";
+type Consent = {
+  transaction: string;
+  browser_digest: string;
+  client_id: string;
+  redirect_uri: string;
+  resource: string;
+  scopes: string[];
+  state: string;
+  code_challenge: string;
+  authorization: string;
+  expires: number;
+};
+type Connection = {
+  id: string;
+  client_name: string;
+  scopes: string[];
+  created_at: string;
+  expires_at: string;
+};
+const consents = new Map<string, Consent>();
+let connections: Connection[] = [];
+let lastMcpRedirect: string | null = null;
+const hex32 = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+const exactFields = (value: Record<string, unknown>, fields: string[]) =>
+  Object.keys(value).length === fields.length &&
+  fields.every((field) => Object.hasOwn(value, field));
+const consentView = (consent: Consent) => ({
+  client_id: consent.client_id,
+  client_name: "Claude",
+  redirect_uri: consent.redirect_uri,
+  resource: consent.resource,
+  scopes: consent.scopes,
+});
 let requests = seeds();
 type Family = {
   email: string;
@@ -492,9 +538,16 @@ const server = Bun.serve({
         },
       });
     if (path === "/__admin/records") return json(records);
+    if (path === "/__admin/mcp")
+      return json({ connections, redirect: lastMcpRedirect });
+    if (path === "/__admin/rotate-session" && req.method === "POST") {
+      retiredAuthorizations.add(`Bearer ${session.access_token}`);
+      session = await newSession(controls.verifiedEmail);
+      return json({ ok: true });
+    }
     if (path === "/__admin/reset" && req.method === "POST") {
       const input = await req.json();
-      const nextSession = await newSession();
+      const nextSession = await newSession(input.verifiedEmail !== false);
       retiredAuthorizations.add(`Bearer ${session.access_token}`);
       session = nextSession;
       controls = {
@@ -506,6 +559,12 @@ const server = Bun.serve({
       members[0].active = controls.active;
       requests = seeds();
       families = [];
+      consents.clear();
+      connections = [];
+      lastMcpRedirect = null;
+      session.user.email_confirmed_at = controls.verifiedEmail
+        ? user.email_confirmed_at
+        : "";
       if (controls.truncatedTitle)
         requests[0].title = requests[0].details.slice(0, 30);
       resetInvites();
@@ -516,13 +575,17 @@ const server = Bun.serve({
       Object.assign(controls, await req.json());
       members[0].role = controls.role;
       members[0].active = controls.active;
+      session.user.email_confirmed_at = controls.verifiedEmail
+        ? user.email_confirmed_at
+        : "";
+      if (!controls.active) consents.clear();
       return json({ ok: true });
     }
     if (path === "/auth/v1/.well-known/jwks.json")
       return json({ keys: [publicKey] });
     if (path === "/auth/v1/user")
       return authorized(req)
-        ? json(user)
+        ? json(session.user)
         : json({ message: "Invalid test token", code: "bad_jwt" }, 401);
     if (path === "/auth/v1/token" && req.method === "POST") {
       const input = await req.json();
@@ -592,6 +655,148 @@ const server = Bun.serve({
           : json({ error: "Staff unavailable" }, controls.meStatus);
     if (!members[0].active || controls.meStatus === 403)
       return json({ error: "Staff access required." }, 403);
+    if (path.startsWith("/api/staff/mcp/")) {
+      if (controls.meStatus !== 200)
+        return json({ error: "Staff unavailable" }, controls.meStatus);
+      if (!controls.verifiedEmail)
+        return json(
+          { error: "Verify your email before connecting Claude." },
+          403,
+        );
+      if (controls.mcpStatus !== 200)
+        return json(
+          { error: "Synthetic agent service unavailable." },
+          controls.mcpStatus,
+        );
+      if (path === "/api/staff/mcp/connections" && req.method === "GET")
+        return json({ connections });
+      const connectionMatch = path.match(
+        /^\/api\/staff\/mcp\/connections\/([0-9a-f-]{36})$/,
+      );
+      if (connectionMatch && req.method === "DELETE") {
+        connections = connections.filter(
+          (item) => item.id !== connectionMatch[1],
+        );
+        return new Response(null, { status: 204 });
+      }
+      if (path !== "/api/staff/mcp/authorizations" || req.method !== "POST")
+        return json({ error: "Unknown staff MCP operation." }, 404);
+      if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+        return json({ error: "JSON required." }, 415);
+      if (
+        !body ||
+        !exactFields(body, ["operation", "input"]) ||
+        !body.input ||
+        typeof body.input !== "object" ||
+        Array.isArray(body.input)
+      )
+        return json({ error: "Invalid staff MCP request." }, 400);
+      const input = body.input as Record<string, unknown>;
+      if (!hex32(input.transaction) || !hex32(input.browser_digest))
+        return json({ error: "Invalid browser transaction." }, 400);
+      if (body.operation === "start") {
+        if (
+          !exactFields(input, [
+            "transaction",
+            "browser_digest",
+            "client_id",
+            "redirect_uri",
+            "resource",
+            "scopes",
+            "state",
+            "code_challenge",
+          ]) ||
+          typeof input.client_id !== "string" ||
+          !input.client_id ||
+          input.client_id.length > 4096 ||
+          input.redirect_uri !== claudeCallback ||
+          input.resource !== staffResource ||
+          !Array.isArray(input.scopes) ||
+          !input.scopes.includes("harbor:staff") ||
+          new Set(input.scopes).size !== input.scopes.length ||
+          input.scopes.some(
+            (scope) => !["harbor:staff", "offline_access"].includes(scope),
+          ) ||
+          typeof input.state !== "string" ||
+          !input.state ||
+          input.state.length > 4096 ||
+          typeof input.code_challenge !== "string" ||
+          !/^[A-Za-z0-9_-]{43}$/.test(input.code_challenge) ||
+          consents.has(input.transaction)
+        )
+          return json({ error: "Invalid authorization request." }, 400);
+        const consent: Consent = {
+          transaction: input.transaction,
+          browser_digest: input.browser_digest,
+          client_id: input.client_id,
+          redirect_uri: claudeCallback,
+          resource: staffResource,
+          scopes: input.scopes as string[],
+          state: input.state,
+          code_challenge: input.code_challenge,
+          authorization: req.headers.get("authorization")!,
+          expires: Date.now() + 600_000,
+        };
+        consents.set(consent.transaction, consent);
+        return json(consentView(consent));
+      }
+      if (
+        !["pending", "decide"].includes(String(body.operation)) ||
+        !exactFields(
+          input,
+          body.operation === "pending"
+            ? ["transaction", "browser_digest"]
+            : ["transaction", "browser_digest", "decision"],
+        ) ||
+        (body.operation === "decide" &&
+          !["approve", "deny"].includes(String(input.decision)))
+      )
+        return json({ error: "Invalid authorization operation." }, 400);
+      const consent = consents.get(input.transaction);
+      if (
+        !consent ||
+        controls.mcpExpired ||
+        consent.expires <= Date.now() ||
+        consent.authorization !== req.headers.get("authorization") ||
+        consent.browser_digest !== input.browser_digest
+      )
+        return json(
+          {
+            error:
+              "No matching live consent. Return to Claude and connect again.",
+          },
+          403,
+        );
+      if (body.operation === "pending") return json(consentView(consent));
+      consents.delete(consent.transaction);
+      const redirect = new URL(claudeCallback);
+      redirect.searchParams.set("state", consent.state);
+      redirect.searchParams.set(
+        "iss",
+        "https://harbor-booking-api.fly.dev/staff/oauth",
+      );
+      if (input.decision === "approve") {
+        redirect.searchParams.set(
+          "code",
+          `synthetic-code-${crypto.randomUUID()}`,
+        );
+        const now = Date.now();
+        connections.push({
+          id: crypto.randomUUID(),
+          client_name: "Claude",
+          scopes: consent.scopes,
+          created_at: new Date(now).toISOString(),
+          expires_at: new Date(
+            now +
+              (consent.scopes.includes("offline_access")
+                ? 90 * 86400_000
+                : 900_000),
+          ).toISOString(),
+        });
+      } else redirect.searchParams.set("error", "access_denied");
+      lastMcpRedirect = redirect.href;
+      return json({ redirect: lastMcpRedirect });
+    }
     if (path === "/api/staff/members" && req.method === "GET") {
       if (
         [...url.searchParams.keys()].some((k) => k !== "include_inactive") ||
