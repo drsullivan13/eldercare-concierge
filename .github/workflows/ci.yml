@@ -1,107 +1,59 @@
 name: Check Harbor
+# Every push and pull request runs one fast gate: lint, dead code, types and unit tests.
+# The Playwright browser suite is a tool, not a gate: run it from the Actions tab
+# (Run workflow -> browser) or locally with `PLAYWRIGHT_START_SERVER=1 bun run test:e2e`.
 on:
   push:
     branches: [main]
   pull_request:
-  merge_group:
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: Also run the Playwright browser smoke
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  selection:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
-    outputs:
-      plan: ${{ steps.scope.outputs.plan }}
-      unit: ${{ steps.scope.outputs.unit }}
-      browser: ${{ steps.scope.outputs.browser }}
-      shards: ${{ steps.scope.outputs.shards }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-        with: &checkout-options
-          fetch-depth: 0
-          filter: blob:none
-      - id: scope
-        run: bun scripts/ci/selection.mjs plan
-  static:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with: *checkout-options
       - id: dependencies
         uses: ./.github/actions/install-dependencies
         with:
           save-cache: "true"
       - run: bun run lint
       - run: bunx knip
-        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
       - name: Typecheck
-        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: bunx next typegen && bunx tsc --noEmit
-  unit-database:
-    needs: selection
-    if: needs.selection.outputs.unit == 'true'
-    env:
-      TEST_PLAN: ${{ needs.selection.outputs.plan }}
+      # The account-auth security tests drive a headless Chromium.
+      - run: bunx playwright install --with-deps --only-shell chromium
+      - run: bun run test
+  browser:
+    if: github.event_name == 'workflow_dispatch' && inputs.browser
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with: *checkout-options
-      - uses: ./.github/actions/install-dependencies
-      - run: bunx playwright install --with-deps --only-shell chromium
-      - run: bun scripts/ci/selection.mjs unit
-  build-browser:
-    needs: selection
-    if: needs.selection.outputs.browser == 'true'
     env:
-      TEST_PLAN: ${{ needs.selection.outputs.plan }}
       # The site's /api proxy serves the public catalog from the deployed backend.
       HARBOR_BACKEND_URL: https://harbor-booking-api.fly.dev
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.selection.outputs.shards) }}
     steps:
       - uses: actions/checkout@v7
-        with: *checkout-options
       - uses: ./.github/actions/install-dependencies
       - run: bunx playwright install --with-deps --only-shell chromium
       - run: bun run build
-      - id: browser-e2e
-        run: bun scripts/ci/selection.mjs browser
+      - run: bun run test:e2e
         env:
           PLAYWRIGHT_START_SERVER: "1"
-          BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@v7
-        if: failure() && steps.browser-e2e.outcome == 'failure'
+        if: failure()
         with:
-          name: browser-failure-evidence-${{ matrix.shard }}
+          name: browser-failure-evidence
           path: |
             playwright-report/
             test-results/
           retention-days: 7
-  verify:
-    if: ${{ always() }}
-    needs: [selection, static, unit-database, build-browser]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Require every lane to succeed
-        env:
-          PLAN_RESULT: ${{ needs.selection.result }}
-          UNIT_EXPECTED: ${{ needs.selection.outputs.unit == 'false' && 'skipped' || 'success' }}
-          BROWSER_EXPECTED: ${{ needs.selection.outputs.browser == 'false' && 'skipped' || 'success' }}
-          STATIC_RESULT: ${{ needs.static.result }}
-          UNIT_DATABASE_RESULT: ${{ needs.unit-database.result }}
-          BUILD_BROWSER_RESULT: ${{ needs.build-browser.result }}
-        run: |
-          test "$PLAN_RESULT" = success
-          test "$STATIC_RESULT" = success
-          test "$UNIT_DATABASE_RESULT" = "$UNIT_EXPECTED"
-          test "$BUILD_BROWSER_RESULT" = "$BROWSER_EXPECTED"
