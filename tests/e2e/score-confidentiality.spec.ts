@@ -24,10 +24,12 @@ test("public pages, research downloads and loaded client scripts keep scoring de
     const response = await request.get(path);
     expect(response.ok(), path).toBe(true);
     const payload = await response.text();
-    // The published CSV contains an official name that includes "365 Days".
-    const scoreText = path.endsWith("format=csv")
-      ? payload.replaceAll('"365 Days of Care Healthcare Agency LLC"', '""')
-      : payload;
+    // The official name appears in CSV and JSON; "365 Days" matches this
+    // private-scoring regex phrase.
+    const scoreText = payload.replaceAll(
+      '"365 Days of Care Healthcare Agency LLC"',
+      '""',
+    );
     expect(scoreText, path).not.toMatch(privateScoreDetails);
   }
   await page.goto("/methodology");
