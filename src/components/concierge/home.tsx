@@ -65,7 +65,7 @@ export function ConciergeHome() {
 
   return (
     <ConciergeFrame>
-      <div className={styles.home}>
+      <div className={styles.home} data-entry data-intro>
         <section className={styles.hero} aria-labelledby="harbor-home-title">
           <h1 id="harbor-home-title" className={styles.title}>
             Care for the people you love, handled.
@@ -115,7 +115,7 @@ export function ConciergeHome() {
           </h2>
           <ul className={styles.categories}>
             {categories.map(({ id, label }) => (
-              <li key={id}>
+              <li key={id} data-category={id}>
                 <button
                   type="button"
                   className={styles.categoryRow}
@@ -214,6 +214,8 @@ function RequestForm({
         <textarea
           ref={askRef}
           id="harbor-request"
+          aria-invalid={Boolean(issue)}
+          aria-describedby={issue ? "opening-error" : undefined}
           value={words}
           rows={4}
           maxLength={2000}
@@ -221,7 +223,7 @@ function RequestForm({
           onChange={(event) => update(event.target.value)}
         />
         {issue && (
-          <p className={shared.error} role="alert">
+          <p id="opening-error" className={shared.error} role="alert">
             {issue}
           </p>
         )}

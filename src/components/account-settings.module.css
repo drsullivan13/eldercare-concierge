@@ -1,12 +1,26 @@
 .settings {
   display: grid;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
 }
-
-.settings section h2 {
-  font-size: 1.25rem;
+.settings small {
+  display: block;
+  font-variant-numeric: tabular-nums;
 }
-
-.settings p {
-  overflow-wrap: anywhere;
+.assistants {
+  padding: 0;
+  list-style: none;
+}
+.assistants li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--rule);
+}
+.assistants .revoke {
+  color: var(--error);
+  border-color: currentColor;
 }

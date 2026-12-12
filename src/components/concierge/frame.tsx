@@ -13,7 +13,7 @@ export function ConciergeFrame({ children }: { children: ReactNode }) {
   const { owner } = useAccount();
   const pathname = usePathname();
   return (
-    <div className={styles.frame}>
+    <div className={styles.frame} data-family>
       <a href="#concierge-main" className={styles.skip}>
         Skip to main content
       </a>
