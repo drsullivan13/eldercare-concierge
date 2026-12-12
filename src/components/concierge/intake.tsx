@@ -26,20 +26,27 @@ import {
   intakeBody,
   intakeIssue,
   interpretInput,
+  opening,
+  readingFailed,
   readStoredDraft,
+  retryReading,
+  revise,
   say,
   spoken,
   storeDraft,
   wordsLeft,
   type Answer,
   type Intake,
+  type ReviewEdit,
 } from "@/lib/concierge/intake";
 import {
-  briefKnown,
   briefOpen,
   interpretRequest,
+  placeIssue,
   RequestError,
   submitRequest,
+  timingIssue,
+  timingText,
   todayInNewYork,
   type InterpretResult,
   type RequestBrief,
@@ -83,6 +90,7 @@ function Conversation() {
   const [editing, setEditing] = useState<number | null>(null);
   const [changing, setChanging] = useState(false);
   const [issue, setIssue] = useState("");
+  const [sendFailed, setSendFailed] = useState(false);
   const [wordsIssue, setWordsIssue] = useState("");
   const [busy, setBusy] = useState(false);
   const [uninvited, setUninvited] = useState(false);
@@ -103,12 +111,16 @@ function Conversation() {
     const reduce = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
-    step?.scrollIntoView({
+    const target =
+      step?.querySelector<HTMLElement>("[data-retry]") ??
+      step?.querySelector<HTMLElement>("[data-focus]");
+    const visible =
+      step && target && step.offsetHeight > window.innerHeight ? target : step;
+    visible?.scrollIntoView({
       behavior: reduce ? "auto" : "smooth",
       block: "nearest",
     });
     if (!focus) return;
-    const target = step?.querySelector<HTMLElement>("[data-focus]");
     (target ?? composer.current)?.focus({ preventScroll: Boolean(target) });
   }
 
@@ -118,6 +130,7 @@ function Conversation() {
       setEditing(null);
       setChanging(false);
       setIssue("");
+      setSendFailed(false);
       setWordsIssue("");
     });
     reveal(focus);
@@ -141,7 +154,7 @@ function Conversation() {
   const onNoReading = useEffectEvent((error: unknown) => {
     if (error instanceof RequestError && error.status === 401)
       signIn("login", latest.current, false);
-    else settle(inOwnWords(latest.current, "unavailable"));
+    else settle(readingFailed(latest.current));
   });
   useEffect(() => {
     if (!reading) return;
@@ -176,6 +189,7 @@ function Conversation() {
     keep(pending);
     setBusy(true);
     setIssue("");
+    setSendFailed(false);
     try {
       const view = await submitRequest(intakeBody(pending, submissionId));
       clearStoredDraft(window.localStorage);
@@ -191,11 +205,10 @@ function Conversation() {
         reveal();
         return;
       }
-      setIssue(
-        error instanceof RequestError
-          ? error.message
-          : "Harbor couldn’t send your request. Please try again.",
-      );
+      flushSync(() => setSendFailed(true));
+      root.current
+        ?.querySelector<HTMLButtonElement>("[data-send-retry]")
+        ?.focus();
     }
   }
 
@@ -213,6 +226,7 @@ function Conversation() {
   function update(patch: Partial<Intake>) {
     keep({ ...latest.current, ...patch, submissionId: null });
     setIssue("");
+    setSendFailed(false);
     setWordsIssue("");
   }
 
@@ -237,6 +251,7 @@ function Conversation() {
     flushSync(() => {
       setEditing(index);
       setIssue("");
+      setSendFailed(false);
     });
     reveal();
   }
@@ -250,8 +265,49 @@ function Conversation() {
     editing === null && !intake.waiting && !ready
       ? intake.turns.length - 1
       : editing;
-  const sendNotes = (
-    <>
+  const reviewing =
+    ready && editing === null && !changing && !intake.words.trim();
+  const sendButton = sendFailed ? (
+    <div className={styles.retry}>
+      <p role="alert">
+        We couldn’t confirm your request. Your draft is still here.
+      </p>
+      <button
+        type="submit"
+        className={styles.send}
+        data-send-retry
+        disabled={!account.ready}
+      >
+        Retry
+      </button>
+    </div>
+  ) : (
+    <button
+      className={styles.send}
+      type="submit"
+      disabled={busy || !account.ready}
+    >
+      {busy ? "Sending…" : "Send to Harbor"}
+      <ArrowRight size={17} aria-hidden="true" />
+    </button>
+  );
+  function changeRequest() {
+    if (intake.plain) {
+      settle({
+        ...inOwnWords(intake, intake.plain),
+        timing: intake.timing,
+        plain: null,
+      });
+    } else if (sendFailed) {
+      askPerson();
+    } else {
+      flushSync(() => setChanging(true));
+      composer.current?.focus();
+    }
+  }
+
+  const sendActions = (
+    <div className={`${styles.cardSection} ${styles.cardActions}`}>
       {issue && (
         <p className={shared.error} role="alert">
           {issue}
@@ -262,7 +318,16 @@ function Conversation() {
           You’ll create an account or sign in, then Harbor sends it.
         </p>
       )}
-    </>
+      <button
+        type="button"
+        className={styles.textButton}
+        disabled={busy}
+        onClick={changeRequest}
+      >
+        {intake.plain ? "Change" : sendFailed ? "Ask a person" : "Add a detail"}
+      </button>
+      {sendButton}
+    </div>
   );
 
   return (
@@ -270,7 +335,7 @@ function Conversation() {
       {started || intake.plain ? (
         <header className={styles.bar}>
           <h1 className={styles.barTitle}>New request</h1>
-          {started && !uninvited && (
+          {started && !intake.plain && !uninvited && (
             <button
               type="button"
               className={styles.textButton}
@@ -329,43 +394,45 @@ function Conversation() {
             >
               Send this to a Harbor team member
             </h2>
+            {intake.plain === "unavailable" && !sendFailed && !busy && (
+              <div className={styles.retry}>
+                <p role="alert">
+                  Harbor’s assistant can’t draft this right now.
+                </p>
+                <button
+                  type="button"
+                  className={styles.textButton}
+                  data-retry
+                  onClick={() => settle(retryReading(intake), false)}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
             <p className={shared.muted}>
-              {intake.plain === "unavailable"
-                ? "Harbor’s assistant can’t draft this right now, so a team member will read your request exactly as you wrote it."
-                : "A team member will read your request exactly as you wrote it."}
+              A team member will read your request exactly as you wrote it.
             </p>
           </div>
           <div className={styles.cardSection}>
             <h3>Your words</h3>
-            <p className={styles.words}>{intake.words}</p>
+            <p className={styles.words}>
+              {intake.plain === "unavailable"
+                ? inOwnWords(intake, "unavailable").words
+                : intake.words}
+            </p>
           </div>
-          <div className={styles.cardSection}>
+          <fieldset
+            disabled={busy}
+            className={`${styles.cardSection} ${styles.group}`}
+          >
             <TimingField
               legend="When do you need help?"
               value={intake.timing}
               onChange={(timing) => update({ timing })}
               repeat
             />
-          </div>
-          <div className={`${styles.cardSection} ${styles.cardActions}`}>
-            {sendNotes}
-            <button
-              type="button"
-              className={styles.ghost}
-              disabled={busy}
-              onClick={() => settle({ ...intake, plain: null })}
-            >
-              Change
-            </button>
-            <button
-              className={styles.send}
-              type="submit"
-              disabled={busy || !account.ready}
-            >
-              {busy ? "Sending…" : "Send to Harbor"}
-              <ArrowRight size={17} aria-hidden="true" />
-            </button>
-          </div>
+          </fieldset>
+          {sendActions}
         </form>
       ) : (
         <>
@@ -468,37 +535,35 @@ function Conversation() {
                 ))}
               {brief && ready && editing === null && (
                 <li className={styles.turn} data-step>
-                  {changing ? (
+                  {!reviewing ? (
                     <div className={styles.actions}>
                       <p className={styles.hint}>
-                        Change an answer above, or tell Harbor what’s different
-                        below.
+                        {intake.words.trim()
+                          ? "Send your reply to update the review, or clear it to go back."
+                          : "Tell Harbor what’s different below."}
                       </p>
-                      <button
-                        type="button"
-                        className={styles.ghost}
-                        data-focus
-                        onClick={() => {
-                          flushSync(() => setChanging(false));
-                          reveal();
-                        }}
-                      >
-                        Back to review
-                      </button>
+                      {!intake.words.trim() && (
+                        <button
+                          type="button"
+                          className={styles.ghost}
+                          data-focus
+                          onClick={() => {
+                            flushSync(() => setChanging(false));
+                            reveal();
+                          }}
+                        >
+                          Back to review
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <Review
                       brief={brief}
+                      original={opening(intake)}
                       timing={intake.timing}
                       busy={busy}
-                      canSend={account.ready}
-                      hasReply={Boolean(intake.words.trim())}
-                      notes={sendNotes}
-                      onTiming={(timing) => update({ timing })}
-                      onChange={() => {
-                        flushSync(() => setChanging(true));
-                        composer.current?.focus();
-                      }}
+                      actions={sendActions}
+                      onEdit={(edit) => update(revise(intake, edit))}
                       onSend={() => void send()}
                     />
                   )}
@@ -522,54 +587,56 @@ function Conversation() {
             </div>
           )}
 
-          <form className={styles.composer} onSubmit={submitWords}>
-            <label
-              htmlFor="harbor-request"
-              className={started ? styles.visuallyHidden : undefined}
-            >
-              {started ? "Message Harbor" : "Your request"}
-            </label>
-            <textarea
-              ref={composer}
-              id="harbor-request"
-              className={styles.box}
-              value={intake.words}
-              disabled={busy}
-              rows={started ? 2 : 4}
-              maxLength={wordsLeft(intake)}
-              placeholder={
-                !started
-                  ? "Type what you need…"
-                  : ready
-                    ? "Anything to add or change?"
-                    : "Or answer in your own words…"
-              }
-              onChange={(event) => update({ words: event.target.value })}
-            />
-            {wordsIssue && (
-              <p className={shared.error} role="alert">
-                {wordsIssue}
-              </p>
-            )}
-            <div className={styles.composerRow}>
-              <button
-                type="button"
-                className={styles.textButton}
+          {!reviewing && (
+            <form className={styles.composer} onSubmit={submitWords}>
+              <label
+                htmlFor="harbor-request"
+                className={started ? styles.visuallyHidden : undefined}
+              >
+                {started ? "Message Harbor" : "Your request"}
+              </label>
+              <textarea
+                ref={composer}
+                id="harbor-request"
+                className={styles.box}
+                value={intake.words}
                 disabled={busy}
-                onClick={askPerson}
-              >
-                Ask a person
-              </button>
-              <button
-                className={styles.send}
-                type="submit"
-                disabled={busy || intake.waiting}
-              >
-                {started ? "Reply" : "Continue"}
-                <ArrowRight size={17} aria-hidden="true" />
-              </button>
-            </div>
-          </form>
+                rows={started ? 2 : 4}
+                maxLength={wordsLeft(intake)}
+                placeholder={
+                  !started
+                    ? "Type what you need…"
+                    : ready
+                      ? "Anything to add or change?"
+                      : "Or answer in your own words…"
+                }
+                onChange={(event) => update({ words: event.target.value })}
+              />
+              {wordsIssue && (
+                <p className={shared.error} role="alert">
+                  {wordsIssue}
+                </p>
+              )}
+              <div className={styles.composerRow}>
+                <button
+                  type="button"
+                  className={styles.textButton}
+                  disabled={busy}
+                  onClick={askPerson}
+                >
+                  Ask a person
+                </button>
+                <button
+                  className={styles.send}
+                  type="submit"
+                  disabled={busy || intake.waiting}
+                >
+                  {started ? "Reply" : "Continue"}
+                  <ArrowRight size={17} aria-hidden="true" />
+                </button>
+              </div>
+            </form>
+          )}
         </>
       )}
     </div>
@@ -578,38 +645,60 @@ function Conversation() {
 
 function Review({
   brief,
+  original,
   timing,
   busy,
-  canSend,
-  hasReply,
-  notes,
-  onTiming,
-  onChange,
+  actions,
+  onEdit,
   onSend,
 }: {
   brief: RequestBrief;
+  original: string;
   timing: RequestTiming;
   busy: boolean;
-  canSend: boolean;
-  hasReply: boolean;
-  notes: ReactNode;
-  onTiming: (timing: RequestTiming) => void;
-  onChange: () => void;
+  actions: ReactNode;
+  onEdit: (edit: ReviewEdit) => void;
   onSend: () => void;
 }) {
-  const known = briefKnown(brief);
+  const [editing, setEditing] = useState<ReviewEdit["field"] | null>(null);
   const open = briefOpen(brief);
+  const when = brief.timing ?? timing;
+  const rows = [
+    { field: "for_whom", label: "Who", value: brief.for_whom },
+    { field: "outcome", label: "What", value: brief.outcome || original },
+    {
+      field: "where",
+      label: "Where",
+      value: [brief.town, brief.service_zip].filter(Boolean).join(" "),
+    },
+    { field: "when", label: "When", value: timingText(when) },
+  ] as const;
+  const form = useRef<HTMLFormElement>(null);
+
+  function edit(field: typeof editing) {
+    flushSync(() => setEditing(field));
+    form.current
+      ?.querySelector<HTMLElement>(
+        field
+          ? "textarea, input:checked, input:not([type=radio])"
+          : `[data-edit="${editing}"]`,
+      )
+      ?.focus();
+  }
+
   return (
     <form
+      ref={form}
       className={styles.card}
       aria-labelledby="request-review"
       aria-busy={busy}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!hasReply) onSend();
+        if (!editing) onSend();
       }}
     >
       <div className={styles.cardSection}>
+        <p className={styles.hint}>Review your request before sending.</p>
         <h2
           id="request-review"
           className={styles.lead}
@@ -618,9 +707,48 @@ function Review({
         >
           {brief.summary}
         </h2>
-        {known.length > 0 && (
+        <dl className={styles.details}>
+          {rows.map(({ field, label, value }) => (
+            <div key={field}>
+              <dt>{label}</dt>
+              <dd>
+                {editing === field ? (
+                  <DetailEditor
+                    field={field}
+                    initial={
+                      field === "where"
+                        ? brief.service_zip || brief.town
+                        : value
+                    }
+                    timing={when}
+                    onSave={(change) => {
+                      edit(null);
+                      onEdit(change);
+                    }}
+                    onCancel={() => edit(null)}
+                  />
+                ) : (
+                  <>
+                    <span>{value?.trim() || "Not specified"}</span>
+                    <button
+                      type="button"
+                      data-edit={field}
+                      aria-label={`Edit ${label}`}
+                      disabled={busy || editing !== null}
+                      className={styles.textButton}
+                      onClick={() => edit(field)}
+                    >
+                      Edit
+                    </button>
+                  </>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {brief.facts.length > 0 && (
           <dl className={styles.known}>
-            {known.map(({ label, value }, index) => (
+            {brief.facts.map(({ label, value }, index) => (
               <Fragment key={index}>
                 <dt>{label}</dt>
                 <dd>{value}</dd>
@@ -639,39 +767,93 @@ function Review({
           </ul>
         </div>
       )}
-      {!brief.timing && (
-        <div className={styles.cardSection}>
-          <TimingField
-            legend="When should Harbor start?"
-            value={timing}
-            onChange={onTiming}
-          />
-        </div>
+      {!editing && actions}
+    </form>
+  );
+}
+
+function DetailEditor({
+  field,
+  initial,
+  timing,
+  onSave,
+  onCancel,
+}: {
+  field: ReviewEdit["field"];
+  initial: string | null;
+  timing: RequestTiming;
+  onSave: (change: ReviewEdit) => void;
+  onCancel: () => void;
+}) {
+  const [text, setText] = useState(initial ?? "");
+  const [when, setWhen] = useState(timing);
+  const [issue, setIssue] = useState("");
+  function save() {
+    if (field === "when") {
+      if (when === timing) return onCancel();
+      const error = timingIssue(when);
+      if (error) return setIssue(error);
+      return onSave({ field, value: when });
+    }
+    const value = text.trim();
+    if (value === initial) return onCancel();
+    if (field === "outcome" && value.length > 300)
+      return setIssue("Keep this description to 300 characters or fewer.");
+    if (!value) return setIssue("Fill in this detail or choose Cancel.");
+    const error = field === "where" && placeIssue(value);
+    if (error) return setIssue(error);
+    onSave({ field, value });
+  }
+  return (
+    <div className={styles.widget} onChange={() => setIssue("")}>
+      {field === "when" ? (
+        <TimingField
+          legend="When do you need help?"
+          value={when}
+          onChange={setWhen}
+          repeat
+        />
+      ) : (
+        <label className={styles.field}>
+          {field === "outcome"
+            ? "What help do you need?"
+            : field === "where"
+              ? "Town or ZIP"
+              : "Who needs help?"}
+          {field === "outcome" ? (
+            <textarea
+              value={text}
+              maxLength={300}
+              onChange={(event) => setText(event.target.value)}
+            />
+          ) : (
+            <input
+              value={text}
+              maxLength={field === "where" ? 120 : 80}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  save();
+                }
+              }}
+            />
+          )}
+        </label>
       )}
-      <div className={`${styles.cardSection} ${styles.cardActions}`}>
-        {notes}
-        {hasReply && (
-          <p className={styles.hint}>
-            Send your reply below to update this review.
-          </p>
-        )}
-        <button
-          type="button"
-          className={styles.ghost}
-          disabled={busy}
-          onClick={onChange}
-        >
-          Change
+      {issue && (
+        <p role="alert" className={shared.error}>
+          {issue}
+        </p>
+      )}
+      <div className={styles.actions}>
+        <button className={styles.send} type="button" onClick={save}>
+          Save
         </button>
-        <button
-          className={styles.send}
-          type="submit"
-          disabled={busy || !canSend || hasReply}
-        >
-          {busy ? "Sending…" : "Send to Harbor"}
-          <ArrowRight size={17} aria-hidden="true" />
+        <button className={styles.textButton} type="button" onClick={onCancel}>
+          Cancel
         </button>
       </div>
-    </form>
+    </div>
   );
 }

@@ -347,6 +347,20 @@ test("a chat answer adds a deadline to the reviewed brief and the submitted requ
   const review = page.getByRole("form", { name: brief.summary });
   await expect(review.getByText(/Done by 12:30 PM/)).toBeVisible();
   await expect(review.getByText("Chatham 07928")).toBeVisible();
+  await expect(review.getByText("Dad", { exact: true })).toBeVisible();
+  await expect(
+    review.getByText("Bed assembled in the downstairs bedroom"),
+  ).toBeVisible();
+  await expect(
+    review.getByText("Downstairs bedroom", { exact: true }),
+  ).toBeVisible();
+  for (const detail of ["Who", "What", "Where", "When"]) {
+    await expect(
+      review.getByRole("button", { name: `Edit ${detail}` }),
+    ).toBeEnabled();
+  }
+  await expect(page.getByRole("button", { name: "Reply" })).toHaveCount(0);
+  expect(posts).toEqual([]);
   await capture(page, "review", label);
   await page.reload();
   await expect(review.getByText(/Done by 12:30 PM/)).toBeVisible();
@@ -374,6 +388,139 @@ test("a chat answer adds a deadline to the reviewed brief and the submitted requ
       brief: { ...brief, timing, missing: [] },
     },
   ]);
+});
+
+test("Retry restores the conversation and resends the edited review only once", async ({
+  page,
+}, info) => {
+  if (info.project.name === "mobile-390")
+    await page.setViewportSize({ width: 320, height: 720 });
+  const details = "Can someone help with a bed?";
+  const brief: RequestBrief = {
+    summary: "Harbor will arrange to have the bed assembled.",
+    outcome: "Assemble the bed",
+    category: "household_task",
+    for_whom: "Mom",
+    town: "Chatham",
+    service_zip: "07928",
+    timing: { kind: "asap" },
+    facts: [],
+    missing: [],
+    staff_todos: [],
+  };
+  const { posts, readings } = await mockBackend(page, { brief });
+  let original: InterpretInput | undefined;
+  await page.route(
+    "**/api/requests/interpret",
+    async (route) => {
+      original = route.request().postDataJSON();
+      await route.abort("connectionfailed");
+    },
+    { times: 1 },
+  );
+  await page.goto("/login?next=/requests/new");
+  await page.getByLabel("Email address").fill("family@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("correct horse");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await page.getByRole("textbox", { name: "Your request" }).fill(details);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const retry = page.getByRole("button", { name: "Retry" });
+  await expect(
+    page.getByRole("alert").filter({ hasText: "assistant can’t draft" }),
+  ).toBeVisible();
+  await expect(page.getByText(details, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Send to Harbor" }),
+  ).toBeEnabled();
+  await expect(retry).toBeFocused();
+  await retry.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: brief.summary }),
+  ).toBeFocused();
+  expect(readings).toEqual([original]);
+  expect(posts).toEqual([]);
+
+  const review = page.getByRole("form");
+  const save = review.getByRole("button", { name: "Save" });
+  for (const [detail, label, value] of [
+    ["Who", "Who needs help?", "Aunt Rose"],
+    ["What", "What help do you need?", "Assemble the bed upstairs"],
+    ["Where", "Town or ZIP", "07940"],
+  ]) {
+    const edit = review.getByRole("button", { name: `Edit ${detail}` });
+    await edit.press("Enter");
+    const input = review.getByLabel(label);
+    await expect(input).toBeFocused();
+    await input.fill(value);
+    await save.click();
+  }
+  await review.getByRole("button", { name: "Edit When" }).click();
+  await expect(
+    review.getByRole("radio", { name: "As soon as possible" }),
+  ).toBeFocused();
+  await review.getByRole("radio", { name: "This week" }).check();
+  await save.click();
+  await page.reload();
+  for (const value of [
+    "Aunt Rose",
+    "Assemble the bed upstairs",
+    "Madison 07940",
+    "This week",
+  ]) {
+    await expect(review.getByText(value, { exact: true })).toBeVisible();
+  }
+  expect(
+    await review.evaluate((card) => card.scrollWidth <= card.clientWidth),
+  ).toBe(true);
+
+  const attempts: Record<string, unknown>[] = [];
+  await page.route("**/api/requests", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    attempts.push(route.request().postDataJSON());
+    if (attempts.length === 1)
+      return route.fulfill({
+        status: 503,
+        json: { error: "internal service failure" },
+      });
+    return route.fallback();
+  });
+  await review.getByRole("button", { name: "Send to Harbor" }).click();
+  await expect(review.getByRole("alert")).toContainText(
+    "Your draft is still here",
+  );
+  await expect(retry).toBeFocused();
+  await expect(
+    page.getByRole("listitem").filter({ hasText: details }),
+  ).toBeVisible();
+  await expect(review.getByText("Madison 07940")).toBeVisible();
+  await expect(
+    review.getByRole("button", { name: "Ask a person" }),
+  ).toBeEnabled();
+  expect(
+    await review.evaluate((card) => card.scrollWidth <= card.clientWidth),
+  ).toBe(true);
+  expect(
+    await page.evaluate(() => localStorage.getItem("harbor.request.draft.v1")),
+  ).toContain(details);
+  expect(attempts).toHaveLength(1);
+  expect(attempts[0]).toMatchObject({
+    submission_id: expect.any(String),
+    details,
+    for_whom: "Aunt Rose",
+    town: "Madison",
+    service_zip: "07940",
+    timing: { kind: "this_week" },
+    brief: { outcome: "Assemble the bed upstairs" },
+  });
+  await capture(page, "retry", info.project.name);
+  await retry.press("Enter");
+  await expect(page.getByText(/^Sent\. Harbor has your request/)).toBeVisible();
+  expect(attempts).toEqual([attempts[0], attempts[0]]);
+  expect(posts).toEqual([attempts[0]]);
+  expect(readings).toHaveLength(1);
+  expect(
+    await page.evaluate(() => localStorage.getItem("harbor.request.draft.v1")),
+  ).toBeNull();
 });
 
 test("an uninvited family keeps the draft and can switch accounts", async ({

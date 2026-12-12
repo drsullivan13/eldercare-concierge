@@ -380,3 +380,57 @@ test("interpret gives up after eight seconds, or sooner when the caller leaves",
   await left;
   assert.equal(waits[1].aborted, true);
 });
+
+test("a stalled send times out and the same submission can be retried", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const attempts: RequestSubmit[] = [];
+  const body: RequestSubmit = {
+    submission_id: id,
+    details: "Get the bed ready",
+    for_whom: "Dad",
+    town: "Chatham",
+    service_zip: "07928",
+    timing: day,
+  };
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, init: RequestInit) => {
+      attempts.push(JSON.parse(String(init.body)));
+      if (attempts.length > 1) return Response.json({ id: "r1" });
+      return new Promise((_resolve, reject) => {
+        init.signal!.addEventListener("abort", () =>
+          reject(init.signal!.reason),
+        );
+      });
+    },
+  );
+  const failed = assert.rejects(submitRequest(body), { name: "AbortError" });
+  t.mock.timers.tick(20_000);
+  await failed;
+  assert.equal((await submitRequest(body)).id, "r1");
+  assert.deepEqual(attempts, [body, body]);
+});
+
+test("a network failure, rejected send or missing confirmation never counts as receipt", async (t) => {
+  const body: RequestSubmit = {
+    submission_id: id,
+    details: "Get the bed ready",
+    for_whom: "Dad",
+    town: null,
+    service_zip: null,
+    timing: day,
+  };
+  for (const status of [0, 422, 503, 200]) {
+    t.mock.method(globalThis, "fetch", async () => {
+      if (!status) throw new TypeError("offline");
+      return Response.json({ error: "internal service failure" }, { status });
+    });
+    await assert.rejects(
+      submitRequest(body),
+      (error) =>
+        error instanceof RequestError &&
+        error.status === (status === 200 ? 502 : status),
+    );
+  }
+});
