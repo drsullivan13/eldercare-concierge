@@ -199,8 +199,10 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   await expect(repeatOn.getByRole("checkbox", { checked: true })).toHaveCount(
     1,
   );
-  await repeatOn.getByRole("checkbox", { name: "Mon", exact: true }).check();
-  await repeatOn.getByRole("checkbox", { name: "Wed", exact: true }).check();
+  await repeatOn.getByRole("checkbox", { name: "Monday", exact: true }).check();
+  await repeatOn
+    .getByRole("checkbox", { name: "Wednesday", exact: true })
+    .check();
   await expect(
     page.getByText(/^Weekly on .* · 8:30 AM – 12:00 PM/),
   ).toBeVisible();
@@ -220,11 +222,15 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   await page.getByRole("button", { name: "Log in" }).click();
 
   await expect(page).toHaveURL(/\/requests\?sent=/);
-  await expect(page.getByText(/^Sent\. Harbor has your request/)).toBeVisible();
+  await expect(
+    page.getByText("Harbor has your request and will follow up here.", {
+      exact: true,
+    }),
+  ).toBeVisible();
   const row = page.getByRole("link", {
     name: new RegExp(details.slice(0, 30)),
   });
-  await expect(row).toContainText("Harbor got your request");
+  await expect(row.getByText("New", { exact: true })).toBeVisible();
   await capture(page, "your-requests", label);
 
   expect(backend.posts).toHaveLength(1);

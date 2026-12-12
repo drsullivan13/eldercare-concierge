@@ -14,7 +14,10 @@ import {
   intakeIssue,
   interpretInput,
   opening,
+  readingFailed,
   readStoredDraft,
+  retryReading,
+  revise,
   say,
   spoken,
   storeDraft,
@@ -471,4 +474,100 @@ test("a stored draft survives sign-in and ignores damaged storage", () => {
     safeRelativeRedirect(conciergeSendReturn),
     "/requests/new?send=1",
   );
+});
+
+test("review edits replace inferred details and earlier answers in the same request", () => {
+  const dated = answer(read(), 1, { kind: "when", timing: doneByNoon });
+  const ready = answer(dated, 2, { kind: "where", place: "07928" });
+  const named = revise(
+    { ...ready, submissionId: id },
+    { field: "for_whom", value: "Grandpa" },
+  );
+  assert.equal(named.submissionId, null);
+  const task = revise(named, {
+    field: "outcome",
+    value: "Assemble the bed upstairs",
+  });
+  const moved = revise(task, { field: "where", value: "07940" });
+  const revised = revise(moved, {
+    field: "when",
+    value: { kind: "this_week" },
+  });
+  const body = intakeBody(revised, id);
+  assert.equal(body.details, words);
+  assert.equal(body.for_whom, "Grandpa");
+  assert.equal(body.town, "Madison");
+  assert.equal(body.service_zip, "07940");
+  assert.deepEqual(body.timing, { kind: "this_week" });
+  assert.equal(body.brief?.outcome, "Assemble the bed upstairs");
+  assert.equal(body.brief?.for_whom, body.for_whom);
+  assert.equal(body.brief?.town, body.town);
+  assert.equal(body.brief?.service_zip, body.service_zip);
+  assert.deepEqual(body.brief?.timing, body.timing);
+  assert.deepEqual(body.brief?.staff_todos, brief().staff_todos);
+  assert.deepEqual(interpretInput(revised, "2026-12-11").draft, body.brief);
+});
+
+test("a failed reading keeps the exact conversation for retry and a sendable fallback", () => {
+  const dated = answer(read(), 1, { kind: "when", timing: doneByNoon });
+  const pending = say({ ...dated, words: "In Madison." });
+  const typing = { ...pending, words: "Please call first." };
+  const failed = readingFailed(typing);
+  assert.equal(failed.waiting, false);
+  const fallback = intakeBody(failed, id);
+  assert.equal(fallback.brief, undefined);
+  assert.deepEqual(fallback.timing, doneByNoon);
+  assert.equal(fallback.details, inOwnWords(typing, "unavailable").words);
+  assert.match(fallback.details, /In Madison.\nPlease call first./);
+  assert.match(fallback.details, /Done by 12:00 PM/);
+  const retry = retryReading(failed);
+  assert.equal(retry.waiting, true);
+  assert.equal(retry.plain, null);
+  assert.equal(retry.words, typing.words);
+  assert.deepEqual(
+    interpretInput(retry, "2026-12-11"),
+    interpretInput(pending, "2026-12-11"),
+  );
+});
+
+test("a failed send can replay the same reviewed body from browser storage", () => {
+  const draft = {
+    ...read(brief({ missing: [], timing: doneByNoon })),
+    submissionId: id,
+  };
+  let stored = "";
+  storeDraft(
+    {
+      setItem: (_, value) => {
+        stored = value;
+      },
+    },
+    draft,
+  );
+  const saved = readStoredDraft({ getItem: () => stored })!;
+  assert.equal(saved.send, false);
+  assert.equal(saved.draft.submissionId, id);
+  assert.deepEqual(
+    intakeBody(saved.draft, saved.draft.submissionId),
+    intakeBody(draft, id),
+  );
+});
+
+test("editing When can replace a weekly answer without reviving its old repeat days", () => {
+  const often = question("how_often", "Which days?");
+  const weekly = answer(read(brief({ missing: [often, when] })), 1, {
+    kind: "how_often",
+    weekdays: ["mon", "fri"],
+    from: doneByNoon.date,
+  });
+  const ready = answer(weekly, 2, { kind: "when", timing: doneByNoon });
+  assert.deepEqual(briefOf(ready)?.timing, {
+    ...doneByNoon,
+    repeat_weekdays: ["mon", "fri"],
+  });
+  const once = revise(ready, { field: "when", value: { kind: "this_week" } });
+  assert.deepEqual(intakeBody(once, id).timing, { kind: "this_week" });
+  const weeklyAgain = { ...doneByNoon, repeat_weekdays: ["wed" as const] };
+  const revised = revise(once, { field: "when", value: weeklyAgain });
+  assert.deepEqual(intakeBody(revised, id).timing, weeklyAgain);
 });

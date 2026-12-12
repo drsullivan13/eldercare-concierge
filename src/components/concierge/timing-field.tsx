@@ -16,6 +16,16 @@ import styles from "./intake.module.css";
 type Day = Extract<RequestTiming, { kind: "day" }>;
 type Hours = "any" | TimingMeaning;
 
+const dayNames: Record<Weekday, string> = {
+  mon: "Monday",
+  tue: "Tuesday",
+  wed: "Wednesday",
+  thu: "Thursday",
+  fri: "Friday",
+  sat: "Saturday",
+  sun: "Sunday",
+};
+
 const hourChoices: { id: Hours; label: string }[] = [
   { id: "any", label: "Any time" },
   { id: "arrive_by", label: "Arrive by" },
@@ -61,6 +71,7 @@ export function WeekdayPicker({
           <label key={id} className={`${styles.chip} ${styles.dayChip}`}>
             <input
               type="checkbox"
+              aria-label={dayNames[id]}
               checked={value.includes(id)}
               onChange={(event) =>
                 onChange(

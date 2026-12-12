@@ -24,6 +24,24 @@ type WidgetProps = {
   onOwnWords: () => void;
 };
 
+// A time window can fail even when both native time fields are valid.
+export function focusAnswer(group: HTMLElement | null) {
+  if (!group) return;
+  const fields = Array.from(
+    group.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      'textarea, input:not([type="radio"], [type="checkbox"])',
+    ),
+  );
+  const target =
+    fields.find((field) => !field.value.trim() || !field.validity.valid) ??
+    fields.at(-1) ??
+    group.querySelector<HTMLInputElement>(
+      'input[type="checkbox"],input:checked',
+    ) ??
+    group.querySelector<HTMLInputElement>("input");
+  target?.focus();
+}
+
 function WidgetForm({
   check,
   onAnswer,
@@ -35,20 +53,24 @@ function WidgetForm({
   children: ReactNode;
 }) {
   const [issue, setIssue] = useState("");
+  const errorId = useId();
   return (
     <form
       className={styles.widgetForm}
+      aria-describedby={issue ? errorId : undefined}
       onChange={() => setIssue("")}
       onSubmit={(event) => {
         event.preventDefault();
         const result = check();
-        if (typeof result === "string") setIssue(result);
-        else onAnswer(result);
+        if (typeof result === "string") {
+          setIssue(result);
+          focusAnswer(event.currentTarget);
+        } else onAnswer(result);
       }}
     >
       {children}
       {issue && (
-        <p className={shared.error} role="alert">
+        <p id={errorId} className={shared.error} role="alert">
           {issue}
         </p>
       )}
@@ -255,19 +277,23 @@ function Budget({ previous, onAnswer }: WidgetProps) {
             />
           </span>
         </label>
-        <select
-          aria-label="What the amount covers"
-          value={unit}
-          onChange={(event) =>
-            setUnit(budgetUnits.find(({ id }) => id === event.target.value)!.id)
-          }
-        >
-          {budgetUnits.map(({ id, label }) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
-        </select>
+        <label className={styles.field}>
+          What the amount covers
+          <select
+            value={unit}
+            onChange={(event) =>
+              setUnit(
+                budgetUnits.find(({ id }) => id === event.target.value)!.id,
+              )
+            }
+          >
+            {budgetUnits.map(({ id, label }) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       <label className={styles.toggle}>
         <input
@@ -349,7 +375,7 @@ export function QuestionWidget({
               className={styles.textButton}
               onClick={() => props.onAnswer({ kind: "unknown" })}
             >
-              I don’t know yet
+              Let Harbor find out
             </button>
           )}
           {onKeep && (

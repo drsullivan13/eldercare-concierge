@@ -1,0 +1,149 @@
+/* Preserve the original Desk defaults outside the family frame, including portals. */
+:root:not(:has([data-family])) {
+  color-scheme: light;
+  --ink: #0c2230;
+  --muted: #4a5b66;
+  --sans: var(--font-geist-sans), Arial, sans-serif;
+  --serif: var(--sans);
+  --paper: #fff;
+  --teal: #0c2230;
+  --highlight: #d7f25a;
+}
+:where(body:not(:has([data-family]))) {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  & button:disabled {
+    opacity: 0.55;
+  }
+  & :is(button, a, input, select, textarea):focus-visible {
+    outline: 3px solid #2f6fd6;
+    outline-offset: 3px;
+  }
+  & :is(h1, h2) {
+    font-family: var(--serif);
+    letter-spacing: -0.035em;
+  }
+  & h3 {
+    letter-spacing: -0.25px;
+  }
+  & p {
+    line-height: 1.65;
+  }
+  & :is(input, select, textarea) {
+    color: var(--ink);
+  }
+  & :is(input, textarea)::placeholder {
+    color: #6b7a84;
+  }
+  & ::selection {
+    background: var(--highlight);
+    color: var(--ink);
+  }
+  & em {
+    font-weight: inherit;
+    color: var(--teal);
+  }
+  & :is(h1, h2) em {
+    font-style: normal;
+    color: var(--muted);
+  }
+}
+
+.concierge-auth {
+  width: min(100%, 28rem);
+  margin-inline: auto;
+}
+.auth-card header p,
+.confirmation p,
+.auth-switch,
+.method-intro,
+.privacy-note {
+  color: var(--subtle);
+}
+.auth-card header p {
+  margin-top: 6px;
+}
+.confirmation {
+  display: grid;
+  gap: 16px;
+}
+.password-field {
+  position: relative;
+}
+.concierge-auth .password-field input[name="password"] {
+  padding-right: 52px;
+}
+.password-field button {
+  position: absolute;
+  inset: 0 2px 0 auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  color: var(--accent);
+  border-radius: 12px;
+}
+.confirmation svg {
+  color: var(--accent);
+}
+.auth-switch a,
+.method-sources a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.auth-switch a,
+.method-sources a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.auth-card .auth-switch {
+  margin-top: 8px;
+}
+.method-page .eyebrow {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.method-page h1 {
+  text-wrap: balance;
+}
+.method-page h1 em {
+  font-style: normal;
+}
+.method-page .method-intro {
+  margin-top: 12px;
+}
+.method-principles article,
+.method-sources,
+.method-page .privacy-note {
+  margin-top: 28px;
+}
+.method-principles svg {
+  color: var(--harbor-clay);
+}
+.method-page :is(article, section) p {
+  margin-top: 8px;
+}
+.method-callout {
+  margin-top: 20px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--panel);
+  scroll-margin-top: 16px;
+}
+.method-sources a {
+  width: 100%;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.method-page .privacy-note {
+  font-size: 0.875rem;
+  line-height: 1.45;
+}

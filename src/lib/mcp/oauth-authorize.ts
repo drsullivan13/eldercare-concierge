@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -239,6 +241,13 @@ async function openTransaction(
   return result.status === 200 && pending.success ? pending.data : null;
 }
 
+// Route handlers return standalone HTML. Inline the same CSS used by the app
+// so consent needs neither a second palette nor an external stylesheet.
+const familyStyles = readFileSync(
+  join(process.cwd(), "src/app/globals.css"),
+  "utf8",
+);
+
 function consent(
   pending: Pending,
   id: string,
@@ -260,30 +269,33 @@ function consent(
 <meta name="referrer" content="no-referrer">
 <title>Connect to Harbor</title>
 <style>
-*{box-sizing:border-box}
-body{font:1rem/1.5 system-ui,sans-serif;margin:0;color:#182822;background:#f4f7f3}
-main{max-width:39rem;margin:clamp(1rem,5vh,3.5rem) auto;padding:0 clamp(1rem,4vw,1.5rem);overflow-wrap:anywhere}
-h1{font-size:clamp(1.625rem,5vw,2rem);line-height:1.2;margin:0 0 .75rem}
-p{margin:0 0 .75rem}
-fieldset{min-inline-size:0;border:1px solid #718479;border-radius:.5rem;padding:.25rem .75rem .75rem;margin:1rem 0 0}
-legend{font-weight:600;padding:0 .25rem}
+${familyStyles}
+main{max-width:38.125rem;margin:clamp(1rem,5vh,3.5rem) auto;padding:0 clamp(16px,4vw,24px)}
+h1{font:600 1.75rem/1.22 var(--concierge-display);margin-bottom:12px}
+p{margin-bottom:12px}
+fieldset{min-inline-size:0;border:0;padding:0;margin:20px 0 0}
+legend{font-size:1.25rem;line-height:1.3;font-weight:600;padding:0;margin-bottom:12px}
 label,summary,button{min-height:44px}
-label,summary{display:flex;align-items:flex-start;gap:.625rem;padding:.625rem .5rem;cursor:pointer}
-input[type=checkbox]{flex:none;inline-size:1.125rem;block-size:1.125rem;margin:.1875rem 0 0;accent-color:#214638}
-.saved-week{background:#fff;border-radius:.3rem;margin:.25rem 0 .5rem}
-details{border-top:1px solid #718479}
-details label{padding-inline-start:1.75rem}
+label,summary{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;cursor:pointer}
+input[type=checkbox]{flex:none;inline-size:1.25rem;block-size:1.25rem;margin:3px 0 0}
+input[type=checkbox]:not(:checked,:focus-visible){outline:1px solid var(--harbor-secondary-ink);outline-offset:-1px;border-radius:3px}
+fieldset>label,.saved-week,details{background:var(--harbor-paper);border-radius:18px;margin-bottom:8px;border:1px solid var(--harbor-rule)}
+details label{border-top:1px solid var(--harbor-rule)}
 summary{align-items:center;font-weight:600;list-style:none}
 summary::-webkit-details-marker{display:none}
-summary::before{content:"";flex:none;width:.45rem;height:.45rem;border:solid #214638;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+summary::before{content:"";flex:none;width:.45rem;height:.45rem;border:solid var(--harbor-teal);border-width:0 2px 2px 0;transform:rotate(-45deg)}
 details[open]>summary::before{transform:rotate(45deg)}
-.selected-count{flex:none;margin-inline-start:auto;font-size:.875rem;font-weight:400;color:#214638}
-.actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem}
-button{font:inherit;font-weight:600;border:1px solid #214638;border-radius:.3rem;padding:.5rem .75rem;background:#fff;color:#182822;cursor:pointer}
-button[value=approve]{background:#214638;color:#fff;flex:1}
-:focus-visible{outline:2px solid #214638;outline-offset:2px}
-[role=status]:not(:empty){margin-top:.75rem}
+.selected-count{margin-inline-start:auto;font-size:.875rem;font-weight:400;color:var(--harbor-teal);font-variant-numeric:tabular-nums}
+.actions{display:flex;align-items:stretch;gap:8px;margin:12px 0}
+button{font-weight:600;line-height:1.35;border:1px solid var(--harbor-teal);border-radius:24px;padding:12px 20px;background:var(--harbor-paper);color:var(--harbor-teal)}
+button[value=approve]{background:var(--harbor-teal);color:var(--harbor-on-accent);flex:1}
+button:enabled:hover{text-decoration:underline}
+button:enabled:active{box-shadow:inset 0 0 0 2px var(--harbor-on-accent)}
+[role=status],noscript{color:var(--harbor-error-ink)}
+@media(max-width:25rem){summary{display:grid;grid-template-columns:auto 1fr;gap:4px 12px}.selected-count{grid-column:2;margin:0}button{padding-inline:12px}}
+@media(max-width:18rem){.actions{flex-direction:column}}
 </style>
+<body data-family>
 <main><h1>Connect ${escapeHtml(pending.client_name)} to Harbor</h1>
 <p>Harbor will return you to <strong>${callbackHost}</strong>.</p>
 <p>Access to your signed-in Harbor account lasts up to 10 minutes. You can reconnect when it expires.</p>
@@ -330,7 +342,7 @@ form.addEventListener("submit", async (event) => {
   buttons.forEach((button) => button.disabled = false);
 });
 buttons.forEach((button) => button.disabled = false);
-</script></html>`,
+</script></body></html>`,
     { headers },
   );
 }

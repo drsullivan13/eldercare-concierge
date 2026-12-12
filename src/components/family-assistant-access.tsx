@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { ACCOUNTS_ENABLED } from "@/lib/features";
+import styles from "./account-settings.module.css";
 import shared from "./concierge/concierge.module.css";
 
 type Assistant = "Claude" | "ChatGPT";
@@ -157,7 +158,9 @@ export function FamilyAssistantAccess({
         </p>
       )}
       {operation === "loading" && (
-        <p className={shared.muted}>Loading assistant access…</p>
+        <p role="status" className={shared.muted}>
+          Loading assistant access…
+        </p>
       )}
       {assistants !== null && (
         <>
@@ -166,7 +169,7 @@ export function FamilyAssistantAccess({
               No assistants have active Harbor access.
             </p>
           ) : (
-            <ul>
+            <ul className={styles.assistants}>
               {assistants.map((assistant) => (
                 <li key={assistant}>
                   <p>
@@ -174,7 +177,7 @@ export function FamilyAssistantAccess({
                   </p>
                   <button
                     type="button"
-                    className={shared.secondary}
+                    className={`${shared.secondary} ${styles.revoke}`}
                     disabled={unavailable}
                     onClick={() => void request(assistant)}
                   >
