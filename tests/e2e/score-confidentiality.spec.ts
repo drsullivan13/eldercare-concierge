@@ -13,13 +13,13 @@ test("public pages, research downloads and loaded client scripts keep scoring de
       scripts.add(response.url());
   });
   for (const path of [
-    "/api/research?id=lifeplan-brooksby-village",
-    "/api/research?id=cms-315066",
-    "/api/reviews?id=cms-315066",
-    "/api/research-coverage?market=massachusetts",
+    "/api/research?id=north-jersey-campus-cedar-crest-village-07444",
+    "/api/research?id=cms-315120",
+    "/api/reviews?id=cms-315120",
+    "/api/research-coverage?market=north-jersey",
     "/api/research-coverage?market=north-jersey&format=csv",
-    "/api/search?zip=02459&radius=50",
-    "/api/providers?ids=lifeplan-brooksby-village,cms-315066",
+    "/api/search?zip=07928&radius=50",
+    "/api/providers?ids=north-jersey-campus-cedar-crest-village-07444,cms-315120",
   ]) {
     const response = await request.get(path);
     expect(response.ok(), path).toBe(true);
