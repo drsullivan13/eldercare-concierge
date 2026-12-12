@@ -344,19 +344,23 @@ export function timingIssue(timing: RequestTiming): string | null {
   return null;
 }
 
+// A stored brief can hold a time or day nothing checked: show it as written instead of throwing.
 function clock(value: string) {
+  if (!time.test(value)) return value;
   const [hours, minutes] = value.split(":").map(Number);
   const suffix = hours < 12 ? "AM" : "PM";
   return `${hours % 12 || 12}:${String(minutes).padStart(2, "0")} ${suffix}`;
 }
 
 function calendarDay(value: string) {
+  const date = new Date(`${value}T12:00:00Z`);
+  if (!day.test(value) || Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
     timeZone: "UTC",
-  }).format(new Date(`${value}T12:00:00Z`));
+  }).format(date);
 }
 
 /** One line describing when help is needed, in America/New_York wall time. */

@@ -410,6 +410,22 @@ test("asking a person keeps only the family's words", () => {
   );
 });
 
+test("a request Harbor could not read keeps the answers and timing given", () => {
+  const afterWhen = answer(read(), 1, { kind: "when", timing: doneByNoon });
+  const plain = inOwnWords(afterWhen, "unavailable");
+  assert.equal(plain.plain, "unavailable");
+  assert.equal(plain.turns.length, 0);
+  assert.ok(plain.words.startsWith(words));
+  assert.ok(
+    plain.words.includes(answerText({ kind: "when", timing: doneByNoon })),
+    "the widget answer travels in the family's words",
+  );
+  assert.deepEqual(plain.timing, doneByNoon);
+  const body = intakeBody(plain, id);
+  assert.deepEqual(body.timing, doneByNoon);
+  assert.equal(body.details, plain.words);
+});
+
 test("a request needs words that fit and a complete timing of its own", () => {
   const blank = blankIntake();
   assert.match(intakeIssue(blank)!, /what you need/);
