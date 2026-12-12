@@ -1,5 +1,5 @@
 // Family requests as served by harbor-backend (/api/requests).
-// Types mirror the request-spine contract; every call goes through this site's /api proxy.
+// Types mirror the request-spine and intake contracts; every call goes through this site's /api proxy.
 
 export type RequestCategory =
   "in_home_care" | "facility_transition" | "household_task";
@@ -13,6 +13,9 @@ type RequestStatus =
   | "cancelled";
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
+/** What a day's time means: hours to work within, a time to be there by, or a time to finish by. */
+export type TimingMeaning = "window" | "arrive_by" | "done_by";
+
 export type RequestTiming =
   | { kind: "asap" }
   | { kind: "this_week" }
@@ -22,6 +25,8 @@ export type RequestTiming =
       start: string | null;
       end: string | null;
       repeat_weekdays: Weekday[];
+      /** Absent means "window". "arrive_by" reads `start`; "done_by" reads `end`. */
+      meaning?: TimingMeaning;
     };
 
 type ProviderChoice =
@@ -85,6 +90,67 @@ export type CuratedProvider = {
   service: string;
   summary: string;
   evidence: string;
+};
+
+type BriefField =
+  | "outcome"
+  | "for_whom"
+  | "where"
+  | "when"
+  | "how_often"
+  | "budget"
+  | "authority"
+  | "choice"
+  | "photo"
+  | "details";
+
+/** One thing Harbor already knows about a request, such as the pickup place or who pays. */
+export type BriefFact = { label: string; value: string };
+
+/** One thing Harbor still wants to ask; `options` are short answers the family can tap. */
+export type BriefQuestion = {
+  field: BriefField;
+  question: string;
+  options: string[];
+  required: boolean;
+};
+
+/** Harbor's reading of what a family asked for (POST /api/requests/interpret). */
+export type RequestBrief = {
+  /** One family-facing line that starts "Harbor will". */
+  summary: string;
+  /** What done looks like. */
+  outcome: string | null;
+  category: RequestCategory;
+  for_whom: string | null;
+  town: string | null;
+  service_zip: string | null;
+  timing: RequestTiming | null;
+  facts: BriefFact[];
+  /** In asking order: the first is the next question, and required ones block Send. */
+  missing: BriefQuestion[];
+  /** What Harbor staff will find out once the request is sent. */
+  staff_todos: string[];
+};
+
+export type InterpretInput = {
+  messages: { role: "family" | "harbor"; text: string }[];
+  draft: RequestBrief | null;
+  today: string;
+};
+
+/** `ready` means no required question is left in `brief.missing`. */
+export type InterpretResult = { brief: RequestBrief; ready: boolean };
+
+/** The POST /api/requests body; the backend refuses any other key. */
+export type RequestSubmit = {
+  submission_id: string;
+  details: string;
+  for_whom: string | null;
+  town: string | null;
+  service_zip: string | null;
+  timing: RequestTiming;
+  brief?: RequestBrief;
 };
 
 export const categories: { id: RequestCategory; label: string }[] = [
@@ -199,30 +265,39 @@ export function categoryLabel(category: RequestCategory) {
   return categories.find(({ id }) => id === category)?.label ?? category;
 }
 
-export type RequestDraft = {
-  details: string;
-  forWhom: string;
-  /** Town name or five-digit ZIP, as the family typed it. */
-  place: string;
-  timing: RequestTiming;
-  submissionId: string | null;
-};
+/** Today's date in America/New_York, in the contract's `YYYY-MM-DD` form. */
+export function todayInNewYork() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+  }).format(new Date());
+}
 
-export function blankDraft(): RequestDraft {
-  return {
-    details: "",
-    forWhom: "",
-    place: "",
-    timing: { kind: "asap" },
-    submissionId: null,
-  };
+export function addDays(date: string, days: number) {
+  const next = new Date(`${date}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next.toISOString().slice(0, 10);
+}
+
+const byUTCDay: Weekday[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+export function weekdayOf(date: string): Weekday {
+  return byUTCDay[new Date(`${date}T12:00:00Z`).getUTCDay()];
+}
+
+/** The first date on or after `from` that falls on one of `days`. */
+export function firstDayOn(days: Weekday[], from: string) {
+  for (let offset = 0; offset < 7; offset++) {
+    const date = addDays(from, offset);
+    if (days.includes(weekdayOf(date))) return date;
+  }
+  return from;
 }
 
 const time = /^([01]\d|2[0-3]):[0-5]\d$/;
 const day = /^\d{4}-\d{2}-\d{2}$/;
 const zip = /^\d{5}$/;
 
-// The Morris County towns Harbor serves first, matching iOS RequestToday.
+// The Morris County towns Harbor serves first, matching iOS.
 const serviceTowns: Record<string, string> = {
   "07928": "Chatham",
   "07940": "Madison",
@@ -242,45 +317,31 @@ export function requestPlace(place: string) {
   return { town: text ? text.slice(0, 120) : null, service_zip: null };
 }
 
-export function draftIssue(draft: RequestDraft): string | null {
-  if (!draft.details.trim()) return "Tell Harbor what you need.";
-  if (draft.details.trim().length > 2000)
-    return "Keep the description under 2,000 characters.";
-  const place = draft.place.trim();
-  if (zip.test(place) && !/^0[78]/.test(place))
-    return "Harbor serves New Jersey ZIP codes, which start with 07 or 08.";
-  const timing = draft.timing;
-  if (timing.kind === "day") {
-    if (!day.test(timing.date)) return "Pick a day.";
-    if ((timing.start === null) !== (timing.end === null))
-      return "Add both a start and an end time, or choose Any time.";
-    if (timing.start !== null && timing.end !== null) {
-      if (!time.test(timing.start) || !time.test(timing.end))
-        return "Enter the hours as times of day.";
-      if (timing.start === timing.end)
-        return "The end time must differ from the start time.";
-    }
-  }
-  return null;
+export const servedTowns = Object.values(serviceTowns);
+
+export function placeIssue(place: string): string | null {
+  const text = place.trim();
+  return zip.test(text) && !/^0[78]/.test(text)
+    ? "Harbor serves New Jersey ZIP codes, which start with 07 or 08."
+    : null;
 }
 
-export function requestBody(draft: RequestDraft, submissionId: string) {
-  const timing = draft.timing;
-  return {
-    submission_id: submissionId,
-    details: draft.details.trim(),
-    for_whom: draft.forWhom.trim().slice(0, 80) || null,
-    ...requestPlace(draft.place),
-    timing:
-      timing.kind === "day"
-        ? {
-            ...timing,
-            repeat_weekdays: weekdays
-              .map(({ id }) => id)
-              .filter((id) => timing.repeat_weekdays.includes(id)),
-          }
-        : timing,
-  };
+export function timingIssue(timing: RequestTiming): string | null {
+  if (timing.kind !== "day") return null;
+  if (!day.test(timing.date)) return "Pick a day.";
+  const { start, end } = timing;
+  if (timing.meaning === "arrive_by")
+    return start && time.test(start) ? null : "Add the time to arrive by.";
+  if (timing.meaning === "done_by")
+    return end && time.test(end) ? null : "Add the time to be done by.";
+  if ((start === null) !== (end === null))
+    return "Add both a start and an end time, or choose Any time.";
+  if (start !== null && end !== null) {
+    if (!time.test(start) || !time.test(end))
+      return "Enter the hours as times of day.";
+    if (start === end) return "The end time must differ from the start time.";
+  }
+  return null;
 }
 
 function clock(value: string) {
@@ -302,17 +363,48 @@ function calendarDay(value: string) {
 export function timingText(timing: RequestTiming) {
   if (timing.kind === "asap") return "As soon as possible";
   if (timing.kind === "this_week") return "This week";
+  const deadline =
+    timing.meaning === "arrive_by" && timing.start
+      ? `Arrive by ${clock(timing.start)}`
+      : timing.meaning === "done_by" && timing.end
+        ? `Done by ${clock(timing.end)}`
+        : null;
   const hours =
-    timing.start && timing.end
+    deadline ??
+    (timing.start && timing.end
       ? `${clock(timing.start)} – ${clock(timing.end)}`
-      : "Any time";
+      : "Any time");
   if (!timing.repeat_weekdays.length)
-    return `${calendarDay(timing.date)} · ${hours}`;
+    return deadline
+      ? `${deadline} · ${calendarDay(timing.date)}`
+      : `${calendarDay(timing.date)} · ${hours}`;
   const days = weekdays
     .filter(({ id }) => timing.repeat_weekdays.includes(id))
     .map(({ label }) => label)
     .join(", ");
   return `Weekly on ${days} · ${hours} · from ${calendarDay(timing.date)}`;
+}
+
+/** What a brief already knows, as labelled lines: the standing facts first, then its own. */
+export function briefKnown(brief: RequestBrief): BriefFact[] {
+  return [
+    { label: "Done when", value: brief.outcome ?? "" },
+    { label: "For", value: brief.for_whom ?? "" },
+    {
+      label: "Where",
+      value: [brief.town, brief.service_zip].filter(Boolean).join(" "),
+    },
+    { label: "When", value: brief.timing ? timingText(brief.timing) : "" },
+    ...brief.facts,
+  ].filter(({ value }) => value.trim());
+}
+
+/** What Harbor still has to find out: staff to-dos, then questions the family left open. */
+export function briefOpen(brief: RequestBrief) {
+  return [
+    ...brief.staff_todos,
+    ...brief.missing.map(({ question }) => question),
+  ];
 }
 
 export function dateTimeText(value: string) {
@@ -367,11 +459,121 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function submitRequest(body: ReturnType<typeof requestBody>) {
+export function submitRequest(body: RequestSubmit) {
   return call<RequestView>("/api/requests", {
     method: "POST",
     body: JSON.stringify(body),
   });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isTextOrNull(value: unknown) {
+  return value === null || isText(value);
+}
+
+export function isTiming(value: unknown): value is RequestTiming {
+  if (!isRecord(value)) return false;
+  if (value.kind === "asap" || value.kind === "this_week") return true;
+  return (
+    value.kind === "day" &&
+    isText(value.date) &&
+    isTextOrNull(value.start) &&
+    isTextOrNull(value.end) &&
+    Array.isArray(value.repeat_weekdays) &&
+    value.repeat_weekdays.every((day) =>
+      weekdays.some(({ id }) => id === day),
+    ) &&
+    (value.meaning === undefined ||
+      ["window", "arrive_by", "done_by"].includes(String(value.meaning)))
+  );
+}
+
+const briefFields = [
+  "outcome",
+  "for_whom",
+  "where",
+  "when",
+  "how_often",
+  "budget",
+  "authority",
+  "choice",
+  "photo",
+  "details",
+];
+
+export function isBriefQuestion(value: unknown): value is BriefQuestion {
+  return (
+    isRecord(value) &&
+    isText(value.field) &&
+    briefFields.includes(value.field) &&
+    isText(value.question) &&
+    Array.isArray(value.options) &&
+    value.options.every(isText) &&
+    typeof value.required === "boolean"
+  );
+}
+
+export function isBrief(value: unknown): value is RequestBrief {
+  return (
+    isRecord(value) &&
+    isText(value.summary) &&
+    isTextOrNull(value.outcome) &&
+    categories.some(({ id }) => id === value.category) &&
+    isTextOrNull(value.for_whom) &&
+    isTextOrNull(value.town) &&
+    isTextOrNull(value.service_zip) &&
+    (value.timing === null || isTiming(value.timing)) &&
+    Array.isArray(value.facts) &&
+    value.facts.every(
+      (fact) => isRecord(fact) && isText(fact.label) && isText(fact.value),
+    ) &&
+    Array.isArray(value.missing) &&
+    value.missing.every(isBriefQuestion) &&
+    Array.isArray(value.staff_todos) &&
+    value.staff_todos.every(isText)
+  );
+}
+
+// Past this wait the family sends the request as they typed it.
+const interpretTimeoutMs = 8_000;
+
+/**
+ * Asks Harbor to read the conversation so far. It rejects when no reading comes back (503, a
+ * timeout, offline or an unreadable answer); the family can still send their words as typed.
+ */
+export async function interpretRequest(
+  input: InterpretInput,
+  signal: AbortSignal,
+): Promise<InterpretResult> {
+  const limit = new AbortController();
+  const stop = () => limit.abort();
+  if (signal.aborted) stop();
+  signal.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(stop, interpretTimeoutMs);
+  try {
+    const result = await call<unknown>("/api/requests/interpret", {
+      method: "POST",
+      body: JSON.stringify(input),
+      signal: limit.signal,
+    });
+    if (
+      !isRecord(result) ||
+      !isBrief(result.brief) ||
+      typeof result.ready !== "boolean"
+    )
+      throw new RequestError(502, "Harbor couldn’t read that just now.");
+    return { brief: result.brief, ready: result.ready };
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+  }
 }
 
 export function listRequests(signal: AbortSignal) {
@@ -399,61 +601,4 @@ export function sendReply(id: string, body: string) {
     method: "POST",
     body: JSON.stringify({ body: body.trim() }),
   });
-}
-
-// The draft survives sign-up and email confirmation in this browser. `send` marks a draft the
-// family already asked to send; Today sends it once they return signed in.
-const draftKey = "harbor.request.draft.v1";
-type StoredDraft = { draft: RequestDraft; send: boolean };
-
-function isDraft(value: unknown): value is RequestDraft {
-  if (!value || typeof value !== "object") return false;
-  const draft = value as RequestDraft;
-  return (
-    typeof draft.details === "string" &&
-    typeof draft.forWhom === "string" &&
-    typeof draft.place === "string" &&
-    ["asap", "this_week", "day"].includes(draft.timing?.kind) &&
-    (draft.timing.kind !== "day" ||
-      (typeof draft.timing.date === "string" &&
-        Array.isArray(draft.timing.repeat_weekdays))) &&
-    (draft.submissionId === null || typeof draft.submissionId === "string")
-  );
-}
-
-export function readStoredDraft(
-  storage: Pick<Storage, "getItem">,
-): StoredDraft | null {
-  try {
-    const value = JSON.parse(storage.getItem(draftKey) ?? "null");
-    if (!value || !isDraft(value.draft)) return null;
-    // Only a draft's own fields are kept; anything else in storage is ignored.
-    const { details, forWhom, place, timing, submissionId } = value.draft;
-    return {
-      draft: { details, forWhom, place, timing, submissionId },
-      send: value.send === true,
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function storeDraft(
-  storage: Pick<Storage, "setItem">,
-  draft: RequestDraft,
-  send = false,
-) {
-  try {
-    storage.setItem(draftKey, JSON.stringify({ draft, send }));
-  } catch {
-    /* The draft still works in memory. */
-  }
-}
-
-export function clearStoredDraft(storage: Pick<Storage, "removeItem">) {
-  try {
-    storage.removeItem(draftKey);
-  } catch {
-    /* Nothing else to clear. */
-  }
 }

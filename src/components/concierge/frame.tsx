@@ -6,6 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { Brand } from "@/components/brand";
 import { useAccount } from "@/lib/concierge/use-account";
+import { conciergeIntakePath } from "./paths";
 import styles from "./concierge.module.css";
 
 export function ConciergeFrame({ children }: { children: ReactNode }) {
@@ -27,7 +28,10 @@ export function ConciergeFrame({ children }: { children: ReactNode }) {
               <Link
                 href="/requests"
                 aria-current={
-                  pathname.startsWith("/requests") ? "page" : undefined
+                  pathname.startsWith("/requests") &&
+                  pathname !== conciergeIntakePath
+                    ? "page"
+                    : undefined
                 }
               >
                 Your requests

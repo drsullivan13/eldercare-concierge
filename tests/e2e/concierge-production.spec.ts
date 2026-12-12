@@ -1,4 +1,8 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import type {
+  InterpretInput,
+  RequestBrief,
+} from "../../src/lib/concierge/requests";
 
 test.skip(
   process.env.HARBOR_PLAYWRIGHT_CONCIERGE_LOCAL !== "1",
@@ -22,11 +26,18 @@ function jwt(payload: object) {
 }
 
 // A browser-level stand-in for Supabase Auth and harbor-backend. Nothing leaves the page.
-async function mockBackend(page: Page, { invited = true } = {}) {
+async function mockBackend(
+  page: Page,
+  {
+    invited = true,
+    brief = null,
+  }: { invited?: boolean; brief?: RequestBrief | null } = {},
+) {
   const userId = "7b0d3c6e-5f8a-4b1e-9c2d-3a4f5e6d7c8b";
   const posts: Record<string, unknown>[] = [];
   const stored: Record<string, unknown>[] = [];
   const replies: string[] = [];
+  const readings: InterpretInput[] = [];
   let signedIn = false;
   const cors = {
     "access-control-allow-origin": "*",
@@ -83,7 +94,7 @@ async function mockBackend(page: Page, { invited = true } = {}) {
       const view = {
         id: "c3d1f7a2-8e4b-4f6a-9d1c-2b3a4c5d6e7f",
         submission_id: body.submission_id,
-        category: "in_home_care",
+        category: body.brief?.category ?? "in_home_care",
         title: body.details.slice(0, 80),
         status: "new",
         timing: body.timing,
@@ -146,7 +157,15 @@ async function mockBackend(page: Page, { invited = true } = {}) {
       : json(route, 404, { error: "Not found" });
   });
 
-  return { posts, replies };
+  await page.route("**/api/requests/interpret", (route) => {
+    if (!signedIn) return json(route, 401, { error: "Sign in" });
+    readings.push(route.request().postDataJSON());
+    return brief
+      ? json(route, 200, { brief, ready: false })
+      : json(route, 503, { code: "interpret_unavailable" });
+  });
+
+  return { posts, replies, readings };
 }
 
 function dayAfter(days: number) {
@@ -175,13 +194,12 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   await page.getByRole("textbox", { name: "What do you need?" }).fill(details);
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await page.getByLabel("For whom (optional)").fill("Mom");
-  await page.getByLabel("Town or ZIP (optional)").fill("07928");
+  await page.getByRole("button", { name: "Ask a person" }).click();
 
   const date = dayAfter(10);
   await page.getByRole("radio", { name: "Pick a day" }).check();
   await page.getByLabel("Day", { exact: true }).fill(date);
-  await page.getByRole("radio", { name: "Set hours" }).check();
+  await page.getByRole("radio", { name: "Between" }).check();
   await page.getByLabel("Start", { exact: true }).fill("08:30");
   await page.getByLabel("End", { exact: true }).fill("12:00");
   await page.getByRole("checkbox", { name: "Repeat weekly" }).check();
@@ -201,10 +219,10 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   });
 
   await page.getByRole("button", { name: "Send to Harbor" }).click();
-  await expect(page).toHaveURL(/\/signup\?next=%2F%3Fsend%3D1$/);
+  await expect(page).toHaveURL(/\/signup\?next=%2Frequests%2Fnew%3Fsend%3D1$/);
   expect(backend.posts).toEqual([]);
   await page.getByRole("link", { name: "Log in" }).click();
-  await expect(page).toHaveURL(/\/login\?next=%2F%3Fsend%3D1$/);
+  await expect(page).toHaveURL(/\/login\?next=%2Frequests%2Fnew%3Fsend%3D1$/);
   await page.getByLabel("Email address").fill("family@example.test");
   await page.getByLabel("Password", { exact: true }).fill("correct horse");
   await page.getByRole("button", { name: "Log in" }).click();
@@ -226,9 +244,9 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   expect(body).toEqual({
     submission_id: body.submission_id,
     details,
-    for_whom: "Mom",
-    town: "Chatham",
-    service_zip: "07928",
+    for_whom: null,
+    town: null,
+    service_zip: null,
     timing: {
       kind: "day",
       date,
@@ -244,7 +262,9 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   await expect(page.getByText("Harbor received your request.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Next" })).toHaveCount(0);
   await page.getByText("What you asked for").click();
-  await expect(page.getByText("Chatham 07928")).toBeVisible();
+  await expect(
+    page.getByText(/^Weekly on .* · 8:30 AM – 12:00 PM/),
+  ).toBeVisible();
   await capture(page, "request-detail", label);
 
   await page
@@ -260,6 +280,100 @@ test("a signed-out family sends a request after logging in and finds it under Yo
     page.getByRole("textbox", { name: "What do you need?" }),
   ).toHaveValue("");
   expect(backend.posts).toHaveLength(1);
+  expect(backend.readings).toEqual([]);
+});
+
+test("a chat answer adds a deadline to the reviewed brief and the submitted request", async ({
+  page,
+}, info) => {
+  const brief: RequestBrief = {
+    summary: "Harbor will arrange for Dad’s bed to be set up.",
+    outcome: "Bed assembled in the downstairs bedroom",
+    category: "household_task",
+    for_whom: "Dad",
+    town: "Chatham",
+    service_zip: "07928",
+    timing: null,
+    facts: [{ label: "Room", value: "Downstairs bedroom" }],
+    missing: [
+      {
+        field: "when",
+        question: "When should the bed be ready?",
+        options: [],
+        required: true,
+      },
+    ],
+    staff_todos: ["Confirm who will be home for the setup."],
+  };
+  const details = "Please set up a bed in Dad’s downstairs bedroom in Chatham.";
+  const { posts, readings } = await mockBackend(page, { brief });
+  const desktop = info.project.name === "desktop-1440";
+  const label = desktop ? "1280" : "390";
+  if (desktop) await page.setViewportSize({ width: 1280, height: 960 });
+  await page.goto("/login?next=/requests/new");
+  await page.getByLabel("Email address").fill("family@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("correct horse");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/requests\/new$/);
+  await expect(
+    page.getByRole("textbox", { name: "Your request" }),
+  ).toBeEditable();
+  await capture(page, "composer", label);
+  await page.getByRole("textbox", { name: "Your request" }).fill(details);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("When should the bed be ready?")).toBeVisible();
+  expect(readings).toEqual([
+    {
+      messages: [{ role: "family", text: details }],
+      draft: null,
+      today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    },
+  ]);
+  const date = dayAfter(10);
+  await page.getByRole("radio", { name: "Pick a day" }).check();
+  await page.getByLabel("Day", { exact: true }).fill(date);
+  await page.getByRole("radio", { name: "Done by" }).check();
+  await page.getByLabel("Finish time").fill("12:30");
+  await capture(page, "widget", label);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+
+  await expect(
+    page.getByRole("heading", { name: brief.summary }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Harbor will find out" }),
+  ).toBeVisible();
+  await expect(page.getByText(brief.staff_todos[0])).toBeVisible();
+  const review = page.getByRole("form", { name: brief.summary });
+  await expect(review.getByText(/Done by 12:30 PM/)).toBeVisible();
+  await expect(review.getByText("Chatham 07928")).toBeVisible();
+  await capture(page, "review", label);
+  await page.reload();
+  await expect(review.getByText(/Done by 12:30 PM/)).toBeVisible();
+  await review.getByRole("button", { name: "Send to Harbor" }).click();
+  await expect(page.getByText(/^Sent\. Harbor has your request/)).toBeVisible();
+  await capture(page, "received", label);
+
+  const timing = {
+    kind: "day",
+    date,
+    start: null,
+    end: "12:30",
+    repeat_weekdays: [],
+    meaning: "done_by",
+  };
+  expect(readings).toHaveLength(1);
+  expect(posts).toEqual([
+    {
+      submission_id: expect.any(String),
+      details,
+      for_whom: "Dad",
+      town: "Chatham",
+      service_zip: "07928",
+      timing,
+      brief: { ...brief, timing, missing: [] },
+    },
+  ]);
 });
 
 test("an uninvited family keeps the draft and can switch accounts", async ({
@@ -282,6 +396,9 @@ test("an uninvited family keeps the draft and can switch accounts", async ({
   await page.goto("/");
   await page.getByRole("textbox", { name: "What do you need?" }).fill(details);
   await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByText(/assistant can’t draft this right now/),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Send to Harbor" }).click();
 
   await expect(
@@ -289,10 +406,12 @@ test("an uninvited family keeps the draft and can switch accounts", async ({
   ).toBeVisible();
   await capture(page, "invite-only", info.project.name);
   expect(backend.posts).toHaveLength(1);
+  expect(backend.posts[0]).toMatchObject({ details, timing: { kind: "asap" } });
+  expect(backend.posts[0]).not.toHaveProperty("brief");
   await page
     .getByRole("button", { name: "Sign in with a different email" })
     .click();
-  await expect(page).toHaveURL(/\/login\?next=%2F%3Fsend%3D1$/);
+  await expect(page).toHaveURL(/\/login\?next=%2Frequests%2Fnew%3Fsend%3D1$/);
   expect(
     await page.evaluate(() => localStorage.getItem("harbor.request.draft.v1")),
   ).toContain(details);
