@@ -26,6 +26,9 @@ export function BriefCard({
         <figcaption>The family said</figcaption>
         <blockquote>{words}</blockquote>
       </figure>
+      <h3 className={styles.briefLabel}>
+        Assistant summary of the family’s answers · not verified
+      </h3>
       <p className={styles.briefSummary}>{brief.summary}</p>
       {known.length > 0 && (
         <>

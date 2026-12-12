@@ -291,12 +291,26 @@ export function answer(intake: Intake, index: number, given: Answer): Intake {
   });
 }
 
-/** Sets the conversation aside and keeps only the family's words, ready to edit or send. */
+/**
+ * Sets the conversation aside, ready to edit or send. Asking for a person keeps only the family's
+ * words; when Harbor could not read them, the answers and timing already given go along too.
+ */
 export function inOwnWords(intake: Intake, plain: Intake["plain"]): Intake {
+  const unread = plain === "unavailable";
+  const answers = unread
+    ? intake.turns.flatMap((turn) =>
+        turn.kind === "asked" && turn.answer && turn.answer.kind !== "unknown"
+          ? [`${turn.question.question} ${answerText(turn.answer)}`]
+          : [],
+      )
+    : [];
   return {
     ...blankIntake(),
-    words: spoken(intake).slice(0, wordsLimit),
-    timing: intake.timing,
+    words: [spoken(intake), ...answers]
+      .filter(Boolean)
+      .join("\n")
+      .slice(0, wordsLimit),
+    timing: (unread && briefOf(intake)?.timing) || intake.timing,
     plain,
   };
 }
