@@ -655,7 +655,7 @@ test("callback preserves PKCE cookie writes, no-store headers and safe recovery 
 test("concierge recovery returns to the request after a verified recovery session", async () => {
   const routes = await serverModule();
   const reset = { searchParams: Promise.resolve({ return: "concierge" }) };
-  assert.equal((await routes.reset(reset)).props.next, "/?send=1");
+  assert.equal((await routes.reset(reset)).props.next, "/requests/new?send=1");
 
   const callback = new URL("https://harbor.test/auth/callback");
   callback.searchParams.set("next", "/reset-password?return=concierge");

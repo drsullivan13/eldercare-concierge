@@ -11,25 +11,17 @@ import {
   type FormEvent,
   type Ref,
 } from "react";
-import { flushSync } from "react-dom";
 import {
-  blankDraft,
-  categories,
-  clearStoredDraft,
-  draftIssue,
+  blankIntake,
+  opening,
   readStoredDraft,
-  requestBody,
-  RequestError,
+  say,
   storeDraft,
-  submitRequest,
-  type RequestCategory,
-  type RequestDraft,
-} from "@/lib/concierge/requests";
-import { useAccount } from "@/lib/concierge/use-account";
+  type Intake,
+} from "@/lib/concierge/intake";
+import { categories, type RequestCategory } from "@/lib/concierge/requests";
 import { ConciergeFrame } from "./frame";
-import { conciergeSendReturn } from "./paths";
-import { ConciergeSignOut } from "./sign-out";
-import { TimingField } from "./timing-field";
+import { conciergeIntakePath } from "./paths";
 import shared from "./concierge.module.css";
 import styles from "./home.module.css";
 
@@ -58,7 +50,6 @@ const categoryText: Record<RequestCategory, string> = {
 };
 
 type Restored = ReturnType<typeof readStoredDraft>;
-type Step = "ask" | "details";
 type ComposerHandle = { focus: () => void };
 
 export function ConciergeHome() {
@@ -88,7 +79,6 @@ export function ConciergeHome() {
             key={restored === undefined ? "loading" : "loaded"}
             loaded={restored !== undefined}
             initial={restored?.draft ?? null}
-            resume={restored?.send ?? false}
           />
           <div className={styles.stage}>
             <Image
@@ -168,244 +158,83 @@ function RequestForm({
   ref,
   loaded,
   initial,
-  resume,
 }: {
   ref: Ref<ComposerHandle>;
   loaded: boolean;
-  initial: RequestDraft | null;
-  resume: boolean;
+  initial: Intake | null;
 }) {
   const router = useRouter();
-  const account = useAccount();
-  const [draft, setDraft] = useState<RequestDraft>(initial ?? blankDraft);
-  const [step, setStep] = useState<Step>(() =>
-    resume || initial?.details.trim() ? "details" : "ask",
-  );
+  const [words, setWords] = useState(() => (initial ? opening(initial) : ""));
   const [issue, setIssue] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [uninvited, setUninvited] = useState(false);
-  const inviteRef = useRef<HTMLHeadingElement>(null);
-  const resumed = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const askRef = useRef<HTMLTextAreaElement>(null);
-  const detailsRef = useRef<HTMLHeadingElement>(null);
-  const ready = loaded && account.ready;
-
-  function update(patch: Partial<RequestDraft>) {
-    const next = { ...draft, ...patch, submissionId: null };
-    setDraft(next);
-    setIssue("");
-    storeDraft(window.localStorage, next);
-  }
-
-  function reveal(target: HTMLElement | null | undefined) {
-    const reduce = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    formRef.current?.scrollIntoView({
-      behavior: reduce ? "auto" : "smooth",
-      block: "center",
-    });
-    target?.focus({ preventScroll: true });
-  }
-
-  function goTo(next: Step) {
-    flushSync(() => {
-      setStep(next);
-      setIssue("");
-    });
-    (next === "ask" ? askRef.current : detailsRef.current)?.focus();
-  }
+  // A conversation already under way resumes as it is unless the family rewrites its opening words.
+  const underWay =
+    initial && initial.turns.length > 0 ? opening(initial) : null;
 
   useImperativeHandle(ref, () => ({
     focus() {
-      reveal(step === "ask" ? askRef.current : detailsRef.current);
+      const reduce = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      formRef.current?.scrollIntoView({
+        behavior: reduce ? "auto" : "smooth",
+        block: "center",
+      });
+      askRef.current?.focus({ preventScroll: true });
     },
   }));
 
-  async function send(current: RequestDraft) {
-    const problem = draftIssue(current);
-    if (problem) {
-      setIssue(problem);
-      return;
-    }
-    const submissionId = current.submissionId ?? crypto.randomUUID();
-    const pending = { ...current, submissionId };
-    setDraft(pending);
-    const signIn = (page: "signup" | "login") => {
-      storeDraft(window.localStorage, pending, true);
-      router.push(`/${page}?next=${encodeURIComponent(conciergeSendReturn)}`);
-    };
-    if (!account.owner) return signIn("signup");
-    storeDraft(window.localStorage, pending);
-    setBusy(true);
+  function update(next: string) {
+    setWords(next);
     setIssue("");
-    try {
-      const view = await submitRequest(requestBody(pending, submissionId));
-      clearStoredDraft(window.localStorage);
-      router.push(`/requests?sent=${encodeURIComponent(view.id)}`);
-    } catch (error) {
-      setBusy(false);
-      if (error instanceof RequestError && error.status === 401)
-        return signIn("login");
-      if (error instanceof RequestError && error.code === "not_invited") {
-        // Kept as "send", so signing in with the invited email delivers it.
-        storeDraft(window.localStorage, pending, true);
-        flushSync(() => setUninvited(true));
-        reveal(inviteRef.current);
-        return;
-      }
-      setIssue(
-        error instanceof RequestError
-          ? error.message
-          : "Harbor couldn’t send your request. Please try again.",
-      );
-    }
+    if (underWay === null)
+      storeDraft(window.localStorage, { ...blankIntake(), words: next });
   }
-
-  useEffect(() => {
-    if (!resume || resumed.current || !account.ready || !account.owner) return;
-    if (new URLSearchParams(window.location.search).get("send") !== "1") return;
-    const frame = requestAnimationFrame(() => {
-      resumed.current = true;
-      void send(draft);
-    });
-    return () => cancelAnimationFrame(frame);
-  });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (step === "details") return void send(draft);
-    if (!draft.details.trim()) {
+    const text = words.trim();
+    if (!text) {
       setIssue("Tell Harbor what you need.");
       askRef.current?.focus();
       return;
     }
-    goTo("details");
+    if (text !== underWay)
+      storeDraft(window.localStorage, say({ ...blankIntake(), words: text }));
+    router.push(conciergeIntakePath);
   }
 
   return (
-    <form
-      ref={formRef}
-      className={styles.form}
-      onSubmit={submit}
-      aria-busy={busy}
-    >
-      {uninvited ? (
-        <div className={`${styles.step} ${styles.invite}`}>
-          <h2 ref={inviteRef} tabIndex={-1}>
-            Harbor is invite-only for now
-          </h2>
-          <p>
-            We’re opening Harbor to a small circle of families in North Jersey.
-            If someone from Harbor invited you, sign in with the email they
-            used.
+    <form ref={formRef} className={styles.form} onSubmit={submit}>
+      <div className={`${styles.step} ${styles.ask}`}>
+        <label className={styles.askLabel} htmlFor="harbor-request">
+          What do you need?
+        </label>
+        <textarea
+          ref={askRef}
+          id="harbor-request"
+          value={words}
+          rows={4}
+          maxLength={2000}
+          placeholder="For example, a caregiver for Mom three mornings a week in Madison."
+          onChange={(event) => update(event.target.value)}
+        />
+        {issue && (
+          <p className={shared.error} role="alert">
+            {issue}
           </p>
-          <ConciergeSignOut
-            className={styles.send}
-            returnTo={`/login?next=${encodeURIComponent(conciergeSendReturn)}`}
-            keepDraft
-          >
-            Sign in with a different email
-          </ConciergeSignOut>
+        )}
+        <div className={styles.askRow}>
+          <p className={styles.helper}>
+            Start with a sentence. We’ll ask a couple of quick questions next.
+          </p>
+          <button className={styles.send} type="submit" disabled={!loaded}>
+            Continue
+            <ArrowRight size={17} aria-hidden="true" />
+          </button>
         </div>
-      ) : step === "ask" ? (
-        <div key="ask" className={`${styles.step} ${styles.ask}`}>
-          <label className={styles.askLabel} htmlFor="harbor-request">
-            What do you need?
-          </label>
-          <textarea
-            ref={askRef}
-            id="harbor-request"
-            value={draft.details}
-            rows={4}
-            maxLength={2000}
-            placeholder="For example, a caregiver for Mom three mornings a week in Madison."
-            onChange={(event) => update({ details: event.target.value })}
-          />
-          {issue && (
-            <p className={shared.error} role="alert">
-              {issue}
-            </p>
-          )}
-          <div className={styles.askRow}>
-            <p className={styles.helper}>
-              Start with a sentence. We’ll ask a couple of quick questions next.
-            </p>
-            <button className={styles.send} type="submit" disabled={!loaded}>
-              Continue
-              <ArrowRight size={17} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div key="details" className={styles.step}>
-          <h2 ref={detailsRef} tabIndex={-1} className={styles.visuallyHidden}>
-            A few quick details
-          </h2>
-          <div className={`${styles.section} ${styles.recap}`}>
-            <p className={styles.recapText}>{draft.details}</p>
-            <button
-              type="button"
-              className={styles.textButton}
-              onClick={() => goTo("ask")}
-            >
-              Edit
-            </button>
-          </div>
-
-          <div className={styles.section}>
-            <TimingField
-              value={draft.timing}
-              onChange={(timing) => update({ timing })}
-            />
-          </div>
-
-          <div className={`${styles.section} ${styles.about}`}>
-            <label className={styles.field}>
-              For whom (optional)
-              <input
-                value={draft.forWhom}
-                maxLength={80}
-                autoComplete="off"
-                placeholder="For example, Mom"
-                onChange={(event) => update({ forWhom: event.target.value })}
-              />
-            </label>
-            <label className={styles.field}>
-              Town or ZIP (optional)
-              <input
-                value={draft.place}
-                maxLength={120}
-                autoComplete="postal-code"
-                placeholder="For example, Chatham or 07928"
-                onChange={(event) => update({ place: event.target.value })}
-              />
-            </label>
-          </div>
-
-          <div className={`${styles.section} ${styles.sendRow}`}>
-            {issue && (
-              <p className={shared.error} role="alert">
-                {issue}
-              </p>
-            )}
-            {account.ready && !account.owner && (
-              <p className={styles.helper}>
-                You’ll create an account or sign in, then Harbor sends it.
-              </p>
-            )}
-            <button
-              className={styles.send}
-              type="submit"
-              disabled={!ready || busy}
-            >
-              {busy ? "Sending…" : "Send to Harbor"}
-              <ArrowRight size={17} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      )}
+      </div>
     </form>
   );
 }

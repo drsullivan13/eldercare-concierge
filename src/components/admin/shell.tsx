@@ -51,7 +51,7 @@ import {
   type StaffMember,
   type StaffStatus,
 } from "@/lib/admin/api";
-import { clearStoredDraft } from "@/lib/concierge/requests";
+import { clearStoredDraft } from "@/lib/concierge/intake";
 import { createClient } from "@/lib/supabase/client";
 import { AdminSelect, Avatar, staffStatusLabels } from "./common";
 import { AdminQueue } from "./queue";

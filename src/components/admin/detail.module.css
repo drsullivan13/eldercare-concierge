@@ -4,6 +4,10 @@
   --desk-line: #e3e8eb;
   --desk-surface: #fff;
   --desk-background: #f4f6f7;
+  --desk-known: #0c6b55;
+  --desk-known-wash: #ddf5ef;
+  --desk-todo: #8a5a00;
+  --desk-todo-wash: #fff3d6;
   min-width: 0;
   height: 100%;
   overflow: auto;
@@ -143,6 +147,99 @@
 .facts dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+.briefHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 16px;
+}
+.briefHead h2 {
+  margin: 0;
+}
+.briefHead span,
+.briefWords figcaption,
+.briefLabel,
+.check dt {
+  color: var(--desk-muted);
+}
+.briefHead span,
+.briefWords figcaption,
+.briefLabel {
+  font-size: 13px;
+}
+.briefWords {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--desk-background);
+}
+.briefWords blockquote {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
+.briefSummary {
+  margin: 0 0 20px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.briefLabel {
+  margin: 0 0 10px;
+  font-weight: 500;
+}
+.checklist {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.checklist + .briefLabel {
+  margin-top: 20px;
+}
+.check {
+  display: grid;
+  grid-template-columns: minmax(0, 10.5rem) minmax(0, 1fr);
+  gap: 2px 14px;
+}
+.check dt,
+.checklist li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.check dd {
+  margin: 0;
+}
+.mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 50%;
+}
+.known .mark {
+  background: var(--desk-known-wash);
+  color: var(--desk-known);
+}
+.todo .mark {
+  background: var(--desk-todo-wash);
+  color: var(--desk-todo);
 }
 .activity {
   min-width: 0;
@@ -431,6 +528,12 @@
   }
   .facts dd + dt {
     margin-top: 8px;
+  }
+  .check {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .check dd {
+    padding-left: 30px;
   }
   .tabs {
     padding: 0 12px;

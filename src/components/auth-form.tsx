@@ -9,6 +9,7 @@ import { ACCOUNTS_ENABLED } from "@/lib/features";
 import { safeRelativeRedirect } from "@/lib/safe-redirect";
 import {
   conciergeForgotPath,
+  conciergeIntakePath,
   conciergeRecoveryPath,
   conciergeSendReturn,
 } from "./concierge/paths";
@@ -158,7 +159,10 @@ export function AuthForm({
   const page = (
     <div className="auth-page consultation-auth concierge-auth">
       <div className="auth-main">
-        <Link href="/" className="text-link muted">
+        <Link
+          href={conciergeSend ? conciergeIntakePath : "/"}
+          className="text-link muted"
+        >
           <ArrowLeft size={16} />{" "}
           {conciergeSend ? "Back to your request" : "Back to Harbor"}
         </Link>
@@ -167,7 +171,7 @@ export function AuthForm({
             <h1>{mode === "login" ? "Sign in to Harbor" : copy[mode].title}</h1>
             <p>
               {conciergeSend && (mode === "login" || signup)
-                ? "Harbor sends your request as soon as you’re signed in."
+                ? "Harbor picks up your request as soon as you’re signed in."
                 : mode === "login"
                   ? "See your requests and their status."
                   : copy[mode].description}

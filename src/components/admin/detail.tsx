@@ -35,6 +35,7 @@ import {
   appointmentStatusLabels,
   staffStatusLabels,
 } from "./common";
+import { BriefCard } from "./brief";
 import { useAdmin } from "./shell";
 import { RequestRail } from "./rail";
 import { requestDisplayTitle } from "@/lib/admin/display";
@@ -350,6 +351,9 @@ function RequestWorkspace({ id }: { id: string }) {
                 <dd>{providerName}</dd>
               </dl>
             </section>
+            {request.brief && (
+              <BriefCard brief={request.brief} words={request.details} />
+            )}
             <Activity request={request} members={members} />
             <NoteComposer key={id} request={request} onChanged={changed} />
           </div>

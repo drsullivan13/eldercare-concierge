@@ -2,76 +2,61 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   appointmentWhen,
-  blankDraft,
-  clearStoredDraft,
-  draftIssue,
-  readStoredDraft,
+  briefKnown,
+  briefOpen,
+  firstDayOn,
+  interpretRequest,
+  placeIssue,
   replyIssue,
-  requestBody,
   RequestError,
   requestPlace,
   sendReply,
-  storeDraft,
   submitRequest,
+  timingIssue,
   timingText,
   upcomingAppointment,
   updateDate,
-  type RequestDraft,
+  type InterpretInput,
+  type RequestBrief,
+  type RequestSubmit,
 } from "../src/lib/concierge/requests";
-import { safeRelativeRedirect } from "../src/lib/safe-redirect";
 
 const id = "6f1c2f56-3f7e-4d2a-9b7e-0a4b8f1d2c3e";
 
-function draft(patch: Partial<RequestDraft> = {}): RequestDraft {
-  return {
-    ...blankDraft(),
-    details: "  Deep clean Mom's kitchen before she comes home.  ",
-    ...patch,
-  };
-}
+const day = {
+  kind: "day" as const,
+  date: "2026-12-14",
+  start: null,
+  end: null,
+  repeat_weekdays: [],
+};
 
-test("the request body matches the backend contract", () => {
-  assert.deepEqual(
-    requestBody(
-      draft({
-        timing: {
-          kind: "day",
-          date: "2026-12-11",
-          start: "09:00",
-          end: "13:00",
-          repeat_weekdays: ["fri", "mon"],
-        },
-        forWhom: "  Mom  ",
-        place: " 07928 ",
-      }),
-      id,
-    ),
+const brief: RequestBrief = {
+  summary:
+    "Harbor will get a hospital bed set up for Dad before he comes home.",
+  outcome: "Bed assembled in the bedroom before he arrives",
+  category: "household_task",
+  for_whom: "Dad",
+  town: "Chatham",
+  service_zip: "07928",
+  timing: { ...day, end: "12:00", meaning: "done_by" },
+  facts: [{ label: "Room", value: "First-floor bedroom" }],
+  missing: [
     {
-      submission_id: id,
-      details: "Deep clean Mom's kitchen before she comes home.",
-      for_whom: "Mom",
-      town: "Chatham",
-      service_zip: "07928",
-      timing: {
-        kind: "day",
-        date: "2026-12-11",
-        start: "09:00",
-        end: "13:00",
-        repeat_weekdays: ["mon", "fri"],
-      },
+      field: "budget",
+      question: "Is there a budget to stay within?",
+      options: [],
+      required: false,
     },
-  );
-  const blank = requestBody(draft(), id);
-  assert.deepEqual(
-    [blank.for_whom, blank.town, blank.service_zip],
-    [null, null, null],
-  );
-  assert.equal(
-    requestBody(draft({ forWhom: "x".repeat(90) }), id).for_whom?.length,
-    80,
-  );
-  assert.deepEqual(requestBody(draft(), id).timing, { kind: "asap" });
-});
+  ],
+  staff_todos: ["The exact address and who can open the door"],
+};
+
+const conversation: InterpretInput = {
+  messages: [{ role: "family", text: "Get a bed ready before Dad comes home" }],
+  draft: null,
+  today: "2026-12-11",
+};
 
 test("town or ZIP follows the iOS rules", () => {
   assert.deepEqual(requestPlace(""), { town: null, service_zip: null });
@@ -88,54 +73,44 @@ test("town or ZIP follows the iOS rules", () => {
     service_zip: "08540",
   });
   assert.equal(requestPlace("y".repeat(130)).town?.length, 120);
-  assert.match(draftIssue(draft({ place: "10001" }))!, /New Jersey ZIP/);
-  assert.equal(draftIssue(draft({ place: "08540" })), null);
+  assert.match(placeIssue(" 10001 ")!, /New Jersey ZIP/);
+  assert.equal(placeIssue("08540"), null);
+  assert.equal(placeIssue("Madison"), null);
 });
 
-test("a draft needs details and complete day timing", () => {
-  assert.equal(draftIssue(draft()), null);
-  assert.match(draftIssue(draft({ details: "   " }))!, /what you need/);
-  assert.match(draftIssue(draft({ details: "x".repeat(2001) }))!, /2,000/);
-  const day = {
-    kind: "day" as const,
-    date: "2026-12-11",
-    start: null,
-    end: null,
-    repeat_weekdays: [],
-  };
-  assert.equal(draftIssue(draft({ timing: day })), null);
-  assert.match(draftIssue(draft({ timing: { ...day, date: "" } }))!, /day/);
+test("day timing needs a date and the times its meaning reads", () => {
+  assert.equal(timingIssue({ kind: "asap" }), null);
+  assert.equal(timingIssue(day), null);
+  assert.match(timingIssue({ ...day, date: "" })!, /day/);
+  assert.match(timingIssue({ ...day, start: "09:00" })!, /start and an end/);
   assert.match(
-    draftIssue(draft({ timing: { ...day, start: "09:00" } }))!,
-    /start and an end/,
-  );
-  assert.match(
-    draftIssue(draft({ timing: { ...day, start: "09:00", end: "09:00" } }))!,
+    timingIssue({ ...day, start: "09:00", end: "09:00" })!,
     /differ/,
   );
   assert.equal(
-    draftIssue(draft({ timing: { ...day, start: "22:00", end: "06:00" } })),
+    timingIssue({ ...day, start: "22:00", end: "06:00" }),
     null,
     "overnight hours are allowed",
   );
+  assert.equal(
+    timingIssue({ ...day, start: "08:00", meaning: "arrive_by" }),
+    null,
+  );
+  assert.match(timingIssue({ ...day, meaning: "arrive_by" })!, /arrive by/);
+  assert.equal(timingIssue({ ...day, end: "12:00", meaning: "done_by" }), null);
+  assert.match(
+    timingIssue({ ...day, start: "12:00", meaning: "done_by" })!,
+    /done by/,
+  );
 });
 
-test("timing reads as one line", () => {
+test("timing reads as one line that says what the time means", () => {
   assert.equal(timingText({ kind: "asap" }), "As soon as possible");
   assert.equal(timingText({ kind: "this_week" }), "This week");
+  assert.equal(timingText(day), "Mon, Dec 14 · Any time");
   assert.equal(
     timingText({
-      kind: "day",
-      date: "2026-12-11",
-      start: null,
-      end: null,
-      repeat_weekdays: [],
-    }),
-    "Fri, Dec 11 · Any time",
-  );
-  assert.equal(
-    timingText({
-      kind: "day",
+      ...day,
       date: "2026-12-11",
       start: "09:00",
       end: "13:30",
@@ -143,6 +118,59 @@ test("timing reads as one line", () => {
     }),
     "Weekly on Mon, Fri · 9:00 AM – 1:30 PM · from Fri, Dec 11",
   );
+  assert.equal(
+    timingText({ ...day, start: "09:00", end: "13:00", meaning: "window" }),
+    "Mon, Dec 14 · 9:00 AM – 1:00 PM",
+  );
+  assert.equal(
+    timingText({ ...day, end: "12:00", meaning: "done_by" }),
+    "Done by 12:00 PM · Mon, Dec 14",
+  );
+  assert.equal(
+    timingText({
+      ...day,
+      start: "08:00",
+      meaning: "arrive_by",
+      repeat_weekdays: ["mon", "wed", "fri"],
+    }),
+    "Weekly on Mon, Wed, Fri · Arrive by 8:00 AM · from Mon, Dec 14",
+  );
+});
+
+test("weekly help starts on the first chosen weekday", () => {
+  assert.equal(firstDayOn(["mon", "wed"], "2026-12-11"), "2026-12-14");
+  assert.equal(firstDayOn(["fri"], "2026-12-11"), "2026-12-11");
+  assert.equal(firstDayOn(["thu"], "2026-12-31"), "2026-12-31");
+  assert.equal(firstDayOn(["wed"], "2026-12-31"), "2027-01-06");
+});
+
+test("a brief lists what is known and what Harbor still has to find out", () => {
+  assert.deepEqual(briefKnown(brief), [
+    {
+      label: "Done when",
+      value: "Bed assembled in the bedroom before he arrives",
+    },
+    { label: "For", value: "Dad" },
+    { label: "Where", value: "Chatham 07928" },
+    { label: "When", value: "Done by 12:00 PM · Mon, Dec 14" },
+    { label: "Room", value: "First-floor bedroom" },
+  ]);
+  assert.deepEqual(
+    briefKnown({
+      ...brief,
+      outcome: null,
+      for_whom: " ",
+      town: null,
+      service_zip: null,
+      timing: null,
+      facts: [],
+    }),
+    [],
+  );
+  assert.deepEqual(briefOpen(brief), [
+    "The exact address and who can open the door",
+    "Is there a budget to stay within?",
+  ]);
 });
 
 test("the next appointment is the soonest live one that has not ended", () => {
@@ -183,49 +211,6 @@ test("update dates follow the New York calendar", () => {
   assert.equal(updateDate("2026-12-09T04:30:00Z", now), "Yesterday");
   assert.equal(updateDate("2026-12-01T15:00:00Z", now), "Dec 1");
   assert.equal(updateDate("2025-12-31T15:00:00Z", now), "Dec 31, 2025");
-});
-
-test("a stored draft survives sign-in and ignores damaged storage", () => {
-  const values = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => void values.set(key, value),
-    removeItem: (key: string) => void values.delete(key),
-  };
-  assert.equal(readStoredDraft(storage), null);
-  storeDraft(storage, draft({ submissionId: id }), true);
-  assert.deepEqual(readStoredDraft(storage), {
-    draft: draft({ submissionId: id }),
-    send: true,
-  });
-  clearStoredDraft(storage);
-  assert.equal(readStoredDraft(storage), null);
-  values.set("harbor.request.draft.v1", "{not json");
-  assert.equal(readStoredDraft(storage), null);
-  values.set(
-    "harbor.request.draft.v1",
-    JSON.stringify({
-      draft: { ...draft(), timing: { kind: "someday" } },
-      send: true,
-    }),
-  );
-  assert.equal(readStoredDraft(storage), null);
-  assert.equal(safeRelativeRedirect("/?send=1"), "/?send=1");
-});
-
-test("a stored draft loads without keys a draft does not have", () => {
-  const storage = {
-    getItem: () =>
-      JSON.stringify({
-        draft: {
-          ...draft(),
-          category: "household_task",
-          choice: { kind: "provider", provider_id: "sandys-quality-cleaning" },
-        },
-        send: true,
-      }),
-  };
-  assert.deepEqual(readStoredDraft(storage), { draft: draft(), send: true });
 });
 
 test("a reply needs text and posts it trimmed to the notes route", async (t) => {
@@ -271,7 +256,15 @@ test("send posts JSON to the proxy and reports a signed-out session", async (t) 
     calls.push({ url, init });
     return Response.json(status === 200 ? { id: "r1" } : {}, { status });
   });
-  const body = requestBody(draft(), id);
+  const body: RequestSubmit = {
+    submission_id: id,
+    details: "Get a bed ready before Dad comes home",
+    for_whom: "Dad",
+    town: "Chatham",
+    service_zip: "07928",
+    timing: { ...day, end: "12:00", meaning: "done_by" },
+    brief,
+  };
   assert.deepEqual(await submitRequest(body), { id: "r1" });
   assert.equal(calls[0].url, "/api/requests");
   assert.equal(calls[0].init.method, "POST");
@@ -292,4 +285,98 @@ test("send posts JSON to the proxy and reports a signed-out session", async (t) 
     submitRequest(body),
     (error) => error instanceof RequestError && error.status === 401,
   );
+});
+
+test("interpret posts the conversation and returns Harbor's reading", async (t) => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return Response.json({ brief, ready: true });
+  });
+  assert.deepEqual(
+    await interpretRequest(conversation, new AbortController().signal),
+    { brief, ready: true },
+  );
+  assert.equal(calls[0].url, "/api/requests/interpret");
+  assert.equal(calls[0].init.method, "POST");
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), conversation);
+});
+
+test("interpret rejects when Harbor has no reading to give", async (t) => {
+  const { signal } = new AbortController();
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json(
+      {
+        error: "Interpretation is unavailable.",
+        code: "interpret_unavailable",
+      },
+      { status: 503 },
+    ),
+  );
+  await assert.rejects(
+    interpretRequest(conversation, signal),
+    (error) =>
+      error instanceof RequestError &&
+      error.status === 503 &&
+      error.code === "interpret_unavailable",
+  );
+
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: "Sign in" }, { status: 401 }),
+  );
+  await assert.rejects(
+    interpretRequest(conversation, signal),
+    (error) => error instanceof RequestError && error.status === 401,
+  );
+
+  for (const unreadable of [
+    { brief: { ...brief, missing: [{ field: "mood" }] }, ready: false },
+    { brief: { ...brief, timing: { kind: "someday" } }, ready: false },
+    { brief, ready: "yes" },
+    null,
+  ]) {
+    t.mock.method(globalThis, "fetch", async () => Response.json(unreadable));
+    await assert.rejects(
+      interpretRequest(conversation, signal),
+      (error) => error instanceof RequestError && error.status === 502,
+    );
+  }
+});
+
+test("interpret gives up after eight seconds, or sooner when the caller leaves", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const waits: AbortSignal[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    (_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        waits.push(init.signal!);
+        init.signal!.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      }),
+  );
+  const aborted = (error: unknown) =>
+    error instanceof DOMException && error.name === "AbortError";
+
+  const caller = new AbortController();
+  const slow = assert.rejects(
+    interpretRequest(conversation, caller.signal),
+    aborted,
+  );
+  t.mock.timers.tick(7_999);
+  assert.equal(waits[0].aborted, false);
+  t.mock.timers.tick(1);
+  await slow;
+  assert.equal(waits[0].aborted, true);
+  assert.equal(caller.signal.aborted, false);
+
+  const left = assert.rejects(
+    interpretRequest(conversation, caller.signal),
+    aborted,
+  );
+  caller.abort();
+  await left;
+  assert.equal(waits[1].aborted, true);
 });
