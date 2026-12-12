@@ -3,7 +3,6 @@ import test from "node:test";
 import {
   isInternalEvent,
   noteHeadline,
-  outreachDefaultOutcome,
   requestDisplayTitle,
 } from "../src/lib/admin/display";
 
@@ -105,11 +104,4 @@ test("complete and independently written titles remain intact without invented t
   ])
     assert.equal(requestDisplayTitle("Help", details), "Help");
   assert.equal(requestDisplayTitle("Family's title"), "Family's title");
-});
-
-test("outreach defaults follow the selected channel", () => {
-  assert.equal(outreachDefaultOutcome("call"), "reached");
-  assert.equal(outreachDefaultOutcome("text"), "sent");
-  assert.equal(outreachDefaultOutcome("email"), "sent");
-  assert.equal(outreachDefaultOutcome("website"), "other");
 });

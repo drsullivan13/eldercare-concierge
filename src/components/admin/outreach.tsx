@@ -20,7 +20,8 @@ import {
   type StaffRequestDetail,
 } from "@/lib/admin/api";
 import { providerBrief, telHref, smsHref } from "@/lib/admin/contact";
-import { outreachDefaultOutcome } from "@/lib/admin/display";
+import { previousOutreach } from "@/lib/admin/request-activity";
+import { dateTimeText } from "@/lib/concierge/requests";
 import { AdminSelect } from "./common";
 import styles from "./dialogs.module.css";
 
@@ -53,9 +54,7 @@ export function OutreachDialog({
   const [name, setName] = useState(provider?.name ?? "");
   const [phone, setPhone] = useState(provider?.phone ?? "");
   const [channel, setChannel] = useState<Channel>(initialChannel);
-  const [outcome, setOutcome] = useState<string>(() =>
-    outreachDefaultOutcome(initialChannel),
-  );
+  const [outcome, setOutcome] = useState("");
   const [note, setNote] = useState("");
   const [waiting, setWaiting] = useState(
     request.status === "new" || request.status === "in_progress",
@@ -64,15 +63,16 @@ export function OutreachDialog({
   const [error, setError] = useState("");
   const saving = useRef(false);
   const brief = providerBrief(request, staffName);
+  const previous = previousOutreach(request.events, name, provider?.id);
 
   function changeChannel(value: Channel) {
     setChannel(value);
-    setOutcome(outreachDefaultOutcome(value));
+    setOutcome("");
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving.current) return;
+    if (saving.current || !outcome) return;
     if (!name.trim()) {
       const message = "Enter a provider name.";
       setError(message);
@@ -143,7 +143,8 @@ export function OutreachDialog({
             {provider ? "Log provider outreach" : "Contact another provider"}
           </DialogTitle>
           <DialogDescription className={styles.muted}>
-            Record the contact and what happens next.
+            Opening a link doesn’t confirm contact. Log what happened here.
+            Saving won’t send a message.
           </DialogDescription>
         </header>
         <form className={styles.form} onSubmit={save}>
@@ -160,6 +161,16 @@ export function OutreachDialog({
                 readOnly={!!provider}
               />
             </label>
+            {previous && (
+              <p className={styles.muted}>
+                Last log · {previous.title}
+                <br />
+                {previous.actor} ·{" "}
+                <time dateTime={previous.date}>
+                  {dateTimeText(previous.date)} ET
+                </time>
+              </p>
+            )}
             {!provider && (
               <>
                 <label className={styles.field}>
@@ -213,6 +224,7 @@ export function OutreachDialog({
                 onValueChange={setOutcome}
                 disabled={pending}
                 items={[
+                  { value: "", label: "Choose outcome" },
                   { value: "reached", label: "Reached" },
                   { value: "left_message", label: "Left a message" },
                   { value: "no_answer", label: "No answer" },
@@ -253,7 +265,11 @@ export function OutreachDialog({
             <DialogClose className={styles.secondary} disabled={pending}>
               Cancel
             </DialogClose>
-            <Button className={styles.primary} type="submit" disabled={pending}>
+            <Button
+              className={styles.primary}
+              type="submit"
+              disabled={pending || !outcome}
+            >
               {pending ? "Saving…" : "Log outreach"}
             </Button>
           </footer>

@@ -39,13 +39,3 @@ export function requestDisplayTitle(title: string, details?: string | null) {
   const sentence = text.match(/^[\s\S]*?[.!?](?=\s|$)/)?.[0] ?? text;
   return sentence.length <= 110 ? sentence : `${title}…`;
 }
-
-export function outreachDefaultOutcome(
-  channel: "call" | "text" | "email" | "website",
-) {
-  return channel === "call"
-    ? "reached"
-    : channel === "website"
-      ? "other"
-      : "sent";
-}

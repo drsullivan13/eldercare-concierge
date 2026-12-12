@@ -395,6 +395,86 @@ test("synthetic MCP fixture decides once, lists exact connections and revokes id
   ).toEqual({ connections: [] });
 });
 
+test("read-only routines copy the preview and offer manual copying on mobile", async ({
+  page,
+}) => {
+  await signIn(page.context());
+  await page.goto("/admin/agents");
+  await expect(page.getByText(/No connected agents/)).toBeVisible();
+  const routines = page.getByRole("region", { name: "Read-only routines" });
+  // Keep the clipboard local to this page, including when other suites run.
+  await page.evaluate(() => {
+    let text = "";
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value: string) => {
+          text = value;
+        },
+        readText: async () => text,
+      },
+    });
+  });
+
+  for (const [title, task] of [
+    ["Shift handoff", /assignee/i],
+    ["Follow-ups", /draft.*staff review/i],
+    ["Verify what happened", /timeline/i],
+  ] as const) {
+    await routines.getByRole("button", { name: title, exact: true }).click();
+    const preview = routines.getByRole("textbox", { name: `${title} prompt` });
+    const prompt = await preview.inputValue();
+    expect(prompt).toMatch(task);
+    expect(prompt).toMatch(
+      /start with get_follow_up_queue.*when available.*otherwise use list_requests/i,
+    );
+    expect(prompt).toMatch(/list_requests.*get_request/);
+    expect(prompt).toMatch(/next_cursor as cursor.*same filters.*null/i);
+    expect(prompt).toMatch(/stop early.*coverage is partial/i);
+    expect(prompt).toMatch(/get_request.*request_id.*confirm the evidence/i);
+    if (title === "Verify what happened")
+      expect(prompt).toMatch(/completed and cancelled.*list_requests/i);
+    expect(prompt).toMatch(/request ID.*\/admin\/requests\/.*status/i);
+    expect(prompt).toMatch(/cite dated/i);
+    expect(prompt).toMatch(/not proof of delivery/i);
+    expect(prompt).toMatch(
+      /provider confirmation only with explicit evidence/i,
+    );
+    expect(prompt).toMatch(/outreach draft-only.*staff review/i);
+    expect(prompt).toMatch(/never send.*change records/i);
+    await routines
+      .getByRole("button", { name: `Copy prompt for ${title}` })
+      .click();
+    await expect(routines.getByText(`${title} prompt copied.`)).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      prompt,
+    );
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => {
+      throw new DOMException("Blocked", "NotAllowedError");
+    };
+  });
+  await routines
+    .getByRole("button", { name: "Copy prompt for Follow-ups" })
+    .click();
+  await expect(routines.getByText(/copy it manually/i)).toBeVisible();
+  await expect(routines.getByText(/prompt copied/i)).toHaveCount(0);
+  const fallback = routines.getByRole("textbox", { name: "Follow-ups prompt" });
+  await expect(fallback).not.toBeEditable();
+  await fallback.focus();
+  expect(
+    await fallback.evaluate((field: HTMLTextAreaElement) =>
+      field.value.slice(field.selectionStart, field.selectionEnd),
+    ),
+  ).toBe(await fallback.inputValue());
+  expect(
+    await routines.evaluate((area) => area.scrollWidth <= area.clientWidth),
+  ).toBe(true);
+  expect((await records()).filter((item) => item.method !== "GET")).toEqual([]);
+});
+
 test("Agents to consent, review, reload, approve, list and revoke", async ({
   page,
 }) => {
