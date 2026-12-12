@@ -26,8 +26,9 @@ bun run lint
 bunx knip
 bun run test
 bun run build
-PLAYWRIGHT_START_SERVER=1 bun run test:e2e
 ```
+
+For the opt-in desktop browser smoke, follow the [browser runbook](tests/fixtures/admin-instructions.md).
 
 Stop any server using `.next` before rebuilding it. Playwright uses system Chromium when available; otherwise install its browser with `bunx --no-install playwright install chromium`. Use Node 24 for these local checks.
 

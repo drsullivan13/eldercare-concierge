@@ -25,7 +25,7 @@ Internal notes stay with Harbor staff; family messages are explicitly marked `fa
 
 ## Verification
 
-Unit and local PostgreSQL tests cover request, Desk, auth, OAuth and database rules. Playwright covers Harbor Desk and the production concierge build. Knip checks unused files, exports and dependencies. See [CONTRIBUTING](../CONTRIBUTING.md) for commands.
+Unit and security-boundary tests cover requests, Desk, auth and OAuth. Playwright covers Harbor Desk and the production concierge build. Knip checks unused files, exports and dependencies. See [CONTRIBUTING](../CONTRIBUTING.md) for commands.
 
 ## Assistant connections
 

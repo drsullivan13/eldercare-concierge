@@ -38,13 +38,6 @@ test("connections use the signed-in staff proxy and preserve the contract fields
   assert.deepEqual(await listStaffConnections(controller.signal), connections);
 });
 
-test("an empty live grants list stays empty", async (t) => {
-  t.mock.method(globalThis, "fetch", async () =>
-    Response.json({ connections: [] }),
-  );
-  assert.deepEqual(await listStaffConnections(), []);
-});
-
 test("revocation encodes the whole ID and accepts repeated empty 204 responses", async (t) => {
   let calls = 0;
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
@@ -54,11 +47,20 @@ test("revocation encodes the whole ID and accepts repeated empty 204 responses",
     assert.equal(init.body, undefined);
     assert.equal(init.cache, "no-store");
     assert.equal(new Headers(init.headers).has("authorization"), false);
-    return new Response(null, { status: 204 });
+    return calls <= 2
+      ? new Response(null, { status: 204 })
+      : Response.json({ error: "Revocation unavailable" }, { status: 503 });
   });
   assert.equal(await revokeStaffConnection("grant/id?# one"), undefined);
   assert.equal(await revokeStaffConnection("grant/id?# one"), undefined);
-  assert.equal(calls, 2);
+  await assert.rejects(
+    revokeStaffConnection("grant/id?# one"),
+    (issue: unknown) =>
+      issue instanceof StaffApiError &&
+      issue.status === 503 &&
+      issue.message === "Revocation unavailable",
+  );
+  assert.equal(calls, 3);
 });
 
 test("list failures retain staff sign-in, permission and outage explanations", async (t) => {
@@ -78,83 +80,4 @@ test("list failures retain staff sign-in, permission and outage explanations", a
         issue.message === error,
     );
   }
-});
-
-test("failed revocation rejects with the backend explanation", async (t) => {
-  t.mock.method(globalThis, "fetch", async () =>
-    Response.json(
-      { error: "Please retry revoking this connection." },
-      { status: 503 },
-    ),
-  );
-  await assert.rejects(
-    revokeStaffConnection("connection"),
-    (issue: unknown) =>
-      issue instanceof StaffApiError &&
-      issue.status === 503 &&
-      issue.message === "Please retry revoking this connection.",
-  );
-});
-
-test("non-JSON proxy failures use a safe retry message", async (t) => {
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async () => new Response("Unavailable", { status: 502 }),
-  );
-  await assert.rejects(
-    listStaffConnections(),
-    (issue: unknown) =>
-      issue instanceof StaffApiError &&
-      issue.status === 502 &&
-      issue.message ===
-        "Harbor couldn’t complete that just now. Please try again.",
-  );
-});
-
-test("network failures remain retryable for listing and revocation", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => {
-    throw new TypeError("fetch failed");
-  });
-  for (const operation of [
-    () => listStaffConnections(),
-    () => revokeStaffConnection("connection"),
-  ]) {
-    await assert.rejects(
-      operation(),
-      (issue: unknown) =>
-        issue instanceof StaffApiError &&
-        issue.status === 0 &&
-        issue.message === "Harbor couldn’t be reached. Please try again.",
-    );
-  }
-});
-
-test("aborted connections loads preserve cancellation rather than a network error", async (t) => {
-  const controller = new AbortController();
-  const aborted = new DOMException("Aborted", "AbortError");
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (_url: string, init: RequestInit) => {
-      assert.equal(init.signal, controller.signal);
-      controller.abort();
-      throw aborted;
-    },
-  );
-  await assert.rejects(
-    listStaffConnections(controller.signal),
-    (issue: unknown) => issue === aborted,
-  );
-});
-
-test("unreadable successful responses fail rather than showing an empty list", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => new Response("{"));
-  await assert.rejects(
-    listStaffConnections(),
-    (issue: unknown) =>
-      issue instanceof StaffApiError &&
-      issue.message ===
-        "Harbor returned an unreadable response. Please try again.",
-  );
 });

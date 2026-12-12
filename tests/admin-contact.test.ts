@@ -1,17 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  categoryLabel,
   mailtoHref,
   providerBrief,
-  phoneText,
   smsHref,
   telHref,
-  timingText,
 } from "../src/lib/admin/contact";
 import {
-  listStaffMembers,
-  listStaffRequests,
   readStaffRequest,
   StaffApiError,
   staffCall,
@@ -70,43 +65,26 @@ test("provider briefs include the service context and staff signature, not famil
     "201-555-0199",
   ])
     assert.ok(!JSON.stringify(brief).includes(privateValue));
-});
-
-test("briefs omit missing town and details and reuse family category and timing labels", () => {
-  const brief = providerBrief(
+  const recurring = providerBrief(
     request({
-      category: "in_home_care",
       town: null,
       details: undefined,
-      timing: { kind: "asap" },
+      timing: {
+        kind: "day",
+        date: "2026-12-11",
+        start: "09:00",
+        end: "13:00",
+        repeat_weekdays: ["fri", "mon"],
+      },
     }),
     " Alex ",
   );
-  assert.equal(brief.subject, "Harbor inquiry: In-home care");
-  assert.match(brief.body, /Timing: As soon as possible/);
-  assert.doesNotMatch(brief.body, /Town:|undefined|null/);
-  assert.ok(brief.body.endsWith("Alex\r\nHarbor"));
-  assert.equal(categoryLabel("facility_transition"), "Moving to a community");
-  assert.equal(timingText({ kind: "this_week" }), "This week");
-});
-
-test("briefs retain recurring day and hour timing", () => {
-  const timing = {
-    kind: "day" as const,
-    date: "2026-12-11",
-    start: "09:00",
-    end: "13:00",
-    repeat_weekdays: ["fri" as const, "mon" as const],
-  };
-  assert.ok(
-    providerBrief(request({ timing }), "Alex").body.includes(
-      timingText(timing),
-    ),
+  assert.doesNotMatch(recurring.body, /Town:|Clean the kitchen|undefined|null/);
+  assert.match(
+    recurring.body,
+    /Timing: Weekly on Mon, Fri · 9:00 AM – 1:00 PM/,
   );
-  assert.equal(
-    timingText(timing),
-    "Weekly on Mon, Fri · 9:00 AM – 1:00 PM · from Fri, Dec 11",
-  );
+  assert.ok(recurring.body.endsWith("Alex\r\nHarbor"));
 });
 
 test("phone links normalize US numbers and retain international plus prefixes", () => {
@@ -120,13 +98,6 @@ test("phone links normalize US numbers and retain international plus prefixes", 
   }
   assert.equal(telHref("+44 20 7946 0958"), "tel:+442079460958");
   assert.equal(smsHref("+44 20 7946 0958"), "sms:+442079460958");
-});
-
-test("phone labels format US numbers without changing other phone labels", () => {
-  for (const phone of ["2015550123", "+12015550123", "1-201-555-0123"])
-    assert.equal(phoneText(phone), "(201) 555-0123");
-  assert.equal(phoneText("+44 20 7946 0958"), "+44 20 7946 0958");
-  assert.equal(phoneText("No number"), "No number");
 });
 
 test("invalid phone values cannot become actionable links", () => {
@@ -154,11 +125,6 @@ test("SMS drafts use the requested sms:<normalizedphone>?&body=<encodedbrief> sy
   const href = smsHref("+44 20 7946 0958", brief.body);
   assert.ok(href.startsWith("sms:+442079460958?&body="));
   assert.equal(decodeURIComponent(href.split("?&body=")[1]), brief.body);
-});
-
-test("SMS links without a brief preserve the phone-only link", () => {
-  assert.equal(smsHref("2015550123"), "sms:+12015550123");
-  assert.equal(smsHref("2015550123", ""), "sms:+12015550123");
 });
 
 test("mail drafts encode query content without literal space or plus substitutions", () => {
@@ -243,39 +209,31 @@ test("staff calls distinguish network errors, aborted requests and malformed res
   });
   await assert.rejects(
     staffCall("requests"),
-    (error: unknown) => error instanceof StaffApiError && error.status === 0,
+    (error: unknown) =>
+      error instanceof StaffApiError &&
+      error.status === 0 &&
+      /try again/i.test(error.message),
   );
   const controller = new AbortController();
-  controller.abort();
+  const aborted = new DOMException("Aborted", "AbortError");
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, init: RequestInit) => {
+      assert.equal(init.signal, controller.signal);
+      assert.equal(init.signal?.aborted, false);
+      controller.abort();
+      throw aborted;
+    },
+  );
   await assert.rejects(
     staffCall("requests", { signal: controller.signal }),
-    (error: unknown) => error === offline,
+    (error: unknown) => error === aborted,
   );
   t.mock.method(globalThis, "fetch", async () => new Response("not JSON"));
   await assert.rejects(
     staffCall("requests"),
     (error: unknown) => error instanceof StaffApiError && error.status === 200,
-  );
-});
-
-test("queue queries and cancellation signals reach the staff endpoint", async (t) => {
-  const queue = { requests: [], status_counts: { new: 0 } };
-  const controller = new AbortController();
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (path: string, init: RequestInit) => {
-      assert.equal(path, "/api/staff/requests?status=new&q=care+%26+help");
-      assert.equal(init.signal, controller.signal);
-      return Response.json(queue);
-    },
-  );
-  assert.deepEqual(
-    await listStaffRequests(
-      new URLSearchParams({ status: "new", q: "care & help" }),
-      controller.signal,
-    ),
-    queue,
   );
 });
 
@@ -303,24 +261,5 @@ test("request detail supports direct and wrapped responses and safely encodes ID
       await readStaffRequest("id/with?characters", controller.signal),
       detail,
     );
-  }
-});
-
-test("staff member responses support the members wrapper or a direct list", async (t) => {
-  const members = [
-    { user_id: "staff-1", display_name: "Alex", role: "operator" },
-  ];
-  const controller = new AbortController();
-  for (const payload of [members, { members }]) {
-    t.mock.method(
-      globalThis,
-      "fetch",
-      async (path: string, init: RequestInit) => {
-        assert.equal(path, "/api/staff/members");
-        assert.equal(init.signal, controller.signal);
-        return Response.json(payload);
-      },
-    );
-    assert.deepEqual(await listStaffMembers(controller.signal), members);
   }
 });

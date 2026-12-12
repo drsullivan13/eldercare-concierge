@@ -1,30 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { isSameOriginRequest } from "../src/lib/request-origin";
-test("browser authority takes precedence over internal listen address", () => {
-  assert.equal(
-    isSameOriginRequest(
-      new Request("http://0.0.0.0:3000/api/workspace", {
-        headers: { host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000" },
-      }),
-    ),
-    true,
-  );
-  assert.equal(
-    isSameOriginRequest(
-      new Request("http://0.0.0.0:3000/api/workspace", {
-        headers: {
-          host: "harbor.example",
-          origin: "https://harbor.example",
-          "x-forwarded-proto": "https",
-        },
-      }),
-    ),
-    true,
-  );
-});
-
 test("API proxy preserves validated invite origins and refuses cross-site requests before forwarding", async () => {
   const bundle = await build({
     entryPoints: ["src/app/api/[...path]/route.ts"],
@@ -70,11 +46,25 @@ test("API proxy preserves validated invite origins and refuses cross-site reques
     loaded.exports as typeof import("../src/app/api/[...path]/route");
   const context = { params: Promise.resolve({ path: ["staff", "invites"] }) };
 
-  for (const origin of ["http://localhost:3000", "https://harbor.example"]) {
+  for (const [listen, origin, authority] of [
+    ["http://localhost:3000", "http://localhost:3000", {}],
+    ["https://harbor.example", "https://harbor.example", {}],
+    [
+      "http://0.0.0.0:3000",
+      "http://127.0.0.1:3000",
+      { host: "127.0.0.1:3000" },
+    ],
+    [
+      "http://0.0.0.0:3000",
+      "https://harbor.example",
+      { host: "harbor.example", "x-forwarded-proto": "https" },
+    ],
+  ] as const) {
     const response = await POST(
-      new Request(`${origin}/api/staff/invites`, {
+      new Request(`${listen}/api/staff/invites`, {
         method: "POST",
         headers: {
+          ...authority,
           origin,
           "content-type": "application/json",
           "x-forwarded-origin": "https://evil.example",
@@ -100,7 +90,7 @@ test("API proxy preserves validated invite origins and refuses cross-site reques
       assert.equal(forwarded.headers.get(name), null);
     assert.deepEqual(await forwarded.json(), { role: "operator" });
   }
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
 
   const withoutOrigin = await POST(
     new Request("https://harbor.example/api/staff/invites", {
@@ -110,7 +100,7 @@ test("API proxy preserves validated invite origins and refuses cross-site reques
     context,
   );
   assert.equal(withoutOrigin.status, 201);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 5);
   assert.equal(calls.at(-1)!.headers.get("origin"), null);
   assert.equal(calls.at(-1)!.headers.get("x-forwarded-origin"), null);
 
@@ -118,6 +108,7 @@ test("API proxy preserves validated invite origins and refuses cross-site reques
     { origin: "https://evil.example" },
     { origin: "null" },
     { origin: "https://harbor.example/path" },
+    { origin: "https://fake.example@harbor.example" },
     { origin: "https://harbor.example", "sec-fetch-site": "cross-site" },
     { origin: "https://evil.example", "x-forwarded-host": "evil.example" },
   ];
@@ -133,34 +124,6 @@ test("API proxy preserves validated invite origins and refuses cross-site reques
     assert.deepEqual(await response.json(), {
       error: "Cross-site request refused.",
     });
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 5);
   }
-});
-test("foreign, opaque, malformed and browser cross-site origins are rejected", () => {
-  for (const origin of [
-    "https://evil.example",
-    "null",
-    "https://harbor.example/path",
-    "https://evil.example@harbor.example",
-  ])
-    assert.equal(
-      isSameOriginRequest(
-        new Request("https://harbor.example/api/workspace", {
-          headers: { host: "harbor.example", origin },
-        }),
-      ),
-      false,
-    );
-  assert.equal(
-    isSameOriginRequest(
-      new Request("https://harbor.example/api/workspace", {
-        headers: {
-          host: "harbor.example",
-          origin: "https://harbor.example",
-          "sec-fetch-site": "cross-site",
-        },
-      }),
-    ),
-    false,
-  );
 });

@@ -1,7 +1,7 @@
 name: Check Harbor
 # Every push and pull request runs one fast gate: lint, dead code, types and unit tests.
 # The Playwright browser suite is a tool, not a gate: run it from the Actions tab
-# (Run workflow -> browser) or locally with `PLAYWRIGHT_START_SERVER=1 bun run test:e2e`.
+# (Run workflow -> browser) or follow tests/fixtures/admin-instructions.md locally.
 on:
   push:
     branches: [main]
@@ -39,16 +39,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      # The site's /api proxy serves the public catalog from the deployed backend.
-      HARBOR_BACKEND_URL: https://harbor-booking-api.fly.dev
+      NEXT_PUBLIC_ENABLE_ACCOUNTS: "true"
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:43129
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: admin-e2e-public-dummy
+      HARBOR_BACKEND_URL: http://127.0.0.1:43129
+      PLAYWRIGHT_START_SERVER: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/install-dependencies
       - run: bunx playwright install --with-deps --only-shell chromium
-      - run: bun run build
-      - run: bun run test:e2e
+      - id: browser-build
+        run: bun run build
+      - name: Synthetic Desk, Agents and concierge smoke
+        run: >-
+          bun run test:e2e
+          tests/e2e/admin.spec.ts
+          tests/e2e/admin-agents.spec.ts
+          tests/e2e/concierge-production.spec.ts
         env:
-          PLAYWRIGHT_START_SERVER: "1"
+          HARBOR_ADMIN_E2E: "1"
+          HARBOR_PLAYWRIGHT_CONCIERGE_LOCAL: "1"
+      - name: Read-only public score probe
+        if: (success() || failure()) && steps.browser-build.outcome == 'success'
+        run: bun run test:e2e tests/e2e/score-confidentiality.spec.ts --reporter=list --output=test-results/score
+        env:
+          HARBOR_BACKEND_URL: https://harbor-booking-api.fly.dev
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

@@ -13,10 +13,20 @@ const hex = /^[0-9a-f]{64}$/;
 const sha256 = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 
-type Auth = { signedIn: boolean; verified: boolean; userId: string };
+type Auth = {
+  signedIn: boolean;
+  verified: boolean;
+  userId: string;
+  sessionId: string;
+};
 type Reply = { status: number; body?: unknown };
 const state = {
-  auth: { signedIn: false, verified: true, userId: "user-1" } as Auth,
+  auth: {
+    signedIn: false,
+    verified: true,
+    userId: "user-1",
+    sessionId: "session-1",
+  },
   me: { status: 200, body: staffMe() } as Reply,
   authorizations: (() => ({ status: 500 })) as (body: {
     operation: string;
@@ -66,9 +76,9 @@ async function load(entry: string) {
               export async function createClient() {
                 return { auth: {
                   getClaims: async () => auth().signedIn
-                    ? { data: { claims: { sub: auth().userId, session_id: "session-1" } }, error: null }
+                    ? { data: { claims: { sub: auth().userId, session_id: auth().sessionId } }, error: null }
                     : { data: null, error: { name: "AuthSessionMissingError", status: 400 } },
-                  getSession: async () => ({ data: { session: auth().signedIn ? { access_token: "supabase-token" } : null } }),
+                  getSession: async () => ({ data: { session: auth().signedIn ? { access_token: auth().sessionId === "session-1" ? "supabase-token" : "replacement-token" } : null } }),
                   getUser: async () => ({ data: { user: { id: auth().userId, email: "jess@harbor.test",
                     email_confirmed_at: auth().verified ? "2026-12-01T00:00:00Z" : null } }, error: null }),
                 } };
@@ -117,6 +127,7 @@ function reset(auth: Partial<Auth> = {}) {
     signedIn: true,
     verified: true,
     userId: "user-1",
+    sessionId: "session-1",
     ...auth,
   });
   state.me = { status: 200, body: staffMe() };
@@ -321,6 +332,11 @@ test("signed-in non-staff and unverified accounts get the staff-required respons
   assert.equal((await get(query())).status, 503);
   assert.equal(authorizationCalls().length, 0);
 
+  reset();
+  state.me = { status: 503 };
+  assert.equal((await get(query())).status, 503);
+  assert.equal(authorizationCalls().length, 0);
+
   const { transaction, pair } = await signedOutStart();
   reset();
   state.me = { status: 403 };
@@ -375,6 +391,21 @@ test("review independently requires staff and only reads the pending transaction
     kind: "staff",
   });
   assert.equal(authorizationCalls().length, 0);
+
+  reset({ sessionId: "session-2" });
+  state.authorizations = () => ({ status: 403 });
+  assert.deepEqual(await consent.reviewConsent({ transaction }, pair), {
+    kind: "invalid",
+  });
+  const [replacement] = authorizationCalls();
+  assert.equal(
+    new Headers(replacement?.init.headers).get("authorization"),
+    "Bearer replacement-token",
+  );
+  assert.deepEqual(replacement?.body, {
+    operation: "pending",
+    input: { transaction, browser_digest: sha256(browser) },
+  });
 
   const unstarted = await signedOutStart();
   reset();
@@ -523,6 +554,10 @@ test("cross-site, opaque, malformed or unbound decisions are refused before the 
     assert.equal(response.headers.get("location"), null);
     assert.equal(authorizationCalls().length, 0);
   }
+  reset({ sessionId: "session-2" });
+  assert.equal((await post(form, { cookie: pair, origin: site })).status, 403);
+  assert.equal(authorizationCalls().length, 0);
+
   reset({ userId: "user-2" });
   state.me = { status: 200, body: staffMe("user-2") };
   assert.equal((await post(form, { cookie: pair, origin: site })).status, 403);

@@ -11,27 +11,6 @@ export function isInternalEvent(kind: string) {
   return !familyEventKinds.has(kind);
 }
 
-/** How a note reads in the Desk timeline: who wrote it and to whom. */
-export function noteHeadline(note: {
-  author: "family" | "harbor";
-  visibility: "internal" | "family";
-  display_name: string | null;
-}) {
-  if (note.author === "family")
-    return { actor: "Family", title: "Replied", from: "family" as const };
-  return {
-    actor: note.display_name || "Harbor staff",
-    title:
-      note.visibility === "internal"
-        ? "Added an internal note"
-        : "Sent a message to the family",
-    from:
-      note.visibility === "internal"
-        ? ("internal" as const)
-        : ("staff" as const),
-  };
-}
-
 export function requestDisplayTitle(title: string, details?: string | null) {
   const text = details?.replace(/\s+/g, " ").trim();
   if (!text || text.length <= title.length || !text.startsWith(title))

@@ -44,10 +44,23 @@ function mocks(server = false) {
       ) => void;
     }) {
       builder.onResolve(
-        { filter: /^(next\/(?:navigation|link|headers)|@supabase\/ssr)$/ },
+        {
+          filter:
+            /^(next\/(?:navigation|link|headers|font\/google|server)|@supabase\/ssr)$/,
+        },
         ({ path }) => ({ path, namespace: "auth-test" }),
       );
       builder.onLoad({ filter: /.*/, namespace: "auth-test" }, ({ path }) => {
+        if (path === "next/font/google")
+          return {
+            contents: 'export function Geist() { return { className: "" }; }',
+          };
+        if (path === "next/server")
+          return {
+            contents:
+              'export { NextResponse } from "next/server.js"; export async function connection() {}',
+            resolveDir: process.cwd(),
+          };
         if (path === "next/link")
           return {
             contents:
@@ -494,6 +507,7 @@ async function serverModule(
         export { default as forgot } from "./src/app/forgot-password/page";
         export { default as login } from "./src/app/login/page";
         export { default as signup } from "./src/app/signup/page";
+        export { default as join } from "./src/app/admin/join/page";
         export { GET } from "./src/app/auth/callback/route";
         export { ACCOUNTS_ENABLED as enabled } from "./src/lib/features";
       `,
@@ -538,6 +552,11 @@ async function serverModule(
     signup(options: {
       searchParams: Promise<object>;
     }): Promise<{ props: { next: string } }>;
+    join(options: {
+      searchParams: Promise<Record<string, string | string[]>>;
+    }): Promise<{
+      props: { children: { props: { token: string; email: string } } };
+    }>;
     GET(request: NextRequest): Promise<Response>;
   };
 }
@@ -551,6 +570,25 @@ test("account and reset routes require verified users and a complete enabled con
   assert.equal(
     (await routes.account()).props.children.props.children[1].props.email,
     "family@example.test",
+  );
+  const token = "synthetic+invite&value";
+  const joinOptions = {
+    searchParams: Promise.resolve({ token, source: ["team", "link"] }),
+  };
+  assert.equal(
+    (await routes.join(joinOptions)).props.children.props.token,
+    token,
+  );
+  globalThis.__authServer.user = null;
+  const join =
+    "/admin/join?token=synthetic%2Binvite%26value&source=team&source=link";
+  await assert.rejects(routes.join(joinOptions), {
+    message: `REDIRECT /login?next=${encodeURIComponent(join)}`,
+  });
+  assert.equal(
+    (await routes.login({ searchParams: Promise.resolve({ next: join }) }))
+      .props.next,
+    join,
   );
   for (const failure of ["missing", "error", "offline"]) {
     globalThis.__authServer.user =
@@ -611,6 +649,9 @@ test("callback preserves PKCE cookie writes, no-store headers and safe recovery 
     "/reset-password",
     "//foreign.example",
     "/%2f%2fforeign.example",
+    "/\\foreign.example",
+    "https://foreign.example",
+    "/api/staff/invites/accept",
     "/auth/callback",
   ]) {
     const response = await routes.GET(

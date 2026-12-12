@@ -146,7 +146,7 @@ test("builds for files outside the exact allowlist", (t) => {
     "next.config.ts",
     "vercel.json",
     "tsconfig.json",
-    "supabase/schema.sql",
+    "src/app/page.tsx",
     "scripts/prepare-data.ts",
     "tests/new.test.ts",
     researchInput,

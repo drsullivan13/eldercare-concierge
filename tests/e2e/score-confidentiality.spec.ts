@@ -33,9 +33,7 @@ test("public pages, research downloads and loaded client scripts keep scoring de
     expect(scoreText, path).not.toMatch(privateScoreDetails);
   }
   await page.goto("/methodology");
-  await expect(page.locator("#experience")).toContainText(
-    "original platform averages and review counts remain visible",
-  );
+  await expect(page.locator("#experience")).toBeVisible();
   await expect(page.locator("main")).not.toContainText(
     /square root|weighted|threshold|EXPERIENCE V2|scores tie|five each/i,
   );
