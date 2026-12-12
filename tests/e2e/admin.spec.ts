@@ -8,6 +8,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
+import type { RequestBrief } from "../../src/lib/concierge/requests";
 
 test.skip(
   process.env.HARBOR_ADMIN_E2E !== "1",
@@ -65,6 +66,77 @@ async function openRequest(page: Page) {
   await expect(
     page.getByRole("heading", { name: "Morning help for Morgan", exact: true }),
   ).toBeVisible();
+}
+
+for (const width of [1280, 390]) {
+  for (const withBrief of [true, false]) {
+    test(`Desk ${withBrief ? "renders the brief above Activity" : "omits a null brief"} at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
+      const words = "Please set up Dad’s bed before he comes home.";
+      const brief: RequestBrief = {
+        summary: "Harbor will arrange Dad’s bed setup.",
+        outcome: "Bed ready before Dad comes home",
+        category: "household_task",
+        for_whom: "Dad",
+        town: null,
+        service_zip: null,
+        timing: {
+          kind: "day",
+          date: "2026-12-14",
+          start: null,
+          end: "12:00",
+          repeat_weekdays: [],
+          meaning: "done_by",
+        },
+        facts: [{ label: "Room", value: "Downstairs bedroom" }],
+        missing: [],
+        staff_todos: ["Confirm who will be home for the setup."],
+      };
+      await page.route(`**${apiDetailPath}`, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+          response,
+          json: {
+            ...(await response.json()),
+            details: words,
+            brief: withBrief ? brief : null,
+          },
+        });
+      });
+      await openRequest(page);
+      const activity = page.getByRole("heading", {
+        name: "Activity",
+        exact: true,
+      });
+      await expect(activity).toBeVisible();
+      const card = page.getByRole("region", { name: "Brief", exact: true });
+      if (withBrief) {
+        await expect(card.getByText(words)).toBeVisible();
+        await expect(card.getByText(brief.summary)).toBeVisible();
+        await expect(card.getByText("Downstairs bedroom")).toBeVisible();
+        await expect(card.getByText(brief.staff_todos[0])).toBeVisible();
+        await expect(card.getByText(/Done by 12:00 PM/)).toBeVisible();
+        const cardBox = await card.boundingBox();
+        const activityBox = await activity.boundingBox();
+        expect(cardBox && activityBox && cardBox.y < activityBox.y).toBe(true);
+      } else {
+        await expect(card).toHaveCount(0);
+        await expect(page.getByText(brief.summary)).toHaveCount(0);
+      }
+      await noOverflow(page);
+      if (process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS) {
+        if (withBrief) await card.scrollIntoViewIfNeeded();
+        else await activity.scrollIntoViewIfNeeded();
+        await page.screenshot({
+          path: `${process.env.HARBOR_PLAYWRIGHT_SCREENSHOTS}/desk-${withBrief ? "brief" : "no-brief"}-${width}.png`,
+          animations: "disabled",
+          scale: "css",
+        });
+      }
+    });
+  }
 }
 
 async function choose(

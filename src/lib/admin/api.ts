@@ -1,5 +1,6 @@
 import type {
   CuratedProvider,
+  RequestBrief,
   RequestSummary,
   RequestView,
 } from "../concierge/requests";
@@ -81,6 +82,8 @@ export type StaffRequestDetail = StaffRequest & {
   revision: number;
   assigned_staff_user_id: string | null;
   closed_at: string | null;
+  /** Harbor's reading of the request, when the family sent it through the conversation. */
+  brief: RequestBrief | null;
   family: StaffRequest["family"] & {
     other_requests: Pick<
       RequestSummary,
