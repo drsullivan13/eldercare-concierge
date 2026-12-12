@@ -13,12 +13,14 @@ import styles from "./account-settings.module.css";
 import shared from "./concierge/concierge.module.css";
 import { FamilyAssistantAccess } from "./family-assistant-access";
 
+const mismatch = "The passwords do not match.";
 const subscribe = () => () => {};
 
+type Change = "email" | "password";
 type Submission =
   | { state: "idle" }
-  | { state: "busy"; kind: "email" | "password" }
-  | { state: "success" | "error"; message: string };
+  | { state: "busy"; kind: Change }
+  | { state: "success" | "error"; kind: Change; message: string };
 
 export function AccountSettings({
   userId,
@@ -41,11 +43,14 @@ export function AccountSettings({
   );
   const busy = submission.state === "busy";
 
-  async function submit(event: FormEvent, kind: "email" | "password") {
+  async function submit(event: FormEvent<HTMLFormElement>, kind: Change) {
     event.preventDefault();
     if (busy || !ACCOUNTS_ENABLED) return;
     if (kind === "password" && password !== confirmation) {
-      setSubmission({ state: "error", message: "The passwords do not match." });
+      setSubmission({ state: "error", kind, message: mismatch });
+      event.currentTarget
+        .querySelector<HTMLInputElement>('[name="confirmation"]')
+        ?.focus();
       return;
     }
     setSubmission({ state: "busy", kind });
@@ -55,6 +60,7 @@ export function AccountSettings({
       if (userError || !data.user || data.user.id !== userId) {
         setSubmission({
           state: "error",
+          kind,
           message:
             "Your session has expired or changed. Sign in again before changing your account.",
         });
@@ -87,6 +93,7 @@ export function AccountSettings({
       if (kind === "email") setNewEmail("");
       setSubmission({
         state: "success",
+        kind,
         message:
           kind === "email"
             ? "Check your inboxes for confirmation instructions. Your sign-in email stays the same until the change is confirmed."
@@ -95,6 +102,7 @@ export function AccountSettings({
     } catch {
       setSubmission({
         state: "error",
+        kind,
         message:
           kind === "email"
             ? "We couldn’t request that email change. Try again or use another address."
@@ -103,9 +111,29 @@ export function AccountSettings({
     }
   }
 
+  const passwordMismatch =
+    submission.state === "error" && submission.message === mismatch;
+  function feedback(kind: Change) {
+    if (
+      submission.state === "idle" ||
+      submission.kind !== kind ||
+      submission.state === "busy"
+    )
+      return null;
+    const failed = submission.state === "error";
+    return (
+      <p
+        id="account-feedback"
+        className={failed ? shared.error : shared.muted}
+        role={failed ? "alert" : "status"}
+      >
+        {submission.message}
+      </p>
+    );
+  }
   return (
     <div className={styles.settings}>
-      <header className={shared.heading}>
+      <header className={shared.panel}>
         <h1>Account</h1>
         <p className={shared.muted}>Signed in as {email}</p>
       </header>
@@ -130,6 +158,7 @@ export function AccountSettings({
               onChange={(event) => setNewEmail(event.target.value)}
             />
           </label>
+          {feedback("email")}
           <button
             className={shared.primary}
             disabled={!hydrated || busy || !ACCOUNTS_ENABLED}
@@ -176,14 +205,22 @@ export function AccountSettings({
             <input
               type="password"
               name="confirmation"
+              aria-invalid={passwordMismatch}
+              aria-describedby={
+                passwordMismatch ? "account-feedback" : undefined
+              }
               autoComplete="new-password"
               required
               minLength={10}
               maxLength={128}
               value={confirmation}
-              onChange={(event) => setConfirmation(event.target.value)}
+              onChange={(event) => {
+                setConfirmation(event.target.value);
+                if (passwordMismatch) setSubmission({ state: "idle" });
+              }}
             />
           </label>
+          {feedback("password")}
           <button
             className={shared.primary}
             disabled={!hydrated || busy || !ACCOUNTS_ENABLED}
@@ -197,16 +234,6 @@ export function AccountSettings({
           </Link>
         </small>
       </section>
-      {submission.state === "error" && (
-        <p className={shared.error} role="alert">
-          {submission.message}
-        </p>
-      )}
-      {submission.state === "success" && (
-        <p className={shared.muted} role="status">
-          {submission.message}
-        </p>
-      )}
       {children && (
         <section className={shared.panel}>
           <h2>Sign out</h2>

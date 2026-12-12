@@ -1,7 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import {
+  ChevronRight,
+  CircleCheck,
+  CircleMinus,
+  Calendar,
+  Clock,
+  Inbox,
+  Reply as ReplyIcon,
+  RotateCw,
+  CircleAlert,
+} from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   appointmentWhen,
@@ -13,6 +23,7 @@ import {
   replyIssue,
   RequestError,
   sendReply,
+  statusLabels,
   statusSentences,
   timingText,
   upcomingAppointment,
@@ -74,14 +85,36 @@ function Problem({ load, next }: { load: Load<unknown>; next: string }) {
       </div>
     );
   return (
-    <p className={shared.error} role="alert">
-      {load.error?.message ??
-        "Harbor couldn’t load this just now. Please try again."}
-    </p>
+    <div className={shared.panel}>
+      <p className={shared.error} role="alert">
+        <CircleAlert size={18} aria-hidden="true" />
+        {load.error?.message ??
+          "Harbor couldn’t load this just now. Please try again."}
+      </p>
+      <button
+        type="button"
+        className={shared.secondary}
+        onClick={() => window.location.reload()}
+      >
+        <RotateCw size={18} aria-hidden="true" />
+        Retry
+      </button>
+    </div>
   );
 }
 
+const statusIcons = {
+  new: Inbox,
+  in_progress: Clock,
+  waiting_on_family: ReplyIcon,
+  waiting_on_provider: Clock,
+  scheduled: Calendar,
+  completed: CircleCheck,
+  cancelled: CircleMinus,
+};
+
 function Row({ request }: { request: RequestSummary }) {
+  const Icon = statusIcons[request.status];
   const next = request.next_appointment;
   const when = next && appointmentWhen(next);
   return (
@@ -90,7 +123,8 @@ function Row({ request }: { request: RequestSummary }) {
         <span className={styles.rowMain}>
           <span className={styles.rowTitle}>{request.title}</span>
           <span className={styles.rowStatus} data-status={request.status}>
-            {statusSentences[request.status]}
+            <Icon size={18} aria-hidden="true" />
+            {statusLabels[request.status]}
           </span>
           {next && when && (
             <small>
@@ -100,7 +134,7 @@ function Row({ request }: { request: RequestSummary }) {
             </small>
           )}
         </span>
-        <ArrowRight size={17} aria-hidden="true" />
+        <ChevronRight size={20} aria-hidden="true" />
       </Link>
     </li>
   );
@@ -117,8 +151,11 @@ export function RequestList({ sentId }: { sentId: string | null }) {
         </header>
         {sentId && (
           <p className={styles.sent} role="status">
-            <CheckCircle2 size={20} aria-hidden="true" />
-            Sent. Harbor has your request and will keep you posted here.
+            <CircleCheck size={24} aria-hidden="true" />
+            <span>
+              <strong>Request sent</strong>
+              <span>Harbor has your request and will follow up here.</span>
+            </span>
           </p>
         )}
         {load.state === "ready" ? (
@@ -132,7 +169,7 @@ export function RequestList({ sentId }: { sentId: string | null }) {
             <div className={shared.panel}>
               <p>You haven’t sent Harbor a request yet.</p>
               <Link className={shared.primary} href="/">
-                Ask Harbor for help
+                Start on Today
               </Link>
             </div>
           )
@@ -193,24 +230,22 @@ function Detail({ request: loaded }: { request: RequestView }) {
 
 function Progress({ status }: { status: RequestSummary["status"] }) {
   const current = progressStep(status);
+  if (current === null) return null;
   return (
-    <div className={styles.progress}>
-      <ol aria-label="Progress">
-        {progressSteps.map((label, index) => (
-          <li
-            key={label}
-            aria-current={index === current ? "step" : undefined}
-            data-reached={
-              current !== null && index <= current ? true : undefined
-            }
-            data-finished={status === "completed" ? true : undefined}
-          >
-            {current !== null && <span>{label}</span>}
-          </li>
-        ))}
-      </ol>
-      {current === null && <p>Cancelled</p>}
-    </div>
+    <ol
+      className={styles.progress}
+      aria-label={`Progress, step ${current + 1} of ${progressSteps.length}`}
+    >
+      {progressSteps.map((label, index) => (
+        <li
+          key={label}
+          aria-current={index === current ? "step" : undefined}
+          data-reached={index <= current ? true : undefined}
+        >
+          <span>{label}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -220,6 +255,7 @@ function Next({
   appointment: RequestView["appointments"][number];
 }) {
   const { day, time } = appointmentWhen(appointment);
+  const Icon = appointment.status === "confirmed" ? CircleCheck : Clock;
   const place = [appointment.provider_name, appointment.location].filter(
     Boolean,
   );
@@ -237,9 +273,10 @@ function Next({
         </p>
       ))}
       <p className={styles.chip} data-status={appointment.status}>
+        <Icon size={18} aria-hidden="true" />
         {appointment.status === "confirmed"
           ? "Confirmed"
-          : "Proposed - Harbor will confirm"}
+          : "Proposed — Harbor will confirm"}
       </p>
     </section>
   );
@@ -256,7 +293,7 @@ function Updates({
   return (
     <section className={styles.updates} aria-labelledby="request-updates">
       <h2 id="request-updates">Updates</h2>
-      <ol>
+      <ol aria-live="polite" aria-relevant="additions">
         {updates.toReversed().map((update) => {
           const date = (
             <time dateTime={update.created_at}>
@@ -296,6 +333,11 @@ function Reply({
   onSent: (request: RequestView) => void;
   needed?: boolean;
 }) {
+  const question =
+    needed &&
+    request.updates.findLast(
+      (update) => update.kind === "message" && update.body,
+    )?.body;
   const [body, setBody] = useState("");
   const [issue, setIssue] = useState("");
   const [sending, setSending] = useState(false);
@@ -304,7 +346,10 @@ function Reply({
     event.preventDefault();
     if (sending) return;
     const problem = replyIssue(body);
-    if (problem) return setIssue(problem);
+    if (problem) {
+      event.currentTarget.querySelector("textarea")?.focus();
+      return setIssue(problem);
+    }
     setSending(true);
     setIssue("");
     try {
@@ -332,11 +377,13 @@ function Reply({
       </label>
       {needed && (
         <p className={styles.hint}>
-          Harbor is waiting on your answer before going further.
+          {question || "Harbor is waiting on your answer before going further."}
         </p>
       )}
       <textarea
         id="request-reply"
+        aria-invalid={Boolean(issue && replyIssue(body))}
+        aria-describedby={issue ? "reply-error" : undefined}
         value={body}
         rows={needed ? 4 : 3}
         maxLength={4000}
@@ -346,7 +393,8 @@ function Reply({
         }}
       />
       {issue && (
-        <p className={shared.error} role="alert">
+        <p id="reply-error" className={shared.error} role="alert">
+          <CircleAlert aria-hidden="true" size={18} />
           {issue}
         </p>
       )}

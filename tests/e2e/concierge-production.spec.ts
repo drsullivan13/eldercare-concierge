@@ -207,8 +207,10 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   await expect(repeatOn.getByRole("checkbox", { checked: true })).toHaveCount(
     1,
   );
-  await repeatOn.getByRole("checkbox", { name: "Mon", exact: true }).check();
-  await repeatOn.getByRole("checkbox", { name: "Wed", exact: true }).check();
+  await repeatOn.getByRole("checkbox", { name: "Monday", exact: true }).check();
+  await repeatOn
+    .getByRole("checkbox", { name: "Wednesday", exact: true })
+    .check();
   await expect(
     page.getByText(/^Weekly on .* · 8:30 AM – 12:00 PM/),
   ).toBeVisible();
@@ -228,11 +230,15 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   await page.getByRole("button", { name: "Log in" }).click();
 
   await expect(page).toHaveURL(/\/requests\?sent=/);
-  await expect(page.getByText(/^Sent\. Harbor has your request/)).toBeVisible();
+  await expect(
+    page.getByText("Harbor has your request and will follow up here.", {
+      exact: true,
+    }),
+  ).toBeVisible();
   const row = page.getByRole("link", {
     name: new RegExp(details.slice(0, 30)),
   });
-  await expect(row).toContainText("Harbor got your request");
+  await expect(row.getByText("New", { exact: true })).toBeVisible();
   await capture(page, "your-requests", label);
 
   expect(backend.posts).toHaveLength(1);
@@ -316,10 +322,10 @@ test("a chat answer adds a deadline to the reviewed brief and the submitted requ
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/requests\/new$/);
   await expect(
-    page.getByRole("textbox", { name: "Your request" }),
+    page.getByRole("textbox", { name: "Message Harbor" }),
   ).toBeEditable();
   await capture(page, "composer", label);
-  await page.getByRole("textbox", { name: "Your request" }).fill(details);
+  await page.getByRole("textbox", { name: "Message Harbor" }).fill(details);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("When should the bed be ready?")).toBeVisible();
   expect(readings).toEqual([
@@ -356,7 +362,7 @@ test("a chat answer adds a deadline to the reviewed brief and the submitted requ
   ).toBeVisible();
   for (const detail of ["Who", "What", "Where", "When"]) {
     await expect(
-      review.getByRole("button", { name: `Edit ${detail}` }),
+      review.getByRole("button", { name: `Change ${detail}` }),
     ).toBeEnabled();
   }
   await expect(page.getByRole("button", { name: "Reply" })).toHaveCount(0);
@@ -365,7 +371,11 @@ test("a chat answer adds a deadline to the reviewed brief and the submitted requ
   await page.reload();
   await expect(review.getByText(/Done by 12:30 PM/)).toBeVisible();
   await review.getByRole("button", { name: "Send to Harbor" }).click();
-  await expect(page.getByText(/^Sent\. Harbor has your request/)).toBeVisible();
+  await expect(
+    page.getByText("Harbor has your request and will follow up here.", {
+      exact: true,
+    }),
+  ).toBeVisible();
   await capture(page, "received", label);
 
   const timing = {
@@ -422,7 +432,7 @@ test("Retry restores the conversation and resends the edited review only once", 
   await page.getByLabel("Email address").fill("family@example.test");
   await page.getByLabel("Password", { exact: true }).fill("correct horse");
   await page.getByRole("button", { name: "Log in" }).click();
-  await page.getByRole("textbox", { name: "Your request" }).fill(details);
+  await page.getByRole("textbox", { name: "Message Harbor" }).fill(details);
   await page.getByRole("button", { name: "Continue" }).click();
   const retry = page.getByRole("button", { name: "Retry" });
   await expect(
@@ -447,14 +457,14 @@ test("Retry restores the conversation and resends the edited review only once", 
     ["What", "What help do you need?", "Assemble the bed upstairs"],
     ["Where", "Town or ZIP", "07940"],
   ]) {
-    const edit = review.getByRole("button", { name: `Edit ${detail}` });
+    const edit = review.getByRole("button", { name: `Change ${detail}` });
     await edit.press("Enter");
     const input = review.getByLabel(label);
     await expect(input).toBeFocused();
     await input.fill(value);
     await save.click();
   }
-  await review.getByRole("button", { name: "Edit When" }).click();
+  await review.getByRole("button", { name: "Change When" }).click();
   await expect(
     review.getByRole("radio", { name: "As soon as possible" }),
   ).toBeFocused();
@@ -514,7 +524,11 @@ test("Retry restores the conversation and resends the edited review only once", 
   });
   await capture(page, "retry", info.project.name);
   await retry.press("Enter");
-  await expect(page.getByText(/^Sent\. Harbor has your request/)).toBeVisible();
+  await expect(
+    page.getByText("Harbor has your request and will follow up here.", {
+      exact: true,
+    }),
+  ).toBeVisible();
   expect(attempts).toEqual([attempts[0], attempts[0]]);
   expect(posts).toEqual([attempts[0]]);
   expect(readings).toHaveLength(1);

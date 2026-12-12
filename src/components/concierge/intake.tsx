@@ -2,7 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CornerDownRight } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowDownRight,
+  ArrowUp,
+  CircleAlert,
+  Heart,
+  Package,
+  RotateCw,
+  Wrench,
+} from "lucide-react";
 import {
   Fragment,
   useEffect,
@@ -54,14 +63,30 @@ import {
 } from "@/lib/concierge/requests";
 import { useAccount } from "@/lib/concierge/use-account";
 import { BackLink, ConciergeFrame } from "./frame";
-import { QuestionWidget } from "./intake-widgets";
+import { focusAnswer, QuestionWidget } from "./intake-widgets";
 import { conciergeSendReturn } from "./paths";
 import { ConciergeSignOut } from "./sign-out";
 import { TimingField } from "./timing-field";
 import shared from "./concierge.module.css";
 import styles from "./intake.module.css";
 
-const example = "Get a bed ready before Dad comes home";
+const examples = [
+  {
+    text: "Find a caregiver for Mom a few mornings a week",
+    Icon: Heart,
+    tone: styles.care,
+  },
+  {
+    text: "Help Dad move into assisted living",
+    Icon: Package,
+    tone: styles.moving,
+  },
+  {
+    text: "Install grab bars in Mom's bathroom",
+    Icon: Wrench,
+    tone: styles.tasks,
+  },
+];
 const signInQuery = `?next=${encodeURIComponent(conciergeSendReturn)}`;
 const subscribe = () => () => {};
 
@@ -74,7 +99,7 @@ export function RequestIntake() {
   );
   return (
     <ConciergeFrame>
-      <div className={shared.narrow}>
+      <div className={styles.intake}>
         <BackLink href="/">Back to Today</BackLink>
         {hydrated && <Conversation />}
       </div>
@@ -182,7 +207,11 @@ function Conversation() {
     if (busy || !account.ready) return;
     const current = latest.current;
     const problem = intakeIssue(current);
-    if (problem) return setIssue(problem);
+    if (problem) {
+      setIssue(problem);
+      focusAnswer(root.current?.querySelector("form[data-step]") ?? null);
+      return;
+    }
     const submissionId = current.submissionId ?? crypto.randomUUID();
     const pending = { ...current, submissionId };
     if (!account.owner) return signIn("signup", pending, true);
@@ -270,7 +299,8 @@ function Conversation() {
   const sendButton = sendFailed ? (
     <div className={styles.retry}>
       <p role="alert">
-        We couldn’t confirm your request. Your draft is still here.
+        <CircleAlert size={20} aria-hidden="true" /> We couldn’t confirm your
+        request. Your draft is still here.
       </p>
       <button
         type="submit"
@@ -278,7 +308,7 @@ function Conversation() {
         data-send-retry
         disabled={!account.ready}
       >
-        Retry
+        <RotateCw size={18} aria-hidden="true" /> Retry
       </button>
     </div>
   ) : (
@@ -309,7 +339,7 @@ function Conversation() {
   const sendActions = (
     <div className={`${styles.cardSection} ${styles.cardActions}`}>
       {issue && (
-        <p className={shared.error} role="alert">
+        <p id="send-error" className={shared.error} role="alert">
           {issue}
         </p>
       )}
@@ -331,10 +361,14 @@ function Conversation() {
   );
 
   return (
-    <div ref={root}>
+    <div
+      ref={root}
+      className={styles.conversation}
+      data-entry={!started && !intake.plain ? "" : undefined}
+    >
       {started || intake.plain ? (
         <header className={styles.bar}>
-          <h1 className={styles.barTitle}>New request</h1>
+          <h1>New request</h1>
           {started && !intake.plain && !uninvited && (
             <button
               type="button"
@@ -347,9 +381,9 @@ function Conversation() {
           )}
         </header>
       ) : (
-        <header className={shared.heading}>
+        <header className={styles.welcome}>
           <h1>What can we take off your list?</h1>
-          <p className={shared.lede}>
+          <p className={styles.hint}>
             Tell us what you need. AI helps put it into words. A Harbor team
             member takes it from there after you send.
           </p>
@@ -378,6 +412,7 @@ function Conversation() {
         <form
           className={styles.card}
           aria-labelledby="request-plain"
+          aria-describedby={issue ? "send-error" : undefined}
           aria-busy={busy}
           data-step
           onSubmit={(event) => {
@@ -397,7 +432,8 @@ function Conversation() {
             {intake.plain === "unavailable" && !sendFailed && !busy && (
               <div className={styles.retry}>
                 <p role="alert">
-                  Harbor’s assistant can’t draft this right now.
+                  <CircleAlert size={20} aria-hidden="true" /> Harbor’s
+                  assistant can’t draft this right now.
                 </p>
                 <button
                   type="button"
@@ -405,7 +441,7 @@ function Conversation() {
                   data-retry
                   onClick={() => settle(retryReading(intake), false)}
                 >
-                  Retry
+                  <RotateCw size={18} aria-hidden="true" /> Retry
                 </button>
               </div>
             )}
@@ -529,7 +565,7 @@ function Conversation() {
                 ) : (
                   <li className={`${styles.turn} ${styles.theirs}`} data-step>
                     <p className={styles.status} role="status">
-                      Putting your request into words…
+                      Harbor is reading your message…
                     </p>
                   </li>
                 ))}
@@ -572,69 +608,69 @@ function Conversation() {
             </ol>
           ) : (
             <div className={styles.example}>
-              <p id="harbor-example">Try an example</p>
-              <button
-                type="button"
-                aria-describedby="harbor-example"
-                onClick={() => {
-                  update({ words: example });
-                  composer.current?.focus();
-                }}
-              >
-                {example}
-                <CornerDownRight size={18} aria-hidden="true" />
-              </button>
+              <span id="harbor-example" className={styles.visuallyHidden}>
+                Fills in the message so you can edit it
+              </span>
+              {examples.map(({ text, Icon, tone }) => (
+                <button
+                  key={text}
+                  type="button"
+                  className={tone}
+                  aria-describedby="harbor-example"
+                  onClick={() => {
+                    update({ words: text });
+                    composer.current?.focus();
+                  }}
+                >
+                  <Icon size={22} aria-hidden="true" />
+                  {text}
+                  <ArrowDownRight size={20} aria-hidden="true" />
+                </button>
+              ))}
             </div>
           )}
 
           {!reviewing && (
             <form className={styles.composer} onSubmit={submitWords}>
-              <label
-                htmlFor="harbor-request"
-                className={started ? styles.visuallyHidden : undefined}
-              >
-                {started ? "Message Harbor" : "Your request"}
-              </label>
-              <textarea
-                ref={composer}
-                id="harbor-request"
-                className={styles.box}
-                value={intake.words}
-                disabled={busy}
-                rows={started ? 2 : 4}
-                maxLength={wordsLeft(intake)}
-                placeholder={
-                  !started
-                    ? "Type what you need…"
-                    : ready
-                      ? "Anything to add or change?"
-                      : "Or answer in your own words…"
-                }
-                onChange={(event) => update({ words: event.target.value })}
-              />
+              <div className={styles.composerRow}>
+                <textarea
+                  ref={composer}
+                  id="harbor-request"
+                  aria-label="Message Harbor"
+                  aria-invalid={Boolean(wordsIssue)}
+                  aria-describedby={wordsIssue ? "words-error" : undefined}
+                  className={styles.box}
+                  value={intake.words}
+                  disabled={busy}
+                  rows={1}
+                  maxLength={wordsLeft(intake)}
+                  placeholder={
+                    started ? "Add a detail" : "Tell us what’s going on"
+                  }
+                  onChange={(event) => update({ words: event.target.value })}
+                />
+                <button
+                  className={styles.advance}
+                  type="submit"
+                  disabled={busy || intake.waiting || !intake.words.trim()}
+                >
+                  <span>{started ? "Reply" : "Continue"}</span>
+                  <ArrowUp size={20} strokeWidth={3} aria-hidden="true" />
+                </button>
+              </div>
               {wordsIssue && (
-                <p className={shared.error} role="alert">
+                <p id="words-error" className={shared.error} role="alert">
                   {wordsIssue}
                 </p>
               )}
-              <div className={styles.composerRow}>
-                <button
-                  type="button"
-                  className={styles.textButton}
-                  disabled={busy}
-                  onClick={askPerson}
-                >
-                  Ask a person
-                </button>
-                <button
-                  className={styles.send}
-                  type="submit"
-                  disabled={busy || intake.waiting}
-                >
-                  {started ? "Reply" : "Continue"}
-                  <ArrowRight size={17} aria-hidden="true" />
-                </button>
-              </div>
+              <button
+                type="button"
+                className={styles.textButton}
+                disabled={busy}
+                onClick={askPerson}
+              >
+                Ask a person
+              </button>
             </form>
           )}
         </>
@@ -698,7 +734,7 @@ function Review({
       }}
     >
       <div className={styles.cardSection}>
-        <p className={styles.hint}>Review your request before sending.</p>
+        <p className={styles.hint}>Review your request</p>
         <h2
           id="request-review"
           className={styles.lead}
@@ -733,12 +769,12 @@ function Review({
                     <button
                       type="button"
                       data-edit={field}
-                      aria-label={`Edit ${label}`}
+                      aria-label={`Change ${label}`}
                       disabled={busy || editing !== null}
                       className={styles.textButton}
                       onClick={() => edit(field)}
                     >
-                      Edit
+                      Change
                     </button>
                   </>
                 )}
@@ -785,27 +821,32 @@ function DetailEditor({
   onSave: (change: ReviewEdit) => void;
   onCancel: () => void;
 }) {
+  const editor = useRef<HTMLDivElement>(null);
   const [text, setText] = useState(initial ?? "");
   const [when, setWhen] = useState(timing);
   const [issue, setIssue] = useState("");
+  function invalid(message: string) {
+    setIssue(message);
+    focusAnswer(editor.current);
+  }
   function save() {
     if (field === "when") {
       if (when === timing) return onCancel();
       const error = timingIssue(when);
-      if (error) return setIssue(error);
+      if (error) return invalid(error);
       return onSave({ field, value: when });
     }
     const value = text.trim();
     if (value === initial) return onCancel();
     if (field === "outcome" && value.length > 300)
-      return setIssue("Keep this description to 300 characters or fewer.");
-    if (!value) return setIssue("Fill in this detail or choose Cancel.");
+      return invalid("Keep this description to 300 characters or fewer.");
+    if (!value) return invalid("Fill in this detail or choose Cancel.");
     const error = field === "where" && placeIssue(value);
-    if (error) return setIssue(error);
+    if (error) return invalid(error);
     onSave({ field, value });
   }
   return (
-    <div className={styles.widget} onChange={() => setIssue("")}>
+    <div ref={editor} className={styles.widget} onChange={() => setIssue("")}>
       {field === "when" ? (
         <TimingField
           legend="When do you need help?"
@@ -823,12 +864,16 @@ function DetailEditor({
           {field === "outcome" ? (
             <textarea
               value={text}
+              aria-invalid={Boolean(issue)}
+              aria-describedby={issue ? "edit-error" : undefined}
               maxLength={300}
               onChange={(event) => setText(event.target.value)}
             />
           ) : (
             <input
               value={text}
+              aria-invalid={Boolean(issue)}
+              aria-describedby={issue ? "edit-error" : undefined}
               maxLength={field === "where" ? 120 : 80}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
@@ -842,7 +887,7 @@ function DetailEditor({
         </label>
       )}
       {issue && (
-        <p role="alert" className={shared.error}>
+        <p id="edit-error" role="alert" className={shared.error}>
           {issue}
         </p>
       )}

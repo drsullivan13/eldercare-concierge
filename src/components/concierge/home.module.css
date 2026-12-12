@@ -1,8 +1,13 @@
 .home {
+  line-height: 1.55;
+  font-size: 1rem;
   display: grid;
   min-width: 0;
 }
 
+.home p {
+  line-height: 1.65;
+}
 .hero {
   display: grid;
   justify-items: center;
@@ -11,14 +16,19 @@
   text-align: center;
 }
 
+.home .title,
+.home .sectionTitle {
+  font-family: var(--concierge-display);
+  line-height: 1.02;
+}
 .home .title {
   max-width: 16ch;
   font-size: clamp(2.6rem, 6.4vw, 5.6rem);
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
   text-wrap: balance;
 }
 
-.hero .subline {
+.home .subline {
   max-width: 46ch;
   margin-top: clamp(14px, 2vw, 22px);
   color: var(--subtle);
@@ -39,7 +49,7 @@
   border: 1px solid var(--rule);
   border-radius: 20px;
   background: var(--panel);
-  box-shadow: 0 24px 60px rgb(12 34 48 / 0.1);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--text) 7%, transparent);
   text-align: left;
 }
 
@@ -64,13 +74,14 @@
   padding: clamp(18px, 3vw, 28px);
 }
 
-.askLabel {
+.ask .askLabel {
   font-size: 1.15rem;
-  font-weight: 620;
-  letter-spacing: -0.01em;
+  font-weight: 600;
+  line-height: 1.55;
 }
 
 .form textarea {
+  border-radius: 8px;
   font-size: 1.0625rem;
 }
 
@@ -100,17 +111,15 @@
   background: var(--accent);
   color: var(--on-accent);
   font-size: 1rem;
-  font-weight: 620;
+  font-weight: 600;
   cursor: pointer;
-  transition: background-color 160ms ease;
 }
 
 .send:hover:not(:disabled) {
-  background: var(--accent-hover);
+  text-decoration: underline;
 }
 
 .send:disabled {
-  opacity: 0.7;
   cursor: default;
 }
 
@@ -121,7 +130,7 @@
   aspect-ratio: 21 / 9;
   overflow: hidden;
   border-radius: 24px;
-  background: var(--wash);
+  background: var(--panel);
 }
 
 .stage img {
@@ -137,7 +146,7 @@
 .home .sectionTitle {
   max-width: 22ch;
   font-size: clamp(1.9rem, 3.6vw, 3rem);
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
   text-wrap: balance;
 }
 
@@ -159,15 +168,16 @@
 }
 
 .stepNumber {
-  color: var(--subtle);
+  color: var(--harbor-clay);
   font-size: 0.9375rem;
   font-variant-numeric: tabular-nums;
-  font-weight: 560;
+  font-weight: 600;
 }
 
 .home .steps h3 {
+  line-height: 1.55;
   font-size: 1.0625rem;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .steps p,
@@ -201,15 +211,23 @@
   font-size: 1.0625rem;
   text-align: left;
   cursor: pointer;
-  transition: background-color 160ms ease;
 }
 
-.categoryRow:hover {
-  background: var(--wash);
+.categories [data-category="in_home_care"] {
+  background: var(--harbor-rose);
+}
+.categories [data-category="facility_transition"] {
+  background: var(--harbor-apricot);
+}
+.categories [data-category="household_task"] {
+  background: var(--harbor-sage);
+}
+.categoryRow:hover strong {
+  text-decoration: underline;
 }
 
 .categoryRow strong {
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .categoryRow svg {
@@ -220,8 +238,8 @@
   width: 100vw;
   margin: clamp(80px, 11vw, 144px) calc(50% - 50vw) -56px;
   padding-block: clamp(64px, 9vw, 112px);
-  background: #0c2230;
-  color: #ffffff;
+  background: var(--panel);
+  color: var(--text);
 }
 
 .bandInner {
@@ -234,8 +252,9 @@
 }
 
 .bandInner p {
+  text-wrap: balance;
   max-width: 44ch;
-  color: rgb(255 255 255 / 0.8);
+  color: var(--subtle);
   font-size: 1.0625rem;
 }
 
@@ -249,32 +268,20 @@
   padding: 8px 26px;
   border: 0;
   border-radius: 999px;
-  background: var(--highlight);
-  color: #0c2230;
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: 1rem;
-  font-weight: 620;
+  font-weight: 600;
   cursor: pointer;
-  transition: background-color 160ms ease;
 }
 
 .bandButton:hover {
-  background: #c8e640;
+  text-decoration: underline;
 }
 
-.band .bandButton:focus-visible {
-  outline-color: var(--highlight);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .step {
-    animation: none;
-  }
-
-  .send,
-  .categoryRow,
-  .bandButton {
-    transition: none;
-  }
+.bandButton:active,
+.send:active {
+  box-shadow: inset 0 0 0 2px var(--on-accent);
 }
 
 @media (max-width: 760px) {
@@ -317,6 +324,12 @@
 }
 
 @media (max-width: 560px) {
+  /* Keep the two-line mobile hero at its original height with the wider serif. */
+  .home .title {
+    font-size: clamp(2.21rem, 9vw, 2.6rem);
+    line-height: 1.2;
+  }
+
   .askRow {
     flex-direction: column;
     align-items: stretch;
