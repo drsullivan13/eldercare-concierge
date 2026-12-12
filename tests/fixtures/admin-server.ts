@@ -466,6 +466,54 @@ function summaryView(request: StaffRequestDetail) {
     last_activity_at: view.last_activity_at,
   };
 }
+// Mirror the backend's createdSummary and updatedSummary at the time of the write.
+function appointmentSummary(
+  after: StaffAppointment,
+  before?: StaffAppointment,
+) {
+  const zone = "America/New_York";
+  const day = (at: Date) =>
+    at.toLocaleDateString("en-US", {
+      timeZone: zone,
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+    });
+  const time = (at: Date) =>
+    at
+      .toLocaleTimeString("en-US", {
+        timeZone: zone,
+        hour: "numeric",
+        minute: "2-digit",
+      })
+      .replace(/[\u202f\u00a0]/g, " ");
+  const start = new Date(after.starts_at);
+  const end = after.ends_at ? new Date(after.ends_at) : null;
+  let when = `${day(start)}, ${time(start)}`;
+  if (end)
+    when += ` - ${day(end) === day(start) ? "" : `${day(end)}, `}${time(end)}`;
+
+  const { title, status, provider_name } = after;
+  if (status !== before?.status) {
+    if (status === "cancelled")
+      return `${title} on ${day(start)} was cancelled.`;
+    if (status === "completed") return `${title} is done.`;
+    const provider = provider_name ? ` with ${provider_name}` : "";
+    if (status === "confirmed")
+      return `Harbor booked ${title} for ${when}${provider}.`;
+    if (!before)
+      return `Harbor proposed ${title} for ${when}${provider}. We'll confirm it with you.`;
+  }
+  const moved =
+    before &&
+    (Date.parse(before.starts_at) !== start.getTime() ||
+      (before.ends_at ? Date.parse(before.ends_at) : null) !==
+        (end?.getTime() ?? null));
+  return moved
+    ? `${title} moved to ${when}.`
+    : `Harbor updated ${title}: ${when}.`;
+}
+
 function addEvent(
   request: StaffRequestDetail,
   kind: string,
@@ -1260,6 +1308,7 @@ const server = Bun.serve({
         created_at: existing?.created_at ?? timestamp,
         updated_at: timestamp,
       };
+      const summary = appointmentSummary(appointment, existing);
       if (existing) Object.assign(existing, appointment);
       else request.appointments.push(appointment);
       request.appointments.sort(
@@ -1270,9 +1319,7 @@ const server = Bun.serve({
       addEvent(
         request,
         existing ? "appointment_updated" : "appointment_created",
-        existing
-          ? "Harbor updated an appointment."
-          : "Harbor proposed an appointment.",
+        summary,
       );
       return json(detailView(request));
     }

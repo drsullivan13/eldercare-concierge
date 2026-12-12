@@ -8,18 +8,14 @@ import { Input } from "@ui-sdk/react/input";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
 import { toast } from "@ui-sdk/react/toast";
 import { Inbox, Search } from "lucide-react";
-import {
-  listStaffRequests,
-  type StaffQueue,
-  type StaffRequest,
-  type StaffStatus,
-} from "@/lib/admin/api";
+import type { StaffRequest, StaffStatus } from "@/lib/admin/api";
+import { readQueue, type QueueSnapshot } from "@/lib/admin/queue";
 import {
   categories,
   categoryLabel,
   timingText,
 } from "@/lib/concierge/requests";
-import { AdminSelect, Avatar, staffStatusLabels, Status } from "./common";
+import { AdminSelect, Avatar, staffStatusLabels } from "./common";
 import { useAdmin } from "./shell";
 import { requestDisplayTitle } from "@/lib/admin/display";
 import styles from "./queue.module.css";
@@ -114,18 +110,18 @@ function RequestRow({
         </time>
       </span>
       <span className={styles.title}>{title}</span>
+      <span className={styles.context}>
+        {[
+          categoryLabel(request.category),
+          request.town,
+          timingText(request.timing),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </span>
       <span className={styles.rowBottom}>
-        <span className={styles.meta}>
-          <span className={styles.context}>
-            {[
-              categoryLabel(request.category),
-              request.town,
-              timingText(request.timing),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-          <Status status={request.status} />
+        <span className={styles.status} data-status={request.status}>
+          {staffStatusLabels[request.status]}
         </span>
         {request.assigned_staff ? (
           <Avatar name={request.assigned_staff.display_name} />
@@ -135,6 +131,99 @@ function RequestRow({
       </span>
     </ListboxItem>
   );
+}
+
+type QueueResult = {
+  key: string;
+  data?: QueueSnapshot;
+  error?: string;
+  stale?: boolean;
+  moreError?: boolean;
+};
+
+type QueueAction = "refresh" | "more" | "poll";
+
+function useQueue(
+  search: string,
+  refreshKey: number,
+  onCounts: (counts: Record<StaffStatus, number>) => void,
+) {
+  const [result, setResult] = useState<QueueResult | null>(null);
+  const load = useRef<(action: QueueAction) => Promise<void>>(async () => {});
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let data: QueueSnapshot | undefined;
+    let pending: Promise<void> | undefined;
+
+    async function read(action: QueueAction) {
+      const more = action === "more";
+      if (signal.aborted || (more && !data?.nextCursor)) return;
+      if (!data) setResult(null);
+      try {
+        const next = await readQueue(
+          search,
+          signal,
+          data,
+          more ? "more" : "refresh",
+        );
+        if (signal.aborted) return;
+        data = next;
+        setResult((last) => ({
+          key: search,
+          data: next,
+          stale: more && last?.stale,
+        }));
+        onCounts(next.status_counts);
+      } catch (error) {
+        if (signal.aborted) return;
+        if (data) {
+          setResult((last) => ({
+            ...last,
+            key: search,
+            ...(more ? { moreError: true } : { stale: true }),
+          }));
+        } else {
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Requests couldn’t be loaded. Please try again.";
+          setResult({ key: search, error: message });
+          toast.error(message);
+        }
+      }
+    }
+
+    // Serialize user actions and refreshes after edits. Skip redundant polls
+    // instead of interrupting a continuation or resetting it to page one.
+    function schedule(action: QueueAction) {
+      if (pending && action === "poll") return pending;
+      const task = pending ? pending.then(() => read(action)) : read(action);
+      pending = task;
+      return task.finally(() => {
+        if (pending === task) pending = undefined;
+      });
+    }
+    load.current = schedule;
+    const poll = () => {
+      if (document.visibilityState === "visible") void schedule("poll");
+    };
+    const timer = setInterval(poll, 30_000);
+    window.addEventListener("focus", poll);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      window.removeEventListener("focus", poll);
+    };
+  }, [search, onCounts]);
+  useEffect(() => {
+    void load.current("refresh");
+  }, [search, onCounts, refreshKey]);
+  return {
+    current: result?.key === search ? result : null,
+    retry: () => load.current("refresh"),
+    loadMore: () => load.current("more"),
+  };
 }
 
 export function AdminQueue({
@@ -156,60 +245,16 @@ export function AdminQueue({
   const query = params.get("q") || "";
   const category = params.get("category") || "all";
   const assignee = params.get("assignee") || "anyone";
-  const [retry, setRetry] = useState(0);
-  const [tick, setTick] = useState(0);
-  const [result, setResult] = useState<{
-    key: string;
-    data?: StaffQueue;
-    error?: string;
-    stale?: boolean;
-  }>({ key: "" });
-  const loadedKey = useRef<string | null>(null);
   const apiParams = new URLSearchParams();
   if (view !== "open") apiParams.set("status", view);
   if (query) apiParams.set("q", query);
   if (category !== "all") apiParams.set("category", category);
   if (assignee !== "anyone") apiParams.set("assignee", assignee);
-  const apiSearch = apiParams.toString();
-  // Only a new filter or a retry shows the skeleton. Other reloads swap rows in place,
-  // so the list keeps its scroll position and focus.
-  const key = `${apiSearch}:${retry}`;
-  useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "visible") setTick((value) => value + 1);
-    };
-    const timer = setInterval(refresh, 30_000);
-    window.addEventListener("focus", refresh);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-    };
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    listStaffRequests(new URLSearchParams(apiSearch), controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        loadedKey.current = key;
-        setResult({ key, data });
-        onCounts(data.status_counts);
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        const message =
-          error instanceof Error
-            ? error.message
-            : "Requests couldn’t be loaded. Please try again.";
-        setResult((previous) =>
-          previous.key === key && previous.data
-            ? { ...previous, stale: true }
-            : { key, error: message },
-        );
-        // A failed quiet reload says so in the header instead of toasting every 30 s.
-        if (loadedKey.current !== key) toast.error(message);
-      });
-    return () => controller.abort();
-  }, [apiSearch, key, refreshKey, tick, onCounts]);
+  const { current, retry, loadMore } = useQueue(
+    apiParams.toString(),
+    refreshKey,
+    onCounts,
+  );
   function filter(name: string, value: string, defaultValue: string) {
     const url = new URL(window.location.href);
     if (value === defaultValue) url.searchParams.delete(name);
@@ -220,18 +265,42 @@ export function AdminQueue({
       `${url.pathname}${url.search}${url.hash}`,
     );
   }
-  const current = result.key === key ? result : null;
-  const requests = current?.data?.requests.filter(
-    (request) =>
-      view !== "open" || !["completed", "cancelled"].includes(request.status),
-  );
+  const requests = current?.data?.requests;
+  const hasMore = Boolean(current?.data?.nextCursor);
   const heading = view === "open" ? "Open requests" : staffStatusLabels[view];
+  const scroll = useRef<HTMLDivElement>(null);
+  const keyboardLoad = useRef<{ button: HTMLElement; index: number } | null>(
+    null,
+  );
+  useEffect(() => {
+    // The last page removes the button. Continue keyboard navigation at the
+    // first added option unless staff moved focus while the request was pending.
+    const target = keyboardLoad.current;
+    keyboardLoad.current = null;
+    if (!target || !current?.data || current.moreError) return;
+    if (
+      document.activeElement !== target.button &&
+      (target.button.isConnected || document.activeElement !== document.body)
+    )
+      return;
+    const options =
+      scroll.current?.querySelectorAll<HTMLElement>('[role="option"]');
+    const next = options?.[target.index];
+    if (next) next.focus();
+    else if (!hasMore) options?.[target.index - 1]?.focus();
+  }, [current, hasMore]);
   return (
     <section className={styles.queue} aria-label="Request queue">
       <header className={styles.header}>
         <div className={styles.heading}>
           <h1>{heading}</h1>
-          <span aria-live="polite">{requests ? requests.length : "…"}</span>
+          <span aria-live="polite">
+            {requests
+              ? `${requests.length} shown`
+              : current?.error
+                ? null
+                : "…"}
+          </span>
         </div>
         <QueueSearch query={query} />
         <div className={styles.filters}>
@@ -264,11 +333,14 @@ export function AdminQueue({
         </div>
         {current?.stale && (
           <p className={styles.stale} role="status">
-            Couldn’t refresh. Showing the last list.
+            Couldn’t refresh. Showing the last list.{" "}
+            <Button className={styles.refresh} onClick={retry}>
+              Retry
+            </Button>
           </p>
         )}
       </header>
-      <div className={styles.scroll}>
+      <div className={styles.scroll} ref={scroll}>
         {!current ? (
           <div role="status" aria-label="Loading requests">
             {[0, 1, 2, 3].map((n) => (
@@ -283,10 +355,7 @@ export function AdminQueue({
           <div className={styles.empty} role="alert">
             <h2>Couldn’t load requests</h2>
             <p>{current.error}</p>
-            <Button
-              className={styles.retry}
-              onClick={() => setRetry((value) => value + 1)}
-            >
+            <Button className={styles.retry} onClick={retry}>
               Retry
             </Button>
           </div>
@@ -301,6 +370,12 @@ export function AdminQueue({
               <RequestRow key={request.id} request={request} search={search} />
             ))}
           </Listbox>
+        ) : hasMore ? (
+          <p className={styles.pending} role="status">
+            No matches so far. Older requests remain to check.
+          </p>
+        ) : current.stale ? (
+          <p className={styles.pending}>The last list was empty.</p>
         ) : (
           <div className={styles.empty}>
             <Inbox size={28} strokeWidth={1.4} aria-hidden="true" />
@@ -326,6 +401,33 @@ export function AdminQueue({
                   ? "New family requests will appear here."
                   : "Requests in this view will appear here."}
             </p>
+          </div>
+        )}
+        {hasMore && (
+          <div className={styles.more}>
+            {current?.moreError && (
+              <p role="alert">
+                Couldn’t load more requests. Your list is unchanged.
+              </p>
+            )}
+            <Button
+              className={styles.retry}
+              onClick={(event, { source }) => {
+                if (source === "keyboard") {
+                  keyboardLoad.current = {
+                    button: event.currentTarget,
+                    index: requests?.length ?? 0,
+                  };
+                }
+                return loadMore();
+              }}
+              pendingAnnouncement="Loading more requests"
+            >
+              <span data-show="idle">
+                {current?.moreError ? "Retry loading more" : "Load more"}
+              </span>
+              <span data-show="pending">Loading more…</span>
+            </Button>
           </div>
         )}
       </div>

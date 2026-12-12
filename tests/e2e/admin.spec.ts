@@ -829,6 +829,81 @@ test("search, assignee and view filters survive real URL navigation", async ({
     .toBe(true);
 });
 
+test("Open continues past closed rows and keeps the loaded queue through failed reads", async ({
+  page,
+}) => {
+  await signIn(page.context());
+  const response = await page.request.get("/api/staff/requests");
+  const { requests, status_counts } = await response.json();
+  const closedId = "a3333333-3333-4333-8333-333333333333";
+  const search = "q=Morgan&assignee=none&category=in_home_care";
+  let failLastPage = true;
+  await page.route("**/api/staff/requests?*", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const cursor = params.get("cursor");
+    for (const [key, value] of new URLSearchParams(search))
+      expect(params.get(key)).toBe(value);
+    if (cursor === requestId && failLastPage)
+      return route.fulfill({ status: 503, json: { error: "Unavailable" } });
+    const row = !cursor
+      ? { id: closedId, status: "completed" }
+      : cursor === closedId
+        ? { id: requestId, status: "waiting_on_provider" }
+        : {
+            id: otherRequestId,
+            status: "waiting_on_family",
+            title: "Older help for Morgan",
+          };
+    await route.fulfill({
+      json: {
+        requests: [{ ...requests[0], ...row }],
+        next_cursor: cursor === requestId ? null : row.id,
+        status_counts: {
+          ...status_counts,
+          new: 9,
+          in_progress: 0,
+          waiting_on_family: 1,
+          waiting_on_provider: 1,
+          completed: 1,
+        },
+      },
+    });
+  });
+  await page.goto(`/admin?${search}`);
+  const queue = page.getByRole("region", { name: "Request queue" });
+  await expect(
+    page.getByRole("link", { name: "Open, 11 requests" }),
+  ).toBeVisible();
+  await expect(queue.getByText("1 shown")).toBeVisible();
+  const morning = queue.getByRole("option", {
+    name: /Morning help for Morgan/,
+  });
+  await expect(morning.getByText("Waiting on provider")).toBeVisible();
+  await expect(morning.getByText("Unassigned", { exact: true })).toBeVisible();
+  await queue.getByRole("button", { name: "Load more" }).press("Enter");
+  await expect(queue.getByRole("alert")).toContainText("Couldn’t load more");
+  await expect(queue.getByRole("option")).toHaveCount(1);
+  failLastPage = false;
+  await queue
+    .getByRole("button", { name: "Retry loading more" })
+    .press("Enter");
+  await expect(queue.getByText("2 shown")).toBeVisible();
+  await expect(queue.getByText("Waiting on family")).toBeVisible();
+  await expect(queue.getByRole("option", { name: /Older help/ })).toBeFocused();
+  await expect(queue.getByRole("button", { name: "Load more" })).toHaveCount(0);
+  failLastPage = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(queue.getByText(/Couldn’t refresh/)).toBeVisible();
+  await expect(queue.getByRole("option")).toHaveCount(2);
+  failLastPage = false;
+  await queue.getByRole("button", { name: "Retry" }).click();
+  await expect(queue.getByText(/Couldn’t refresh/)).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await noOverflow(page);
+  await queue.getByRole("option", { name: /Older help/ }).click();
+  await expect(page).toHaveURL(`/admin/requests/${otherRequestId}?${search}`);
+});
+
 test("queue Listbox supports keyboard activation and other-request navigation", async ({
   page,
 }) => {
@@ -1228,6 +1303,9 @@ test("provider actions open outreach dialogs and persist the waiting flag", asyn
     await expect(
       dialog.getByRole("textbox", { name: "Provider name" }),
     ).toHaveValue("Synthetic Care Office");
+    await expect(
+      dialog.getByRole("button", { name: "Log outreach", exact: true }),
+    ).toBeDisabled();
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(dialog).toHaveCount(0);
   }
@@ -1254,10 +1332,23 @@ test("provider actions open outreach dialogs and persist the waiting flag", asyn
     page.getByRole("combobox", { name: "Request status" }),
   ).toContainText("Waiting on provider");
   await expect(
-    page.getByText("Called Synthetic Care Office · Left message", {
-      exact: true,
-    }),
+    page.getByRole("group", { name: "Latest contact and follow-up" }),
+  ).toContainText("Call · Synthetic Care Office · Left a message");
+  await expect(
+    page.locator("ol > li").filter({ hasText: "Logged outreach" }),
+  ).toHaveCount(1);
+  await provider.getByRole("button", { name: "Log outreach" }).click();
+  await expect(
+    dialog.getByText(
+      /Last log · Call · Synthetic Care Office · Left a message/,
+    ),
   ).toBeVisible();
+  await choose(page, "Outcome", "Reached", dialog);
+  await choose(page, "Channel", "Email", dialog);
+  await expect(
+    dialog.getByRole("button", { name: "Log outreach", exact: true }),
+  ).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
   await page
     .getByRole("button", { name: "Contact another provider", exact: true })
@@ -1277,6 +1368,7 @@ test("provider actions open outreach dialogs and persist the waiting flag", asyn
   await expect(
     another.getByRole("checkbox", { name: "Mark as waiting on provider" }),
   ).not.toBeChecked();
+  await choose(page, "Outcome", "Reached", another);
   await another
     .getByRole("button", { name: "Log outreach", exact: true })
     .click();
@@ -1414,6 +1506,11 @@ test("appointment calendar adds and edits New York wall times with the right rev
     "09:30",
   );
   await edit.getByLabel("Start time", { exact: true }).fill("10:00");
+  const saved = page.waitForResponse(
+    (r) =>
+      r.request().method() === "PATCH" &&
+      r.url().includes(`${apiDetailPath}/appointments/`),
+  );
   await edit
     .getByRole("button", { name: "Save appointment", exact: true })
     .click();
@@ -1431,13 +1528,34 @@ test("appointment calendar adds and edits New York wall times with the right rev
       ends_at: "2027-01-18T15:30:00.000Z",
     }),
   );
-  const activity = page
-    .locator("ol")
-    .getByRole("listitem")
-    .filter({
-      has: page.getByText("Synthetic morning introduction", { exact: true }),
+  const response = await saved;
+  expect(response.status()).toBe(200);
+  const { events }: { events: { kind: string; created_at: string }[] } =
+    await response.json();
+  for (const [kind, summary, slot] of [
+    [
+      "appointment_created",
+      "Harbor booked Synthetic morning introduction for Mon, Jan 18, 9:30 AM - 10:30 AM with Synthetic Care Office.",
+      added?.body?.starts_at,
+    ],
+    [
+      "appointment_updated",
+      "Synthetic morning introduction moved to Mon, Jan 18, 10:00 AM - 10:30 AM.",
+      patched?.body?.starts_at,
+    ],
+  ] as const) {
+    const event = events.find((entry) => entry.kind === kind);
+    if (!event) throw new Error(`Missing ${kind} audit event`);
+    const activity = page.locator("ol > li").filter({
+      has: page.getByText(summary, { exact: true }),
     });
-  await expect(activity.locator("strong")).toHaveText("Harbor");
+    await expect(activity.locator("strong")).toHaveText("Avery Test");
+    expect(event.created_at).not.toBe(slot);
+    await expect(activity.locator("time")).toHaveAttribute(
+      "datetime",
+      event.created_at,
+    );
+  }
 
   await appointments
     .getByRole("button", { name: "Edit Synthetic morning introduction" })

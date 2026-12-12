@@ -14,14 +14,13 @@ import {
   Inbox,
   LockKeyhole,
   MessageSquare,
-  Phone,
+  NotebookPen,
   Send,
 } from "lucide-react";
 import {
   readStaffRequest,
   staffCall,
   StaffApiError,
-  type StaffEvent,
   type StaffMember,
   type StaffRequestDetail,
   type StaffStatus,
@@ -38,11 +37,8 @@ import {
 } from "./common";
 import { useAdmin } from "./shell";
 import { RequestRail } from "./rail";
-import {
-  isInternalEvent,
-  noteHeadline,
-  requestDisplayTitle,
-} from "@/lib/admin/display";
+import { requestDisplayTitle } from "@/lib/admin/display";
+import { requestActivity } from "@/lib/admin/request-activity";
 import styles from "./detail.module.css";
 
 const conflictMessage =
@@ -368,63 +364,6 @@ function RequestWorkspace({ id }: { id: string }) {
   );
 }
 
-type ActivityItem = {
-  key: string;
-  date: string;
-  title: string;
-  body?: string;
-  actor: string;
-  internal: boolean;
-  family?: boolean;
-  kind: "note" | "appointment" | "outreach" | "event";
-};
-
-function eventText(event: StaffEvent) {
-  if (event.kind !== "provider_contacted") return { title: event.summary };
-  const data =
-    typeof event.internal === "object" &&
-    event.internal !== null &&
-    !Array.isArray(event.internal)
-      ? (event.internal as Record<string, unknown>)
-      : {};
-  const channel = typeof data.channel === "string" ? data.channel : "";
-  const provider =
-    typeof data.provider_name === "string" ? data.provider_name : "provider";
-  const verb = (
-    {
-      call: "Called",
-      text: "Texted",
-      email: "Emailed",
-      website: "Visited website for",
-    } as Record<string, string>
-  )[channel];
-  const outcome =
-    typeof data.outcome === "string"
-      ? (
-          {
-            reached: "Reached",
-            left_message: "Left message",
-            no_answer: "No answer",
-            sent: "Sent",
-            other: "Other",
-          } as Record<string, string>
-        )[data.outcome]
-      : undefined;
-  return {
-    title: verb
-      ? `${verb} ${provider}${outcome ? ` · ${outcome}` : ""}`
-      : event.summary,
-    body: typeof data.note === "string" ? data.note : undefined,
-  };
-}
-
-const echoedEventKinds = new Set([
-  "internal_note",
-  "family_note",
-  "family_reply",
-  "appointment_created",
-]);
-
 function Activity({
   request,
   members,
@@ -432,79 +371,103 @@ function Activity({
   request: StaffRequestDetail;
   members: StaffMember[];
 }) {
-  const items: ActivityItem[] = [
-    // Notes and new appointments appear as their own items, so their events would repeat them.
-    ...request.events
-      .filter((event) => !echoedEventKinds.has(event.kind))
-      .map((event): ActivityItem => ({
-        key: `event:${event.id}`,
-        date: event.created_at,
-        ...eventText(event),
-        actor:
-          event.actor === "family"
-            ? "Family"
-            : event.actor === "staff"
-              ? "display_name" in event &&
-                typeof event.display_name === "string"
-                ? event.display_name
-                : (members.find(
-                    (member) => member.user_id === event.actor_user_id,
-                  )?.display_name ?? "Harbor staff")
-              : "Harbor",
-        internal: isInternalEvent(event.kind),
-        kind: event.kind === "provider_contacted" ? "outreach" : "event",
-      })),
-    ...request.notes.map((note): ActivityItem => {
-      const { actor, title, from } = noteHeadline(note);
-      return {
-        key: `note:${note.id}`,
-        date: note.created_at,
-        title,
-        body: note.body,
-        actor,
-        internal: from === "internal",
-        family: from === "family",
-        kind: "note",
-      };
-    }),
-    ...request.appointments.map((appointment): ActivityItem => ({
-      key: `appointment:${appointment.id}`,
-      date: appointment.starts_at,
-      title: appointment.title,
-      body: [
-        appointment.provider_name,
-        appointment.location,
-        appointmentStatusLabels[appointment.status],
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      actor: "Harbor",
-      internal: false,
-      kind: "appointment",
-    })),
-  ].sort(
-    (a, b) =>
-      new Date(a.date).getTime() - new Date(b.date).getTime() ||
-      a.key.localeCompare(b.key),
-  );
+  const { items, family, provider, followUp, appointment, needsConfirmation } =
+    requestActivity(request, members);
   return (
     <section className={styles.activity}>
-      <h2>Activity</h2>
+      <div className={styles.activityHeading}>
+        <h2>Activity</h2>
+        <span className={styles.hint}>Newest first · Eastern time</span>
+      </div>
+      <div
+        className={styles.history}
+        role="group"
+        aria-label="Latest contact and follow-up"
+      >
+        {family || provider ? (
+          <dl className={styles.contacts}>
+            <dt>Last message</dt>
+            <dd>
+              {family ? (
+                <>
+                  {family.kind === "reply"
+                    ? "Family replied"
+                    : `${family.actor} posted to family`}{" "}
+                  ·{" "}
+                  <a href={`#${family.key}`}>
+                    <time dateTime={family.date}>
+                      {dateTimeText(family.date)}
+                    </time>
+                  </a>
+                </>
+              ) : (
+                "No messages in Harbor"
+              )}
+            </dd>
+            <dt>Last outreach</dt>
+            <dd>
+              {provider ? (
+                <>
+                  {provider.title}
+                  <div className={styles.hint}>
+                    Logged by {provider.actor} ·{" "}
+                    <a href={`#${provider.key}`}>
+                      <time dateTime={provider.date}>
+                        {dateTimeText(provider.date)}
+                      </time>
+                    </a>
+                  </div>
+                </>
+              ) : (
+                "No outreach logged"
+              )}
+            </dd>
+          </dl>
+        ) : (
+          <p className={styles.hint}>
+            No family messages or provider outreach logged.
+          </p>
+        )}
+        {followUp && <p>{followUp}</p>}
+        {appointment && (
+          <p>
+            <strong>{appointmentStatusLabels[appointment.status]}</strong>
+            {" · "}
+            {[appointment.title, appointment.provider_name]
+              .filter(Boolean)
+              .join(" · ")}{" "}
+            ·{" "}
+            <time dateTime={appointment.starts_at}>
+              {dateTimeText(appointment.starts_at)}
+            </time>
+          </p>
+        )}
+        {needsConfirmation && (
+          <p>
+            Verify the time with the provider and family. In Appointments, edit
+            the proposal, set the status to Confirmed and save.
+          </p>
+        )}
+      </div>
       {items.length ? (
         <ol className={styles.timeline}>
           {items.map((item) => {
             const Icon =
-              item.kind === "note"
+              item.kind === "note" ||
+              item.kind === "message" ||
+              item.kind === "reply"
                 ? MessageSquare
                 : item.kind === "appointment"
                   ? CalendarDays
                   : item.kind === "outreach"
-                    ? Phone
+                    ? NotebookPen
                     : CircleDot;
             return (
               <li
-                className={`${styles.event} ${item.family ? styles.fromFamily : ""}`}
+                className={`${styles.event} ${item.kind === "reply" ? styles.fromFamily : ""}`}
                 key={item.key}
+                id={item.key}
+                tabIndex={-1}
               >
                 <span className={styles.eventIcon}>
                   <Icon size={14} aria-hidden="true" />
@@ -516,12 +479,17 @@ function Activity({
                   </div>
                   <div
                     className={
-                      item.kind === "note" || item.internal
+                      item.kind === "message" ||
+                      item.kind === "reply" ||
+                      item.internal
                         ? `${styles.eventNote} ${item.internal ? styles.internal : ""}`
                         : ""
                     }
                   >
-                    <span>{item.title}</span>
+                    <span>
+                      {item.kind === "outreach" && "Logged outreach · "}
+                      {item.title}
+                    </span>
                     {item.body && (
                       <p className={styles.eventBody}>{item.body}</p>
                     )}
@@ -537,11 +505,7 @@ function Activity({
             );
           })}
         </ol>
-      ) : (
-        <p className={styles.hint}>
-          No activity yet. Updates will appear here.
-        </p>
-      )}
+      ) : null}
     </section>
   );
 }
@@ -572,7 +536,9 @@ function NoteComposer({
       });
       setDrafts((value) => ({ ...value, [tab]: "" }));
       toast.success(
-        tab === "internal" ? "Internal note added." : "Message sent to family.",
+        tab === "internal"
+          ? "Internal note added."
+          : "Message posted in Harbor.",
       );
       try {
         await onChanged();
@@ -580,7 +546,7 @@ function NoteComposer({
         toast.error(
           tab === "internal"
             ? "Internal note saved, but the request couldn’t refresh. Retry to see the latest."
-            : "Message sent to family, but the request couldn’t refresh. Retry to see the latest.",
+            : "Message posted in Harbor, but the request couldn’t refresh. Retry to see the latest.",
         );
       }
     } catch (error) {
@@ -676,7 +642,7 @@ function NoteComposer({
               <div className={styles.composeFooter}>
                 <p className={styles.hint} id={`note-hint-${value}`}>
                   {value === "family"
-                    ? "The family will see this in Harbor and get notified."
+                    ? "Visible to the family in Harbor. Delivery and read status are unavailable."
                     : "Only the Harbor team can see this."}
                 </p>
                 <Button
