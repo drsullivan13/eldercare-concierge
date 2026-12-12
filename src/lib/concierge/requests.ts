@@ -463,11 +463,21 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function submitRequest(body: RequestSubmit) {
-  return call<RequestView>("/api/requests", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
+export async function submitRequest(body: RequestSubmit) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const view = await call<RequestView>("/api/requests", {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (typeof view?.id !== "string" || !view.id.trim())
+      throw new RequestError(502, "Harbor couldn’t confirm receipt.");
+    return view;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

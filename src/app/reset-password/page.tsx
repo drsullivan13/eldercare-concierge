@@ -7,13 +7,11 @@ import {
   conciergeSendReturn,
 } from "@/components/concierge/paths";
 
-export default async function Page({
-  searchParams,
-}: {
+export default async function Page(props: {
   searchParams?: Promise<{ return?: string }>;
-} = {}) {
+}) {
   if (!ACCOUNTS_ENABLED) redirect("/");
-  const concierge = (await searchParams)?.return === "concierge";
+  const concierge = (await props?.searchParams)?.return === "concierge";
   const failed = concierge
     ? `${conciergeForgotPath}&error=recovery_session`
     : "/forgot-password?error=recovery_session";

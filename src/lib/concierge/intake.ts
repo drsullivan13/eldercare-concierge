@@ -291,6 +291,73 @@ export function answer(intake: Intake, index: number, given: Answer): Intake {
   });
 }
 
+export type ReviewEdit =
+  | { field: "for_whom" | "where" | "outcome"; value: string }
+  | { field: "when"; value: RequestTiming };
+
+/** Keep answers that would otherwise overwrite a correction in sync with the review. */
+export function revise(intake: Intake, edit: ReviewEdit): Intake {
+  if (!intake.base) return intake;
+  const base = { ...intake.base };
+  let given: Answer;
+  switch (edit.field) {
+    case "for_whom":
+      base.for_whom = edit.value;
+      given = { kind: "for_whom", who: edit.value };
+      break;
+    case "outcome":
+      base.outcome = edit.value;
+      given = { kind: "choice", value: edit.value };
+      break;
+    case "where":
+      Object.assign(base, requestPlace(edit.value));
+      given = { kind: "where", place: edit.value };
+      break;
+    case "when":
+      base.timing = edit.value;
+      given = { kind: "when", timing: edit.value };
+      break;
+  }
+  // The original sentence may still name a person, place or task the family corrected.
+  base.summary = "Harbor will follow up on your request.";
+  base.missing = base.missing.filter(({ field }) => field !== edit.field);
+  const lastSaid = intake.turns.findLastIndex((turn) => turn.kind === "said");
+  const turns = intake.turns.map((turn, index) => {
+    if (index <= lastSaid || turn.kind !== "asked") return turn;
+    if (turn.question.field === edit.field) return { ...turn, answer: given };
+    if (edit.field === "when" && turn.answer?.kind === "how_often") {
+      const day = edit.value.kind === "day" ? edit.value : null;
+      return {
+        ...turn,
+        answer: {
+          ...turn.answer,
+          weekdays: day?.repeat_weekdays ?? [],
+          from: day?.date ?? turn.answer.from,
+        },
+      };
+    }
+    return turn;
+  });
+  return { ...intake, base, turns, submissionId: null };
+}
+
+/** Preserve the complete conversation for Retry, including a reply still being typed. */
+export function readingFailed(intake: Intake): Intake {
+  return {
+    ...intake,
+    waiting: false,
+    plain: "unavailable",
+    timing: briefOf(intake)?.timing ?? intake.timing,
+  };
+}
+
+export function retryReading(intake: Intake): Intake {
+  // Older saved fallbacks contain only the flattened text.
+  return intake.turns.length
+    ? { ...intake, plain: null, waiting: true, submissionId: null }
+    : say(intake);
+}
+
 /**
  * Sets the conversation aside, ready to edit or send. Asking for a person keeps only the family's
  * words; when Harbor could not read them, the answers and timing already given go along too.
@@ -359,7 +426,10 @@ export function intakeBody(
       : chosen;
   return {
     submission_id: submissionId,
-    details: spoken(intake),
+    details:
+      intake.plain === "unavailable"
+        ? inOwnWords(intake, "unavailable").words
+        : spoken(intake),
     for_whom: brief?.for_whom?.trim().slice(0, 80) || null,
     town: brief?.town?.trim().slice(0, 120) || null,
     service_zip: brief?.service_zip || null,
