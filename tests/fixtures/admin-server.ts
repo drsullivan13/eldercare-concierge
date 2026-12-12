@@ -155,10 +155,10 @@ const publicKey = {
   alg: "RS256",
   use: "sig",
 };
-async function newSession(verifiedEmail = true) {
+async function newSession() {
   const now = Math.floor(Date.now() / 1000);
   const sessionId = crypto.randomUUID();
-  const unsigned = `${encode({ alg: "RS256", typ: "JWT", kid })}.${encode({ sub: staffId, email: me.email, email_verified: verifiedEmail, aud: "authenticated", role: "authenticated", iss: `${origin}/auth/v1`, iat: now, exp: now + 86400, session_id: sessionId })}`;
+  const unsigned = `${encode({ alg: "RS256", typ: "JWT", kid })}.${encode({ sub: staffId, email: me.email, email_verified: true, aud: "authenticated", role: "authenticated", iss: `${origin}/auth/v1`, iat: now, exp: now + 86400, session_id: sessionId })}`;
   const signature = await crypto.subtle.sign(
     algorithm,
     keys.privateKey,
@@ -170,10 +170,7 @@ async function newSession(verifiedEmail = true) {
     token_type: "bearer",
     expires_in: 86400,
     expires_at: now + 86400,
-    user: {
-      ...user,
-      email_confirmed_at: verifiedEmail ? user.email_confirmed_at : "",
-    },
+    user,
   };
 }
 let session = await newSession();
@@ -303,39 +300,13 @@ function seeds(): StaffRequestDetail[] {
 
 type Controls = {
   meStatus: number;
-  queueFailures: number;
-  detailFailures: number;
   conflictNext: boolean;
-  delayMs: number;
   role: Member["role"];
-  inviteStatus: number;
-  inviteError: string;
-  inviteEmailed: boolean;
-  acceptStatus: number;
-  acceptError: string;
-  active: boolean;
-  truncatedTitle: boolean;
-  verifiedEmail: boolean;
-  mcpStatus: number;
-  mcpExpired: boolean;
 };
 let controls: Controls = {
   meStatus: 200,
-  queueFailures: 0,
-  detailFailures: 0,
   conflictNext: false,
-  delayMs: 0,
   role: "operator",
-  inviteStatus: 200,
-  inviteError: "Staff invitations are not configured.",
-  inviteEmailed: false,
-  acceptStatus: 200,
-  acceptError: "Sign in with the invited email address.",
-  active: true,
-  truncatedTitle: false,
-  verifiedEmail: true,
-  mcpStatus: 200,
-  mcpExpired: false,
 };
 const defaultControls = { ...controls };
 const staffResource = "https://harbor-booking-api.fly.dev/staff/mcp";
@@ -588,33 +559,18 @@ const server = Bun.serve({
     if (path === "/__admin/records") return json(records);
     if (path === "/__admin/mcp")
       return json({ connections, redirect: lastMcpRedirect });
-    if (path === "/__admin/rotate-session" && req.method === "POST") {
-      retiredAuthorizations.add(`Bearer ${session.access_token}`);
-      session = await newSession(controls.verifiedEmail);
-      return json({ ok: true });
-    }
     if (path === "/__admin/reset" && req.method === "POST") {
-      const input = await req.json();
-      const nextSession = await newSession(input.verifiedEmail !== false);
+      const nextSession = await newSession();
       retiredAuthorizations.add(`Bearer ${session.access_token}`);
       session = nextSession;
-      controls = {
-        ...defaultControls,
-        ...input,
-      };
+      controls = { ...defaultControls };
       members = structuredClone(memberSeeds);
       members[0].role = controls.role;
-      members[0].active = controls.active;
       requests = seeds();
       families = [];
       consents.clear();
       connections = [];
       lastMcpRedirect = null;
-      session.user.email_confirmed_at = controls.verifiedEmail
-        ? user.email_confirmed_at
-        : "";
-      if (controls.truncatedTitle)
-        requests[0].title = requests[0].details.slice(0, 30);
       resetInvites();
       records.length = 0;
       return json({ ok: true });
@@ -622,11 +578,6 @@ const server = Bun.serve({
     if (path === "/__admin/control" && req.method === "POST") {
       Object.assign(controls, await req.json());
       members[0].role = controls.role;
-      members[0].active = controls.active;
-      session.user.email_confirmed_at = controls.verifiedEmail
-        ? user.email_confirmed_at
-        : "";
-      if (!controls.active) consents.clear();
       return json({ ok: true });
     }
     if (path === "/auth/v1/.well-known/jwks.json")
@@ -676,8 +627,6 @@ const server = Bun.serve({
         body.token.length > 4096
       )
         return json({ error: "Invalid staff request." }, 400);
-      if (controls.acceptStatus !== 200)
-        return json({ error: controls.acceptError }, controls.acceptStatus);
       const invite = invites.get(body.token);
       if (!invite)
         return json({ error: "Invalid staff invitation token." }, 400);
@@ -706,16 +655,6 @@ const server = Bun.serve({
     if (path.startsWith("/api/staff/mcp/")) {
       if (controls.meStatus !== 200)
         return json({ error: "Staff unavailable" }, controls.meStatus);
-      if (!controls.verifiedEmail)
-        return json(
-          { error: "Verify your email before connecting Claude." },
-          403,
-        );
-      if (controls.mcpStatus !== 200)
-        return json(
-          { error: "Synthetic agent service unavailable." },
-          controls.mcpStatus,
-        );
       if (path === "/api/staff/mcp/connections" && req.method === "GET")
         return json({ connections });
       const connectionMatch = path.match(
@@ -803,7 +742,6 @@ const server = Bun.serve({
       const consent = consents.get(input.transaction);
       if (
         !consent ||
-        controls.mcpExpired ||
         consent.expires <= Date.now() ||
         consent.authorization !== req.headers.get("authorization") ||
         consent.browser_digest !== input.browser_digest
@@ -906,8 +844,6 @@ const server = Bun.serve({
         !["admin", "operator"].includes(body.role)
       )
         return json({ error: "Invalid staff request." }, 400);
-      if (controls.inviteStatus !== 200)
-        return json({ error: controls.inviteError }, controls.inviteStatus);
       const token = `synthetic-invite-${crypto.randomUUID()}`;
       const expires = Date.now() + 7 * 86400_000;
       invites.set(token, {
@@ -919,7 +855,7 @@ const server = Bun.serve({
       return json({
         invite_url: `${appOrigin}/admin/join?token=${token}`,
         expires_at: new Date(expires).toISOString(),
-        emailed: controls.inviteEmailed,
+        emailed: false,
       });
     }
     if (path === "/api/staff/families" && req.method === "GET")
@@ -932,14 +868,13 @@ const server = Bun.serve({
       )
         return json({ error: "Invalid staff request." }, 400);
       const now = new Date().toISOString();
-      const emailed = body.send_invite && controls.inviteEmailed;
       const family = {
         email: body.email.toLowerCase(),
-        invited_at: emailed ? now : null,
+        invited_at: null,
         created_at: now,
       };
       families = [family, ...families.filter((f) => f.email !== family.email)];
-      return json({ ...family, emailed });
+      return json({ ...family, emailed: false });
     }
     const familyMatch = path.match(/^\/api\/staff\/families\/([^/]+)$/);
     if (familyMatch && req.method === "DELETE") {
@@ -947,12 +882,9 @@ const server = Bun.serve({
       families = families.filter((f) => f.email !== email);
       return new Response(null, { status: 204 });
     }
-    if (controls.delayMs) await Bun.sleep(Math.min(controls.delayMs, 5000));
     if (requestSession !== session)
       return json({ error: "Expired test scenario" }, 401);
     if (path === "/api/staff/requests" && req.method === "GET") {
-      if (controls.queueFailures-- > 0)
-        return json({ error: "Synthetic queue failure" }, 503);
       const search = (url.searchParams.get("q") || "").toLowerCase();
       const assigned = url.searchParams.get("assignee");
       const category = url.searchParams.get("category");
@@ -1036,8 +968,6 @@ const server = Bun.serve({
     const request = requests.find((r) => r.id === match[1]);
     if (!request) return json({ error: "Request not found" }, 404);
     if (req.method === "GET" && !resource) {
-      if (controls.detailFailures-- > 0)
-        return json({ error: "Synthetic detail failure" }, 503);
       return json(detailView(request));
     }
     if (!body) return json({ error: "Body required" }, 400);

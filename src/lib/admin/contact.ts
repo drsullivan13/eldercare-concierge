@@ -1,8 +1,6 @@
 import { categoryLabel, timingText } from "../concierge/requests";
 import type { StaffRequest } from "./api";
 
-export { categoryLabel, timingText };
-
 export function providerBrief(
   request: StaffRequest & { details?: string },
   staffName: string,

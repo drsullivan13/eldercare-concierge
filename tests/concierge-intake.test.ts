@@ -281,6 +281,16 @@ test("choices, budgets and unknowns land where staff will see them", () => {
     label: "Budget",
     value: "Up to $1,500 in total · ask me before spending",
   });
+  const noCap = answer(done, 3, {
+    kind: "budget",
+    amount: null,
+    unit: "total",
+    ask_first: true,
+  });
+  assert.deepEqual(briefOf(noCap)?.facts.at(-1), {
+    label: "Budget",
+    value: "Ask me before spending",
+  });
   const unsure = answer(done, 3, { kind: "unknown" });
   assert.deepEqual(briefOf(unsure)?.staff_todos, [
     "Whether the hospital already placed an order",
@@ -294,48 +304,10 @@ test("choices, budgets and unknowns land where staff will see them", () => {
   });
   assert.equal(briefOf(named)?.for_whom?.length, 80);
   assert.deepEqual(briefOf(named)?.missing, []);
-});
-
-test("an answer reads back as the family's own short line", () => {
-  assert.equal(answerText({ kind: "unknown" }), "I don’t know yet");
   assert.equal(
-    answerText({ kind: "when", timing: doneByNoon }),
-    "Done by 12:00 PM · Mon, Dec 14",
-  );
-  assert.equal(
-    answerText({
-      kind: "how_often",
-      weekdays: ["fri", "mon"],
-      from: "2026-12-11",
-    }),
-    "Every Mon, Fri",
-  );
-  assert.equal(
-    answerText({ kind: "how_often", weekdays: [], from: "2026-12-11" }),
-    "One time",
-  );
-  assert.equal(answerText({ kind: "where", place: " Madison " }), "Madison");
-  assert.equal(
-    answerText({ kind: "for_whom", who: " My parent " }),
+    briefOf(answer(capped, 4, { kind: "for_whom", who: " My parent " }))
+      ?.for_whom,
     "My parent",
-  );
-  assert.equal(
-    answerText({
-      kind: "budget",
-      amount: 200,
-      unit: "month",
-      ask_first: false,
-    }),
-    "Up to $200 per month",
-  );
-  assert.equal(
-    answerText({
-      kind: "budget",
-      amount: null,
-      unit: "total",
-      ask_first: true,
-    }),
-    "Ask me before spending",
   );
 });
 

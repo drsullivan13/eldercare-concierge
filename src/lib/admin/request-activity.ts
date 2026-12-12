@@ -1,5 +1,5 @@
 import type { StaffEvent, StaffMember, StaffRequestDetail } from "./api";
-import { isInternalEvent, noteHeadline } from "./display";
+import { isInternalEvent } from "./display";
 
 type History = Pick<
   StaffRequestDetail,
@@ -114,9 +114,9 @@ export function requestActivity(request: History, members: StaffMember[]) {
   );
   const items: ActivityItem[] = [];
   const notes = request.notes.map((note) => {
-    const { from } = noteHeadline(note);
+    const fromFamily = note.author === "family";
     const internal = note.visibility === "internal";
-    const reply = !internal && from === "family";
+    const reply = !internal && fromFamily;
     items.push({
       key: `note:${note.id}`,
       date: note.created_at,
@@ -126,12 +126,11 @@ export function requestActivity(request: History, members: StaffMember[]) {
           ? "Replied in Harbor"
           : "Posted a message to the family in Harbor",
       body: note.body,
-      actor:
-        from === "family"
-          ? "Family"
-          : field(note.display_name) ||
-            staff.get(note.author_user_id) ||
-            "Harbor staff",
+      actor: fromFamily
+        ? "Family"
+        : field(note.display_name) ||
+          staff.get(note.author_user_id) ||
+          "Harbor staff",
       internal,
       kind: internal ? "note" : reply ? "reply" : "message",
     });

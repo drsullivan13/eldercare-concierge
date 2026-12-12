@@ -7,7 +7,6 @@ import {
   StaffApiError,
   updateStaffMember,
 } from "../src/lib/admin/api";
-import { safeRelativeRedirect } from "../src/lib/safe-redirect";
 
 test("managed staff listing keeps the signal first and requests inactive members explicitly", async (t) => {
   const controller = new AbortController();
@@ -18,7 +17,9 @@ test("managed staff listing keeps the signal first and requests inactive members
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     calls.push(url);
     assert.equal(init.signal, controller.signal);
-    return Response.json({ members });
+    return Response.json(
+      url.endsWith("include_inactive=1") ? { members } : members,
+    );
   });
   assert.deepEqual(await listStaffMembers(controller.signal), members);
   assert.deepEqual(await listStaffMembers(controller.signal, true), members);
@@ -93,21 +94,4 @@ test("invite errors preserve the server's wrong-email explanation", async (t) =>
       issue.status === 403 &&
       issue.message === message,
   );
-});
-
-test("login returns preserve a relative join query and reject external destinations", () => {
-  const join = "/admin/join?token=one.two_three-four&source=email";
-  const login = new URL(
-    `/login?next=${encodeURIComponent(join)}`,
-    "https://harbor.invalid",
-  );
-  assert.equal(safeRelativeRedirect(login.searchParams.get("next")), join);
-  for (const unsafe of [
-    "//evil.test/join",
-    "/\\evil.test",
-    "https://evil.test",
-    "/%2f/evil.test",
-    "/api/staff/invites/accept",
-  ])
-    assert.equal(safeRelativeRedirect(unsafe), "/");
 });

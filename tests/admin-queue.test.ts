@@ -64,6 +64,12 @@ test("Open walks closed-only pages with all filters and reports whole-queue coun
       (suffix) => `/api/staff/requests?${search}${suffix}`,
     ),
   );
+  for (const assignee of ["me", "b2222222-2222-4222-8222-222222222222"]) {
+    const selected = fixture(t, page("open", "new", null));
+    const filters = `category=in_home_care&assignee=${assignee}`;
+    await readQueue(filters, selected.signal);
+    assert.deepEqual(selected.calls, [`/api/staff/requests?${filters}`]);
+  }
 });
 
 test("a long closed run leaves a usable continuation until exhaustion", async (t) => {

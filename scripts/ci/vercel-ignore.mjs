@@ -5,9 +5,6 @@ const nonDeploymentFiles = new Set([
   "AGENTS.md",
   "CONTRIBUTING.md",
   "GLOSSARY.md",
-  "docs/ci-audit/jobs.csv",
-  "docs/ci-audit/runs.csv",
-  "docs/ci-audit/steps.csv",
   ".github/workflows/ci.yml",
   ".github/actions/install-dependencies/action.yml",
 ]);

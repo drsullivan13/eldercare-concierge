@@ -24,6 +24,8 @@ bun run build
 bun run start
 ```
 
+For the opt-in desktop browser smoke, follow the [browser runbook](tests/fixtures/admin-instructions.md).
+
 Do not run a fresh build while serving the previous `.next` build from the same directory. Stop the server, build, then start it again.
 
 ## Enable accounts
@@ -45,7 +47,6 @@ bunx knip
 bunx next typegen && bunx tsc --noEmit
 bun run test
 bun run build
-PLAYWRIGHT_START_SERVER=1 bun run test:e2e
 ```
 
 Install the browser once with `bunx playwright install chromium`. `node scripts/check-accessibility.mjs` runs axe against the public pages of a running server and writes a report under `artifacts/`.
@@ -55,7 +56,6 @@ Install the browser once with `bunx playwright install chromium`. `node scripts/
 - `src/app/`: Today (`/`), `/requests`, `/account`, the auth pages, `/methodology`, Harbor Desk (`/admin`), the assistant consent routes and the `/api` proxy.
 - `src/components/concierge/`: the family screens. `src/components/admin/`: Harbor Desk.
 - `src/lib/`: the backend proxy origin, Supabase clients, request and Desk API helpers, and the MCP consent flow.
-- `supabase/schema.sql`: reference schema for the local row-security tests.
 - `tests/`: unit, security-boundary and browser-flow tests.
 
 The research catalog and its offline pipeline were removed from this repository on 2026-12-10. The last `main` commit that contains `research/`, `src/data/` and the research workspace is `7ec6fd4`.

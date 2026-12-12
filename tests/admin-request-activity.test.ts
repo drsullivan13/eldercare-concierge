@@ -96,6 +96,33 @@ test("internal notes, link clicks and status changes are not contact evidence", 
     result.items.find((i) => i.key === "event:status")?.internal,
     false,
   );
+  const kinds = [
+    ["submitted", false],
+    ["status_changed", false],
+    ["family_note", false],
+    ["family_reply", false],
+    ["appointment_created", false],
+    ["appointment_updated", false],
+    ["provider_contacted", true],
+    ["assigned", true],
+    ["internal_note", true],
+    ["future_event", true],
+    ["", true],
+    ["Submitted", true],
+  ] as const;
+  const projected = requestActivity(
+    {
+      ...empty,
+      events: kinds.map(([kind]) => ({ ...event, id: kind, kind })),
+    },
+    members,
+  );
+  for (const [kind, internal] of kinds)
+    assert.equal(
+      projected.items.find((item) => item.key === `event:${kind}`)?.internal,
+      internal,
+      kind,
+    );
 });
 
 test("uses the newest logged outcome and preserves staff attribution without claiming delivery", () => {

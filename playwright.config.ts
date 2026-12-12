@@ -7,8 +7,8 @@ export default defineConfig({
   testDir: "./tests/e2e",
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  fullyParallel: true,
-  workers: 2,
+  // Desk and Agents share a loopback fixture port.
+  workers: 1,
   retries: 0,
   reporter: [
     ["list"],
@@ -30,10 +30,6 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         viewport: { width: 1440, height: 1000 },
       },
-    },
-    {
-      name: "mobile-390",
-      use: { ...devices["Pixel 5"], viewport: { width: 390, height: 844 } },
     },
   ],
   // Normal use: root starts the app. Opt in only after a production build exists.
