@@ -105,8 +105,8 @@ function RequestRow({
     >
       <span className={styles.rowTop}>
         <span className={styles.family}>{family}</span>
-        <time dateTime={request.created_at}>
-          {relativeTime(request.created_at)}
+        <time dateTime={request.last_activity_at}>
+          {relativeTime(request.last_activity_at)}
         </time>
       </span>
       <span className={styles.title}>{title}</span>
@@ -143,6 +143,25 @@ type QueueResult = {
 
 type QueueAction = "refresh" | "more" | "poll";
 
+// The queue and detail are siblings. Only a mounted detail subscribes, and
+// only completed queue snapshots can signal a change.
+const queueListeners = new Set<(rows: StaffRequest[]) => void>();
+
+export function useQueueActivity(id: string) {
+  const [activity, setActivity] = useState<string>();
+  useEffect(() => {
+    function observe(rows: StaffRequest[]) {
+      const row = rows.find((request) => request.id === id);
+      if (row) setActivity(row.last_activity_at);
+    }
+    queueListeners.add(observe);
+    return () => {
+      queueListeners.delete(observe);
+    };
+  }, [id]);
+  return activity;
+}
+
 function useQueue(
   search: string,
   refreshKey: number,
@@ -175,6 +194,7 @@ function useQueue(
           stale: more && last?.stale,
         }));
         onCounts(next.status_counts);
+        for (const observe of queueListeners) observe(next.requests);
       } catch (error) {
         if (signal.aborted) return;
         if (data) {

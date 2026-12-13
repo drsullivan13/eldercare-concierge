@@ -36,6 +36,7 @@ import {
   staffStatusLabels,
 } from "./common";
 import { BriefCard } from "./brief";
+import { useQueueActivity } from "./queue";
 import { useAdmin } from "./shell";
 import { RequestRail } from "./rail";
 import { requestDisplayTitle } from "@/lib/admin/display";
@@ -74,6 +75,9 @@ function RequestWorkspace({ id }: { id: string }) {
   const readPromise = useRef<Promise<void> | null>(null);
   const active = useRef(true);
   const writePending = useRef(false);
+  const queueActivity = useQueueActivity(id);
+  const detailActivity = request?.last_activity_at;
+  const refreshedActivity = useRef<string | null>(null);
 
   const reload = useCallback(() => {
     readController.current?.abort();
@@ -115,7 +119,24 @@ function RequestWorkspace({ id }: { id: string }) {
     };
   }, [reload]);
 
+  useEffect(() => {
+    // Let an initial read or local edit finish first. A failed refresh keeps
+    // the last detail and its Retry button instead of starting a retry loop.
+    if (
+      loading ||
+      saving ||
+      !queueActivity ||
+      !detailActivity ||
+      queueActivity === refreshedActivity.current ||
+      Date.parse(queueActivity) <= Date.parse(detailActivity)
+    )
+      return;
+    refreshedActivity.current = queueActivity;
+    void reload().catch(() => undefined);
+  }, [queueActivity, detailActivity, loading, saving, reload]);
+
   const changed = useCallback(async () => {
+    setLoading(true);
     refreshQueue();
     await reload();
   }, [refreshQueue, reload]);
