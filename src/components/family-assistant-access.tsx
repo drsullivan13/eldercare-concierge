@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { ACCOUNTS_ENABLED } from "@/lib/features";
 import styles from "./account-settings.module.css";
 import shared from "./concierge/concierge.module.css";
 
@@ -29,7 +28,7 @@ export function FamilyAssistantAccess({
 }) {
   const [assistants, setAssistants] = useState<Assistant[] | null>(null);
   const [operation, setOperation] = useState<"loading" | Assistant | null>(
-    ACCOUNTS_ENABLED ? "loading" : null,
+    "loading",
   );
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -37,11 +36,11 @@ export function FamilyAssistantAccess({
   const inFlight = useRef(false);
   const version = useRef(0);
   const busy = operation !== null;
-  const unavailable = busy || disabled || !ACCOUNTS_ENABLED;
+  const unavailable = busy || disabled;
 
   const request = useCallback(
     async (assistant?: Assistant) => {
-      if (inFlight.current || !ACCOUNTS_ENABLED) return;
+      if (inFlight.current) return;
       inFlight.current = true;
       const current = ++version.current;
       setOperation(assistant ?? "loading");
@@ -152,11 +151,6 @@ export function FamilyAssistantAccess({
         Choose which assistants can use your Harbor account. You can reconnect
         an assistant later.
       </p>
-      {!ACCOUNTS_ENABLED && (
-        <p className={shared.muted}>
-          Assistant access is unavailable in this build.
-        </p>
-      )}
       {operation === "loading" && (
         <p role="status" className={shared.muted}>
           Loading assistant access…
@@ -215,16 +209,14 @@ export function FamilyAssistantAccess({
           </Link>
         </p>
       )}
-      {ACCOUNTS_ENABLED && (
-        <button
-          type="button"
-          className={shared.secondary}
-          disabled={unavailable}
-          onClick={() => void request()}
-        >
-          {assistants === null ? "Retry assistant access" : "Refresh access"}
-        </button>
-      )}
+      <button
+        type="button"
+        className={shared.secondary}
+        disabled={unavailable}
+        onClick={() => void request()}
+      >
+        {assistants === null ? "Retry assistant access" : "Refresh access"}
+      </button>
     </section>
   );
 }

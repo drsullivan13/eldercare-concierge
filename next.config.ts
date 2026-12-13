@@ -24,4 +24,15 @@ const nextConfig: NextConfig = {
     ];
   },
 };
-export default nextConfig;
+
+export default function config() {
+  if (
+    !process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+    !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim()
+  ) {
+    throw new Error(
+      "Harbor requires NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY. For local development, use the fixture values in .env.example.",
+    );
+  }
+  return nextConfig;
+}

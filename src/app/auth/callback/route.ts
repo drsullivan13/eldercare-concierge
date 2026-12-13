@@ -1,7 +1,6 @@
 import { NextRequest } from "next/server";
-import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 import { safeRelativeRedirect } from "@/lib/safe-redirect";
-import { ACCOUNTS_ENABLED } from "@/lib/features";
 import {
   conciergeForgotPath,
   conciergeRecoveryPath,
@@ -10,12 +9,8 @@ import {
 export async function GET(request: NextRequest) {
   const headers = new Headers({ "Cache-Control": "private, no-store" });
   const next = safeRelativeRedirect(request.nextUrl.searchParams.get("next"));
-  if (!ACCOUNTS_ENABLED) {
-    headers.set("Location", "/");
-    return new Response(null, { status: 303, headers });
-  }
   const code = request.nextUrl.searchParams.get("code");
-  if (code && isSupabaseConfigured()) {
+  if (code) {
     try {
       const client = await createClient(headers);
       const { error } = await client.auth.exchangeCodeForSession(code);

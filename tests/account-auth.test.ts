@@ -4,12 +4,12 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { chromium, expect, type Page } from "@playwright/test";
 import { NextRequest } from "next/server";
+import config from "../next.config";
 import { chromiumLaunchOptions } from "../scripts/lib/chromium.mjs";
 
 const require = createRequire(resolve("package.json"));
 const { build } = createRequire(require.resolve("tsx/package.json"))("esbuild");
 const publicEnv = {
-  "process.env.NEXT_PUBLIC_ENABLE_ACCOUNTS": '"true"',
   "process.env.NEXT_PUBLIC_SUPABASE_URL": '"https://auth.harbor.test"',
   "process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": '"public-test-key"',
 };
@@ -151,7 +151,6 @@ async function mount(
   page: Page,
   mode: "login" | "signup" | "forgot" | "reset" | "account",
   next = "/account",
-  enabled = true,
 ) {
   const bundle = await build({
     stdin: {
@@ -181,9 +180,6 @@ async function mount(
     define: {
       ...publicEnv,
       "process.env.NODE_ENV": '"production"',
-      "process.env.NEXT_PUBLIC_ENABLE_ACCOUNTS": JSON.stringify(
-        String(enabled),
-      ),
     },
     plugins: [mocks()],
   });
@@ -304,13 +300,18 @@ test("login and signup preserve safe destinations and generic errors", async () 
         "If this address needs confirmation",
       );
     }
-    await mount(page, "login", "/account", false);
-    await expect(
-      page.getByRole("button", { name: "Log in", exact: true }),
-    ).toBeDisabled();
-    await expect(
-      page.getByText("Account access is temporarily unavailable."),
-    ).toBeVisible();
+    await mount(page, "login", "/requests");
+    const login = page.getByRole("button", { name: "Log in", exact: true });
+    await expect(login).toBeEnabled();
+    await page.getByLabel("Email address").fill("family@example.test");
+    await page.getByLabel("Password", { exact: true }).fill("test-password");
+    await page.evaluate(() => {
+      window.__accountTest.throwRequest = true;
+    });
+    await login.click();
+    await expect(page.getByRole("alert")).toContainText("try again");
+    await expect(login).toBeEnabled();
+    assert.deepEqual(await page.evaluate(() => window.__accountTest.paths), []);
   } finally {
     await browser.close();
   }
@@ -483,11 +484,7 @@ declare global {
   var __authServer: ServerHarness;
 }
 
-async function serverModule(
-  flag = "true",
-  url = publicEnv["process.env.NEXT_PUBLIC_SUPABASE_URL"],
-  key = publicEnv["process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"],
-) {
+async function serverModule() {
   globalThis.__authServer = {
     method: "recovery",
     user: { id: "family-user", email: "family@example.test" },
@@ -509,7 +506,6 @@ async function serverModule(
         export { default as signup } from "./src/app/signup/page";
         export { default as join } from "./src/app/admin/join/page";
         export { GET } from "./src/app/auth/callback/route";
-        export { ACCOUNTS_ENABLED as enabled } from "./src/lib/features";
       `,
     },
     bundle: true,
@@ -521,12 +517,7 @@ async function serverModule(
     tsconfig: "tsconfig.json",
     packages: "external",
     loader: { ".css": "empty", ".module.css": "empty" },
-    define: {
-      ...publicEnv,
-      "process.env.NEXT_PUBLIC_ENABLE_ACCOUNTS": JSON.stringify(flag),
-      "process.env.NEXT_PUBLIC_SUPABASE_URL": url,
-      "process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": key,
-    },
+    define: publicEnv,
     plugins: [mocks(true)],
   });
   const loaded = { exports: {} };
@@ -536,7 +527,6 @@ async function serverModule(
     loaded.exports,
   );
   return loaded.exports as {
-    enabled: boolean;
     account(): Promise<{
       props: {
         children: { props: { children: { props: { email: string } }[] } };
@@ -545,7 +535,9 @@ async function serverModule(
     reset(options?: {
       searchParams: Promise<{ return?: string }>;
     }): Promise<{ props: { userId: string; next?: string } }>;
-    forgot(options: { searchParams: Promise<object> }): Promise<unknown>;
+    forgot(options: {
+      searchParams: Promise<object>;
+    }): Promise<{ props: { mode: string } }>;
     login(options: {
       searchParams: Promise<object>;
     }): Promise<{ props: { next: string } }>;
@@ -561,7 +553,7 @@ async function serverModule(
   };
 }
 
-test("account and reset routes require verified users and a complete enabled configuration", async () => {
+test("account and reset routes require verified users while sign-in and recovery stay public", async () => {
   const routes = await serverModule();
   assert.equal((await routes.reset()).props.userId, "family-user");
   globalThis.__authServer.method = "password";
@@ -619,26 +611,36 @@ test("account and reset routes require verified users and a complete enabled con
     ).props.next,
     "/account",
   );
-  for (const disabled of [
-    await serverModule("false"),
-    await serverModule("true", '""'),
-    await serverModule("true", undefined, '""'),
-  ]) {
-    assert.equal(disabled.enabled, false);
-    await assert.rejects(disabled.account(), /^Error: REDIRECT \/$/);
-    await assert.rejects(disabled.reset(), /^Error: REDIRECT \/$/);
-    await assert.rejects(
-      disabled.login({ searchParams: Promise.resolve({}) }),
-      /^Error: REDIRECT \/$/,
-    );
-    await assert.rejects(
-      disabled.signup({ searchParams: Promise.resolve({}) }),
-      /^Error: REDIRECT \/$/,
-    );
-    await assert.rejects(
-      disabled.forgot({ searchParams: Promise.resolve({}) }),
-      /^Error: REDIRECT \/$/,
-    );
+  assert.equal(
+    (await routes.forgot({ searchParams: Promise.resolve({}) })).props.mode,
+    "forgot",
+  );
+});
+
+test("Next.js requires both public Supabase settings before building", () => {
+  const saved = process.env;
+  try {
+    process.env = {
+      ...saved,
+      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:43129",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "admin-e2e-public-dummy",
+    };
+    assert.doesNotThrow(config);
+    const message =
+      /Harbor requires NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY/;
+    for (const key of [
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    ]) {
+      const value = process.env[key];
+      delete process.env[key];
+      assert.throws(config, message);
+      process.env[key] = " ";
+      assert.throws(config, message);
+      process.env[key] = value;
+    }
+  } finally {
+    process.env = saved;
   }
 });
 

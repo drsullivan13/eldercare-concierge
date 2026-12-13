@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 test.skip(
   process.env.HARBOR_PLAYWRIGHT_CONCIERGE_LOCAL !== "1",
-  "Requires the production concierge build with accounts enabled.",
+  "Requires a local production build with synthetic auth.",
 );
 
 test.beforeEach(async ({ baseURL }) => {
