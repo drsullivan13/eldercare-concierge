@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlertDialog,
+  AlertDialogBackdrop,
   AlertDialogClose,
   AlertDialogContent,
   AlertDialogDescription,
@@ -19,9 +20,15 @@ import {
   staffMcpResource,
   type StaffConnection,
 } from "@/lib/admin/api";
-import dialog from "./dialogs.module.css";
-import team from "./team.module.css";
-import styles from "./agents.module.css";
+import {
+  card,
+  cn,
+  field,
+  focusRing,
+  groupLabel,
+  outline,
+  primary,
+} from "./ui/kit";
 
 const setupSteps = [
   "In Claude, choose Customize → Connectors → Add → Add custom connector.",
@@ -76,11 +83,14 @@ function ReadOnlyRoutines() {
   }
 
   return (
-    <section aria-labelledby="agents-routines" className={styles.panel}>
-      <div className={dialog.sectionHeader}>
-        <h2 id="agents-routines">Read-only routines</h2>
-      </div>
-      <p className={dialog.muted}>
+    <section
+      aria-labelledby="agents-routines"
+      className={cn(card, "min-w-0 p-4 sm:p-5")}
+    >
+      <h2 id="agents-routines" className={groupLabel}>
+        Read-only routines
+      </h2>
+      <p className="mt-2 text-muted-foreground">
         Preview a prompt or copy it into Claude or a Duet routine. Copying
         doesn’t run anything or change permissions.
       </p>
@@ -88,9 +98,15 @@ function ReadOnlyRoutines() {
         const prompt = `${task}\n\n${readOnlyInstructions}`;
         const open = expanded === title;
         return (
-          <div className={styles.routine} key={title}>
+          <div
+            className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 not-first-of-type:border-t not-first-of-type:border-border not-first-of-type:pt-3"
+            key={title}
+          >
             <Button
-              className={styles.preview}
+              className={cn(
+                focusRing,
+                "flex min-h-11 min-w-0 cursor-pointer items-center gap-1.5 rounded-md text-left font-semibold wrap-anywhere hover:text-muted-foreground aria-expanded:[&>svg]:rotate-180 sm:min-h-8 [&>svg]:shrink-0",
+              )}
               aria-expanded={open}
               onClick={() => {
                 setFeedback(undefined);
@@ -101,19 +117,22 @@ function ReadOnlyRoutines() {
               {title}
             </Button>
             <Button
-              className={dialog.secondary}
+              className={cn(outline, "min-h-11 sm:min-h-0")}
               aria-label={`Copy prompt for ${title}`}
               onClick={() => copyPrompt(title, prompt)}
             >
               Copy prompt
             </Button>
-            <p role="status" className={styles.copyStatus}>
+            <p
+              role="status"
+              className="col-span-full text-muted-foreground not-empty:mt-1.5"
+            >
               {feedback?.title === title && feedback.message}
             </p>
             {open && (
               <Textarea
                 aria-label={`${title} prompt`}
-                className={dialog.input}
+                className={cn(field, "col-span-full mt-2 resize-y")}
                 readOnly
                 rows={6}
                 value={prompt}
@@ -183,12 +202,18 @@ function RevokeDialog({
         if (!open && !saving.current) onClose();
       }}
     >
-      <AlertDialogContent className={dialog.dialog}>
-        <header className={dialog.header}>
-          <AlertDialogTitle className={dialog.title}>
+      <AlertDialogBackdrop className="fixed inset-0 z-50 bg-primary/35" />
+      <AlertDialogContent
+        className={cn(
+          card,
+          "fixed inset-0 z-50 m-auto grid h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg gap-4 overflow-y-auto p-5 text-[13px] text-foreground sm:p-6",
+        )}
+      >
+        <header className="grid gap-1.5">
+          <AlertDialogTitle className="text-lg font-semibold wrap-anywhere">
             Revoke {connection.client_name} access?
           </AlertDialogTitle>
-          <AlertDialogDescription className={dialog.muted}>
+          <AlertDialogDescription className="text-muted-foreground">
             This connection’s access and refresh credentials will stop working
             on the next request. It does not stop a request already in progress
             or erase data already read. Also disconnect in Claude and pause any
@@ -196,18 +221,19 @@ function RevokeDialog({
           </AlertDialogDescription>
         </header>
         {error && (
-          <div className={dialog.fields}>
-            <p className={dialog.error} role="alert">
-              {error}
-            </p>
-          </div>
+          <p className="wrap-anywhere text-destructive" role="alert">
+            {error}
+          </p>
         )}
-        <footer className={dialog.footer}>
-          <AlertDialogClose className={dialog.secondary} disabled={pending}>
+        <footer className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
+          <AlertDialogClose
+            className={cn(outline, "min-h-11 sm:min-h-0")}
+            disabled={pending}
+          >
             Cancel
           </AlertDialogClose>
           <Button
-            className={dialog.primary}
+            className={cn(primary, "min-h-11 sm:min-h-0")}
             disabled={pending}
             onClick={revoke}
           >
@@ -254,14 +280,16 @@ export function AdminAgents() {
   }
 
   return (
-    <section className={`${team.team} ${styles.workspace}`}>
-      <header className={team.header}>
-        <div>
-          <h1>Agents</h1>
-          <p>Connect Claude to Harbor Desk with your own staff access.</p>
+    <section className="mx-auto grid w-full min-w-0 max-w-[940px] gap-5 px-4 py-6 text-[13px] text-foreground sm:px-8 sm:py-8">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="grid min-w-0 gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Agents</h1>
+          <p className="text-muted-foreground">
+            Connect Claude to Harbor Desk with your own staff access.
+          </p>
         </div>
         <Button
-          className={dialog.primary}
+          className={cn(primary, "min-h-11 sm:min-h-0")}
           render={
             <a
               href="https://claude.ai/customize/connectors"
@@ -273,52 +301,63 @@ export function AdminAgents() {
           Connect Claude Duet
         </Button>
       </header>
-      <section aria-labelledby="agents-setup" className={styles.panel}>
-        <div className={dialog.sectionHeader}>
-          <h2 id="agents-setup">Set up Claude</h2>
-        </div>
-        <div className={styles.copyRow}>
-          <label className={team.identity}>
-            <strong>Harbor Desk connector URL</strong>
+      <section
+        aria-labelledby="agents-setup"
+        className={cn(card, "grid min-w-0 gap-3 p-4 sm:p-5")}
+      >
+        <h2 id="agents-setup" className={groupLabel}>
+          Set up Claude
+        </h2>
+        <div className="flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:items-end">
+          <label className="grid w-full min-w-0 flex-1 gap-1.5">
+            <strong className="font-medium">Harbor Desk connector URL</strong>
             <Input
-              className={dialog.input}
+              className={cn(field, "min-h-11 sm:min-h-8")}
               readOnly
               value={staffMcpResource}
               onFocus={(event) => event.currentTarget.select()}
             />
           </label>
-          <Button className={dialog.secondary} onClick={copyUrl}>
+          <Button
+            className={cn(outline, "min-h-11 sm:min-h-0")}
+            onClick={copyUrl}
+          >
             Copy URL
           </Button>
         </div>
-        <p role="status" className={styles.copyStatus}>
+        <p role="status" className="text-muted-foreground empty:-mt-3">
           {copyStatus}
         </p>
-        <ol className={styles.steps}>
+        <ol className="grid list-decimal gap-1.5 ps-5 text-foreground">
           {setupSteps.map((step) => (
             <li key={step}>{step}</li>
           ))}
         </ol>
-        <p className={dialog.muted}>
+        <p className="text-muted-foreground">
           On Team or Enterprise, an owner adds Harbor Desk under Organization
           settings → Connectors first. Each staff member then connects
           separately.
         </p>
       </section>
       <ReadOnlyRoutines />
-      <section aria-labelledby="agents-connections">
-        <div className={dialog.sectionHeader}>
-          <h2 id="agents-connections">Connected agents</h2>
-        </div>
-        <p className={team.hint}>
+      <section
+        aria-labelledby="agents-connections"
+        className={cn(card, "min-w-0 p-4 sm:p-5")}
+      >
+        <h2 id="agents-connections" className={groupLabel}>
+          Connected agents
+        </h2>
+        <p className="mt-2 text-muted-foreground">
           Revoke here to stop future Harbor access, then disconnect Harbor Desk
           in Claude and pause any Duet routines you no longer want.
         </p>
         {loadError ? (
-          <div className={team.error}>
-            <p role="alert">{loadError}</p>
+          <div className="mt-3 grid justify-items-start gap-3 border-t border-border pt-3">
+            <p className="wrap-anywhere text-destructive" role="alert">
+              {loadError}
+            </p>
             <Button
-              className={dialog.secondary}
+              className={outline}
               onClick={() => {
                 setLoadError("");
                 setRetry((value) => value + 1);
@@ -328,13 +367,23 @@ export function AdminAgents() {
             </Button>
           </div>
         ) : !connections ? (
-          <p role="status">Loading connections…</p>
+          <p className="mt-3 text-muted-foreground" role="status">
+            Loading connections…
+          </p>
         ) : connections.length ? (
-          <ul className={team.members} aria-label="Your connected agents">
+          <ul
+            className="mt-3 divide-y divide-border border-t border-border"
+            aria-label="Your connected agents"
+          >
             {connections.map((connection) => (
-              <li className={team.member} key={connection.id}>
-                <div className={team.identity}>
-                  <strong>{connection.client_name}</strong>
+              <li
+                className="flex flex-col items-start gap-3 py-3 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                key={connection.id}
+              >
+                <div className="grid min-w-0 gap-1 wrap-anywhere text-muted-foreground">
+                  <strong className="font-semibold text-foreground">
+                    {connection.client_name}
+                  </strong>
                   <span>
                     Connected: <ConnectionTime value={connection.created_at} />
                   </span>
@@ -344,13 +393,22 @@ export function AdminAgents() {
                   <span>Last used: Not available</span>
                   <span>
                     Background access:{" "}
-                    {connection.scopes.includes("offline_access")
-                      ? "On until expiry"
-                      : "Off"}
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-xs font-medium",
+                        connection.scopes.includes("offline_access")
+                          ? "bg-tone-blue-bg text-tone-blue-fg"
+                          : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      {connection.scopes.includes("offline_access")
+                        ? "On until expiry"
+                        : "Off"}
+                    </span>
                   </span>
                 </div>
                 <Button
-                  className={dialog.secondary}
+                  className={cn(outline, "min-h-11 sm:min-h-0")}
                   aria-label={`Revoke ${connection.client_name} access`}
                   onClick={() => setRevoking(connection)}
                 >
@@ -360,7 +418,9 @@ export function AdminAgents() {
             ))}
           </ul>
         ) : (
-          <p>No connected agents. Set up Claude above to connect.</p>
+          <p className="mt-3 text-muted-foreground">
+            No connected agents. Set up Claude above to connect.
+          </p>
         )}
       </section>
       {revoking && (

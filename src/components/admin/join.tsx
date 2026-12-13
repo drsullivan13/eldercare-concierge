@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@ui-sdk/react/button";
 import { acceptStaffInvite } from "@/lib/admin/api";
 import { ConciergeSignOut } from "@/components/concierge/sign-out";
-import dialog from "./dialogs.module.css";
-import styles from "./join.module.css";
+import { card, cn, groupLabel, outline, primary } from "./ui/kit";
 
 export function AdminJoin({
   token,
@@ -43,40 +42,48 @@ export function AdminJoin({
     }
   }
   return (
-    <main className={styles.page}>
-      <section className={styles.card}>
-        <div className={styles.wordmark}>
-          Harbor <span>Desk</span>
-        </div>
-        <h1>Join the Harbor staff desk</h1>
+    <main className="grid min-h-dvh place-items-center bg-background p-4 text-[13px]/5 text-foreground sm:p-6">
+      <section
+        className={cn(
+          card,
+          "w-full min-w-0 max-w-[460px] p-6 [overflow-wrap:anywhere] sm:p-8",
+        )}
+      >
+        <div className={cn(groupLabel, "mb-5")}>Harbor Desk</div>
+        <h1 className="mb-3 text-2xl/tight font-semibold tracking-tight">
+          Join the Harbor staff desk
+        </h1>
         {token && (
-          <p>
+          <p className="mb-4 text-muted-foreground">
             Signed in as{" "}
             <strong>{email || "an account without an email address"}</strong>.
             Accept this invitation to open the staff workspace.
           </p>
         )}
         {error && (
-          <p role="alert" className={styles.error}>
+          <p
+            role="alert"
+            className="mb-4 rounded-lg bg-destructive/5 px-3 py-2 text-destructive"
+          >
             {error}
           </p>
         )}
         {token && (
-          <div className={styles.actions}>
+          <div className="grid gap-3">
             <Button
-              className={dialog.primary}
+              className={cn(primary, "h-11")}
               disabled={pending}
               onClick={accept}
             >
               {pending ? "Accepting…" : "Accept invitation"}
             </Button>
-            <p className={styles.hint}>
+            <p className="text-muted-foreground">
               Invited at a different email? Sign out and use that account.
             </p>
             <ConciergeSignOut
               returnTo={loginHref}
               disabled={pending}
-              className={dialog.secondary}
+              className={cn(outline, "h-11 justify-center hover:bg-muted")}
             />
           </div>
         )}

@@ -20,7 +20,9 @@ export default async function AdminLayout({
   const me = await staffGate();
   if (!me) return <AdminUnavailable className={geist.className} />;
   return (
-    <div className={geist.className}>
+    <div
+      className={`${geist.className} [--admin-card:var(--card)] [--admin-line:var(--border)] [--admin-marine:var(--primary)] [--admin-muted:var(--muted-foreground)] [--admin-text:var(--foreground)] [--admin-workspace:var(--background)]`}
+    >
       <AdminShell me={me}>{children}</AdminShell>
     </div>
   );
