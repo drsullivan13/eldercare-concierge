@@ -60,7 +60,7 @@ test("a family reply refreshes open details once without losing the staff draft"
     status: "new",
     category: "in_home_care",
     timing: { kind: "asap" },
-    family: { name: "Morgan" },
+    family: { name: "Morgan", other_requests: [] },
     created_at: created,
     last_activity_at: created,
   };
@@ -75,7 +75,14 @@ test("a family reply refreshes open details once without losing the staff draft"
   await page.route("**/api/staff/requests/one", (route) => {
     reads++;
     return route.fulfill({
-      json: { ...row, details: row.title, notes, events: [], appointments: [] },
+      json: {
+        ...row,
+        details: row.title,
+        notes,
+        events: [],
+        appointments: [],
+        providers: [],
+      },
     });
   });
   await page.clock.install({ time: new Date("2026-12-07T12:00:00Z") });
