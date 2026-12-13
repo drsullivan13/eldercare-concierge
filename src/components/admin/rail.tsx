@@ -4,11 +4,21 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@ui-sdk/react/dialog";
+import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { Copy, Mail, MessageSquare, Phone, Globe } from "lucide-react";
 import type { StaffProvider, StaffRequestDetail } from "@/lib/admin/api";
 import {
   providerBrief,
+  type ProviderDraft,
   telHref,
   smsHref,
   mailtoHref,
@@ -18,6 +28,7 @@ import { requestDisplayTitle } from "@/lib/admin/display";
 import { Avatar, Status } from "./common";
 import { OutreachDialog } from "./outreach";
 import { Appointments } from "./appointments";
+import dialog from "./dialogs.module.css";
 import styles from "./rail.module.css";
 
 function websiteHref(value?: string | null) {
@@ -45,9 +56,12 @@ export function RequestRail({
   const [outreach, setOutreach] = useState<{
     provider?: StaffProvider;
     channel: "call" | "text" | "email" | "website";
+    review?: boolean;
+    draft?: ProviderDraft;
   } | null>(null);
   const name = request.family.name?.trim() || request.family.email || "Family";
-  const brief = providerBrief(request, staffName);
+  // The manual phone entry in OutreachDialog builds its SMS from this request.
+  const reviewedRequest = { ...request, providerDraft: outreach?.draft };
   const choice = request.provider_choice;
   const availableProviders = request.providers ?? [];
   const chosen = availableProviders.find((provider) =>
@@ -256,11 +270,12 @@ export function RequestRail({
                     {provider.phone && smsHref(provider.phone) && (
                       <Button
                         className={styles.action}
-                        render={
-                          <a href={smsHref(provider.phone, brief.body)} />
-                        }
                         onClick={() =>
-                          setOutreach({ provider, channel: "text" })
+                          setOutreach({
+                            provider,
+                            channel: "text",
+                            review: true,
+                          })
                         }
                       >
                         <MessageSquare size={13} aria-hidden="true" />
@@ -269,11 +284,12 @@ export function RequestRail({
                     )}
                     <Button
                       className={styles.action}
-                      render={
-                        <a href={mailtoHref(brief.subject, brief.body)} />
-                      }
                       onClick={() =>
-                        setOutreach({ provider, channel: "email" })
+                        setOutreach({
+                          provider,
+                          channel: "email",
+                          review: true,
+                        })
                       }
                     >
                       <Mail size={13} aria-hidden="true" />
@@ -307,23 +323,129 @@ export function RequestRail({
         )}
         <Button
           className={styles.another}
-          onClick={() => setOutreach({ channel: "call" })}
+          onClick={() => setOutreach({ channel: "call", review: true })}
         >
           Contact another provider
         </Button>
       </section>
       <Appointments request={request} onChanged={onChanged} />
-      {outreach && (
-        <OutreachDialog
-          key={`${request.id}:${outreach.provider?.id ?? "other"}`}
+      {outreach?.review ? (
+        <DraftReview
           request={request}
           staffName={staffName}
           provider={outreach.provider}
-          channel={outreach.channel}
+          email={outreach.channel === "email"}
           onClose={() => setOutreach(null)}
-          onChanged={onChanged}
+          onContinue={(draft) =>
+            setOutreach({
+              ...outreach,
+              review: false,
+              draft: outreach.provider ? undefined : draft,
+            })
+          }
         />
+      ) : (
+        outreach && (
+          <OutreachDialog
+            key={`${request.id}:${outreach.provider?.id ?? "other"}`}
+            request={reviewedRequest}
+            staffName={staffName}
+            provider={outreach.provider}
+            channel={outreach.channel}
+            onClose={() => setOutreach(null)}
+            onChanged={onChanged}
+          />
+        )
       )}
     </aside>
+  );
+}
+
+function DraftReview({
+  request,
+  staffName,
+  provider,
+  email,
+  onClose,
+  onContinue,
+}: {
+  request: StaffRequestDetail;
+  staffName: string;
+  provider?: StaffProvider;
+  email: boolean;
+  onClose: () => void;
+  onContinue: (draft: ProviderDraft) => void;
+}) {
+  const [detail, setDetail] = useState("");
+  const [confirmedOutcome, setConfirmedOutcome] = useState<string>();
+  const outcome = request.brief?.outcome?.trim();
+  const providerDraft = { detail, confirmedOutcome };
+  const brief = providerBrief({ ...request, providerDraft }, staffName);
+  const href = email
+    ? mailtoHref(brief.subject, brief.body)
+    : smsHref(provider?.phone ?? "", brief.body);
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className={dialog.dialog}>
+        <header className={dialog.header}>
+          <DialogTitle className={dialog.title}>
+            Review provider draft
+          </DialogTitle>
+          <DialogDescription className={dialog.muted}>
+            {provider?.name ?? "Another provider"}
+            {!email && provider?.phone && ` · ${phoneText(provider.phone)}`}
+            <br />
+            Share only what this provider needs.
+          </DialogDescription>
+        </header>
+        <div className={dialog.fields} style={{ overflowWrap: "anywhere" }}>
+          {email && <strong>{brief.subject}</strong>}
+          <div style={{ whiteSpace: "pre-wrap" }}>{brief.body}</div>
+          {outcome && (
+            <label className={dialog.checkLabel}>
+              <Checkbox
+                className={dialog.checkbox}
+                checked={confirmedOutcome === outcome}
+                onCheckedChange={(checked) =>
+                  setConfirmedOutcome(checked === true ? outcome : undefined)
+                }
+              >
+                <CheckboxIndicator aria-hidden="true">✓</CheckboxIndicator>
+              </Checkbox>
+              Include reviewed outcome: {outcome}
+            </label>
+          )}
+          <label className={dialog.field}>
+            Add detail
+            <Textarea
+              className={dialog.input}
+              rows={2}
+              value={detail}
+              onValueChange={setDetail}
+            />
+          </label>
+        </div>
+        <footer className={dialog.footer}>
+          <DialogClose className={dialog.secondary}>Cancel</DialogClose>
+          <Button
+            className={dialog.primary}
+            render={provider ? <a href={href} /> : undefined}
+            onClick={() => onContinue(providerDraft)}
+          >
+            {provider
+              ? email
+                ? "Open email"
+                : "Open text"
+              : "Continue to contact details"}
+          </Button>
+        </footer>
+      </DialogContent>
+    </Dialog>
   );
 }
