@@ -1,5 +1,7 @@
 # Harbor
 
+**This repository is retired.** Harbor's website and Desk now live in [`drsullivan13/harbor`, under `apps/web`](https://github.com/drsullivan13/harbor/tree/main/apps/web). Open new issues and pull requests in the monorepo. The notes below describe this historical checkout.
+
 The website for Harbor, an elder-care concierge in North Jersey. Families tell Harbor what they need on **Today**, follow it under **Your requests**, and manage their **Account**. Harbor staff work requests in **Harbor Desk** at `/admin`.
 
 Every `/api` request goes to the Harbor backend ([harbor-backend](https://github.com/drsullivan13/harbor-backend)) through one proxy, `src/app/api/[...path]/route.ts`. The API, workers, catalog, notifications and production migrations live there. This repository holds no Supabase functions, workers or production SQL.
