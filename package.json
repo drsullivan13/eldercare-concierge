@@ -14,19 +14,23 @@
     "hooks:install": "lefthook install"
   },
   "dependencies": {
+    "@keyline-icons/react": "2.9.0",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.119.0",
-    "@ui-sdk/core": "0.1.0-beta.1",
-    "@ui-sdk/react": "0.1.0-beta.1",
-    "lucide-react": "1.72.0",
+    "@ui-sdk/core": "0.1.0-beta.2",
+    "@ui-sdk/react": "0.1.0-beta.2",
+    "clsx": "2.1.1",
+    "lucide-react": "1.73.0",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "tailwind-merge": "3.6.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
     "@playwright/test": "1.65.0",
+    "@tailwindcss/postcss": "4.3.5",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -39,6 +43,7 @@
     "oxlint": "1.94.0",
     "playwright": "1.65.0",
     "prettier": "3.10.0",
+    "tailwindcss": "4.3.5",
     "tsx": "4.23.15",
     "typescript": "^5"
   },
