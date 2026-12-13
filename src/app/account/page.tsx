@@ -3,11 +3,9 @@ import { AccountSettings } from "@/components/account-settings";
 import { BackLink, ConciergeFrame } from "@/components/concierge/frame";
 import { ConciergeSignOut } from "@/components/concierge/sign-out";
 import shared from "@/components/concierge/concierge.module.css";
-import { ACCOUNTS_ENABLED } from "@/lib/features";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function Page() {
-  if (!ACCOUNTS_ENABLED) redirect("/");
   const client = await createClient();
   const { data, error } = await client.auth.getUser().catch(() => ({
     data: { user: null },

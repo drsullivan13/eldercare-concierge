@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
-import { ACCOUNTS_ENABLED } from "@/lib/features";
 import { createClient } from "@/lib/supabase/server";
 import {
   conciergeForgotPath,
@@ -10,7 +9,6 @@ import {
 export default async function Page(props: {
   searchParams?: Promise<{ return?: string }>;
 }) {
-  if (!ACCOUNTS_ENABLED) redirect("/");
   const concierge = (await props?.searchParams)?.return === "concierge";
   const failed = concierge
     ? `${conciergeForgotPath}&error=recovery_session`

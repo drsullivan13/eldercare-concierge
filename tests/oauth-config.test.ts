@@ -3,7 +3,6 @@ import test from "node:test";
 import { oauthConfig } from "../src/lib/mcp/oauth-config";
 
 const env = {
-  NEXT_PUBLIC_ENABLE_ACCOUNTS: "true",
   HARBOR_BACKEND_URL: "https://harbor-booking-api.fly.dev",
   HARBOR_MCP_ORIGIN: "https://eldercare-concierge-one.vercel.app",
   HARBOR_MCP_ISSUER: "https://harbor-booking-api.fly.dev",

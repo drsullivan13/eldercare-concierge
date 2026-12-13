@@ -75,14 +75,7 @@ export function oauthConfig() {
   const issuer = exactUrl(process.env.HARBOR_MCP_ISSUER, true);
   const resource = exactUrl(process.env.HARBOR_MCP_RESOURCE);
   const backend = backendOrigin();
-  if (
-    process.env.NEXT_PUBLIC_ENABLE_ACCOUNTS !== "true" ||
-    !origin ||
-    !issuer ||
-    !resource ||
-    !backend
-  )
-    return null;
+  if (!origin || !issuer || !resource || !backend) return null;
 
   const clients = new Map([["harbor-claude", claude]]);
   const callback = process.env.HARBOR_MCP_CHATGPT_REDIRECT_URI;

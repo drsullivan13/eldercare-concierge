@@ -1,6 +1,4 @@
-import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
-import { ACCOUNTS_ENABLED } from "@/lib/features";
 import { conciergeSendReturn } from "@/components/concierge/paths";
 
 export default async function Page({
@@ -8,7 +6,6 @@ export default async function Page({
 }: {
   searchParams: Promise<{ error?: string; return?: string }>;
 }) {
-  if (!ACCOUNTS_ENABLED) redirect("/");
   const { error, return: destination } = await searchParams;
   return (
     <AuthForm

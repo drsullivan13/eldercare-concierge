@@ -2,6 +2,10 @@ import { defineConfig, devices } from "@playwright/test";
 import { chromiumLaunchOptions } from "./scripts/lib/chromium.mjs";
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:3000";
+const synthetic =
+  process.env.HARBOR_ADMIN_E2E === "1" ||
+  process.env.HARBOR_PLAYWRIGHT_CONCIERGE_LOCAL === "1";
+const fixtureURL = `http://127.0.0.1:${process.env.HARBOR_ADMIN_FIXTURE_PORT || 43129}`;
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -38,7 +42,14 @@ export default defineConfig({
         webServer: {
           command: "bun run start",
           url: baseURL,
-          reuseExistingServer: !process.env.CI,
+          env: synthetic
+            ? {
+                NEXT_PUBLIC_SUPABASE_URL: fixtureURL,
+                NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "admin-e2e-public-dummy",
+                HARBOR_BACKEND_URL: fixtureURL,
+              }
+            : undefined,
+          reuseExistingServer: !synthetic && !process.env.CI,
           timeout: 60_000,
         },
       }

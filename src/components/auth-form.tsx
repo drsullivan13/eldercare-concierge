@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, ArrowLeft, CheckCircle2, Eye, EyeOff } from "lucide-react";
 import shared from "./concierge/concierge.module.css";
 import { ConciergeFrame } from "./concierge/frame";
-import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
-import { ACCOUNTS_ENABLED } from "@/lib/features";
+import { createClient } from "@/lib/supabase/client";
 import { safeRelativeRedirect } from "@/lib/safe-redirect";
 import {
   conciergeForgotPath,
@@ -83,10 +82,9 @@ export function AuthForm({
     () => true,
     () => false,
   );
-  const configured = ACCOUNTS_ENABLED && isSupabaseConfigured();
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || !configured) return;
+    if (busy) return;
     setError("");
     if ((signup || reset) && password !== confirmation) {
       setError(mismatch);
@@ -303,15 +301,7 @@ export function AuthForm({
                   {error}
                 </div>
               )}
-              {!configured && (
-                <div role="status" className={shared.muted}>
-                  Account access is temporarily unavailable.
-                </div>
-              )}
-              <button
-                className={shared.primary}
-                disabled={!hydrated || busy || !configured}
-              >
+              <button className={shared.primary} disabled={!hydrated || busy}>
                 {busy ? "Connecting…" : copy[mode].submit}
                 <ArrowRight aria-hidden="true" size={17} />
               </button>

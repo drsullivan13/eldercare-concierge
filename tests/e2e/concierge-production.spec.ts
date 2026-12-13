@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 test.skip(
   process.env.HARBOR_PLAYWRIGHT_CONCIERGE_LOCAL !== "1",
-  "Requires the production concierge build with accounts enabled.",
+  "Requires a local production build with synthetic auth.",
 );
 
 test.beforeEach(async ({ baseURL }) => {
@@ -22,6 +22,24 @@ async function capture(page: Page, label: string, name: string) {
     });
   }
 }
+
+test("Sign in opens login from Today and new requests", async ({ page }) => {
+  for (const path of ["/", "/requests/new"]) {
+    await page.goto(path);
+    const signIn = page.getByRole("link", { name: "Sign in", exact: true });
+    await expect(signIn).toBeVisible();
+    const source = path === "/" ? "today" : "new-request";
+    await capture(page, "signed-out", source);
+    await signIn.click();
+    await expect(page).toHaveURL(/\/login\?next=\/requests$/);
+    await expect(page.getByRole("button", { name: "Log in" })).toBeEnabled();
+    await capture(page, "login", source);
+  }
+  await page.goto("/signup");
+  await expect(
+    page.getByRole("button", { name: "Create account" }),
+  ).toBeEnabled();
+});
 
 function jwt(payload: object) {
   const part = (value: object) =>
