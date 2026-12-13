@@ -43,6 +43,7 @@ import {
   staffStatusLabels,
 } from "./common";
 import { BriefCard } from "./brief";
+import { useQueueActivity } from "./queue";
 import { useAdmin } from "./shell";
 import { ProviderContacts, RequestRail } from "./rail";
 import { requestDisplayTitle } from "@/lib/admin/display";
@@ -104,6 +105,9 @@ export function AdminRequestDetail({ id }: { id: string }) {
   const readPromise = useRef<Promise<void> | null>(null);
   const active = useRef(true);
   const writePending = useRef(false);
+  const queueActivity = useQueueActivity(id);
+  const detailActivity = request?.last_activity_at;
+  const lastRefresh = useRef(0);
 
   const reload = useCallback(() => {
     readController.current?.abort();
@@ -140,9 +144,23 @@ export function AdminRequestDetail({ id }: { id: string }) {
     };
   }, [reload]);
 
+  useEffect(() => {
+    if (loading || saving || !detailActivity || !queueActivity) return;
+    // A local edit may already have loaded this activity. Attempt each newer
+    // timestamp once, leaving the last good record and Retry on failure.
+    if (
+      queueActivity > Math.max(Date.parse(detailActivity), lastRefresh.current)
+    ) {
+      lastRefresh.current = queueActivity;
+      void reload().catch(() => undefined);
+    }
+  }, [queueActivity, detailActivity, loading, saving, reload]);
+
   const changed = useCallback(async () => {
     refreshQueue();
-    if (active.current) await reload();
+    if (!active.current) return;
+    setLoading(true);
+    await reload();
   }, [refreshQueue, reload]);
 
   function retry() {

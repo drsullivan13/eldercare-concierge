@@ -116,9 +116,9 @@ function RequestRow({
         <span className="truncate font-semibold">{family}</span>
         <time
           className="shrink-0 text-muted-foreground tabular-nums"
-          dateTime={request.created_at}
+          dateTime={request.last_activity_at}
         >
-          {relativeTime(request.created_at)}
+          {relativeTime(request.last_activity_at)}
         </time>
       </span>
       <span className="truncate">{title}</span>
@@ -159,6 +159,25 @@ type QueueResult = {
 
 type QueueAction = "refresh" | "more" | "poll";
 
+// The queue and the open record are siblings. Subscribe only while a record
+// is mounted, without retaining a copy of the queue outside the Desk.
+const activityListeners = new Set<(rows: StaffRequest[]) => void>();
+
+export function useQueueActivity(id: string) {
+  const [activity, setActivity] = useState<number>();
+  useEffect(() => {
+    function observe(rows: StaffRequest[]) {
+      const row = rows.find((request) => request.id === id);
+      if (row) setActivity(Date.parse(row.last_activity_at));
+    }
+    activityListeners.add(observe);
+    return () => {
+      activityListeners.delete(observe);
+    };
+  }, [id]);
+  return activity;
+}
+
 function useQueue(
   search: string,
   refreshKey: number,
@@ -191,6 +210,7 @@ function useQueue(
           stale: more && last?.stale,
         }));
         onCounts(next.status_counts);
+        for (const observe of activityListeners) observe(next.requests);
       } catch (error) {
         if (signal.aborted) return;
         if (data) {
