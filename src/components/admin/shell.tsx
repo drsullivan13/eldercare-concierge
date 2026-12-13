@@ -71,10 +71,10 @@ const sidebarFocus =
   "focus-visible:ring-sidebar-ring focus-visible:ring-offset-sidebar";
 const sidebarLabel = cn(
   groupLabel,
-  "mb-2 hidden px-2.5 text-sidebar-foreground/70 min-[1180px]:block",
+  "mb-2 hidden px-2.5 text-sidebar-foreground/70 min-[73.75rem]:block",
 );
 const navItem = cn(
-  "flex min-h-9 pointer-coarse:min-h-11 items-center justify-center gap-2 rounded-lg px-2.5 text-sidebar-foreground/80 transition-colors hover:not-data-[active]:bg-sidebar-accent hover:not-data-[active]:text-sidebar-accent-foreground data-[active]:bg-sidebar-primary data-[active]:font-semibold data-[active]:text-sidebar-primary-foreground motion-reduce:transition-none min-[1180px]:justify-start",
+  "flex min-h-9 pointer-coarse:min-h-11 items-center justify-center gap-2 rounded-lg px-2.5 text-sidebar-foreground/80 transition-colors hover:not-data-[active]:bg-sidebar-accent hover:not-data-[active]:text-sidebar-accent-foreground data-[active]:bg-sidebar-primary data-[active]:font-semibold data-[active]:text-sidebar-primary-foreground motion-reduce:transition-none min-[73.75rem]:justify-start",
   focusRing,
   sidebarFocus,
 );
@@ -159,7 +159,7 @@ function Account({ me }: { me: StaffMe }) {
     <Menu>
       <MenuTrigger
         className={cn(
-          "flex min-h-9 min-w-9 max-md:size-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center gap-2 rounded-lg transition-colors motion-reduce:transition-none min-[1180px]:justify-start",
+          "flex min-h-9 min-w-9 max-md:size-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center gap-2 rounded-lg transition-colors motion-reduce:transition-none min-[73.75rem]:justify-start",
           focusRing,
           "group-data-[sidebar]/desk:w-full group-data-[sidebar]/desk:hover:bg-sidebar-accent group-data-[sidebar]/desk:focus-visible:ring-sidebar-ring group-data-[sidebar]/desk:focus-visible:ring-offset-sidebar",
         )}
@@ -167,7 +167,7 @@ function Account({ me }: { me: StaffMe }) {
         render={<Button />}
       >
         <Avatar name={me.display_name} />
-        <span className="hidden min-w-0 flex-1 flex-col text-left group-data-[sidebar]/desk:min-[1180px]:flex">
+        <span className="hidden min-w-0 flex-1 flex-col text-left group-data-[sidebar]/desk:min-[73.75rem]:flex">
           <strong className="truncate font-medium">{me.display_name}</strong>
           <span className="text-sidebar-foreground/70">
             {me.role === "admin" ? "Administrator" : "Operator"}
@@ -175,7 +175,7 @@ function Account({ me }: { me: StaffMe }) {
         </span>
         <ChevronDown
           size={14}
-          className="mr-1 hidden text-sidebar-foreground/70 group-data-[sidebar]/desk:min-[1180px]:block"
+          className="mr-1 hidden text-sidebar-foreground/70 group-data-[sidebar]/desk:min-[73.75rem]:block"
           aria-hidden="true"
         />
       </MenuTrigger>
@@ -302,14 +302,14 @@ export function AdminShell({
         className={cn(
           "grid h-dvh min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-background text-left text-[13px]/5 text-foreground",
           page
-            ? "md:grid-cols-[64px_minmax(0,1fr)] min-[1180px]:grid-cols-[224px_minmax(0,1fr)]"
-            : "md:grid-cols-[64px_340px_minmax(0,1fr)] min-[1180px]:grid-cols-[224px_380px_minmax(0,1fr)]",
+            ? "md:grid-cols-[64px_minmax(0,1fr)] min-[73.75rem]:grid-cols-[224px_minmax(0,1fr)]"
+            : "md:grid-cols-[64px_340px_minmax(0,1fr)] min-[73.75rem]:grid-cols-[224px_380px_minmax(0,1fr)]",
         )}
         data-detail={selectedId ? "true" : "false"}
         data-page={page ? "true" : undefined}
       >
         <aside
-          className="group/desk row-span-2 hidden min-h-0 flex-col overflow-y-auto bg-sidebar px-2 pt-4 pb-3 text-sidebar-foreground md:flex min-[1180px]:px-3"
+          className="group/desk row-span-2 hidden min-h-0 flex-col overflow-y-auto bg-sidebar px-2 pt-4 pb-3 text-sidebar-foreground md:flex min-[73.75rem]:px-3"
           data-sidebar
           aria-label="Staff workspace"
         >
@@ -319,13 +319,13 @@ export function AdminShell({
               wordmark,
               focusRing,
               sidebarFocus,
-              "mb-7 min-h-9 justify-center min-[1180px]:justify-start min-[1180px]:px-2.5",
+              "mb-7 min-h-9 justify-center min-[73.75rem]:justify-start min-[73.75rem]:px-2.5",
             )}
             aria-label="Harbor Desk"
           >
-            <span className="min-[1180px]:hidden">H</span>
-            <span className="hidden min-[1180px]:inline">Harbor</span>
-            <span className="hidden text-sidebar-foreground/70 min-[1180px]:inline">
+            <span className="min-[73.75rem]:hidden">H</span>
+            <span className="hidden min-[73.75rem]:inline">Harbor</span>
+            <span className="hidden text-sidebar-foreground/70 min-[73.75rem]:inline">
               Desk
             </span>
           </Button>
@@ -341,10 +341,10 @@ export function AdminShell({
                   data-active={!page && view === value ? "true" : undefined}
                 >
                   <Icon size={18} strokeWidth={1.6} aria-hidden="true" />
-                  <span className="hidden min-w-0 flex-1 truncate min-[1180px]:block">
+                  <span className="hidden min-w-0 flex-1 truncate min-[73.75rem]:block">
                     {label}
                   </span>
-                  <span className="hidden tabular-nums min-[1180px]:block">
+                  <span className="hidden tabular-nums min-[73.75rem]:block">
                     {viewCount(value)}
                   </span>
                 </TooltipTrigger>
@@ -367,7 +367,9 @@ export function AdminShell({
                     data-active={page?.href === href ? "true" : undefined}
                   >
                     <Icon size={18} strokeWidth={1.6} aria-hidden="true" />
-                    <span className="hidden min-[1180px]:inline">{label}</span>
+                    <span className="hidden min-[73.75rem]:inline">
+                      {label}
+                    </span>
                   </TooltipTrigger>
                   <TooltipContent className={tooltip} side="right">
                     {label}
