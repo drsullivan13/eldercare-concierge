@@ -571,3 +571,53 @@ test("editing When can replace a weekly answer without reviving its old repeat d
   const revised = revise(once, { field: "when", value: weeklyAgain });
   assert.deepEqual(intakeBody(revised, id).timing, weeklyAgain);
 });
+
+test("100 AI-unavailable retries keep the reviewed ZIP, deadline, budget, recipient and submission ID", () => {
+  let cases = 0;
+  for (const zip of ["07928", "07940", "07960", "07932", "07054"]) {
+    for (const meaning of ["arrive_by", "done_by"] as const) {
+      for (let day = 10; day < 20; day++) {
+        const timing: RequestTiming = {
+          kind: "day",
+          date: `2027-01-${day}`,
+          meaning,
+          start: meaning === "arrive_by" ? "08:00" : null,
+          end: meaning === "done_by" ? "12:00" : null,
+          repeat_weekdays: [],
+        };
+        const capped = answer(
+          read(brief({ missing: [{ ...budget, required: true }] })),
+          1,
+          { kind: "budget", amount: 75, unit: "visit", ask_first: true },
+        );
+        const located = revise(capped, { field: "where", value: zip });
+        const dated = revise(located, { field: "when", value: timing });
+        const reviewed = revise(dated, { field: "for_whom", value: "Grandpa" });
+        const failed = readingFailed(
+          say({ ...reviewed, words: "Call first." }),
+        );
+        const first = intakeBody(failed, id);
+        assert.equal(first.service_zip, zip);
+        assert.deepEqual(first.timing, timing);
+        assert.equal(first.for_whom, "Grandpa");
+        assert.deepEqual(first.brief?.facts, [
+          {
+            label: "Budget",
+            value: "Up to $75 per visit · ask me before spending",
+          },
+        ]);
+        const retry = intakeBody(
+          {
+            ...failed,
+            submissionId: first.submission_id,
+          },
+          crypto.randomUUID(),
+        );
+        assert.equal(retry.submission_id, id);
+        assert.deepEqual(retry, first);
+        cases++;
+      }
+    }
+  }
+  assert.equal(cases, 100);
+});
