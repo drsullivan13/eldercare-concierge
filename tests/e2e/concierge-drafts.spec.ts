@@ -306,3 +306,63 @@ test("interpretation 503 keeps reviewed fields and maintenance retries the ident
     JSON.stringify(posts[1]),
   );
 });
+
+test("guest draft binds on login and expires after seven days", async ({
+  page,
+}) => {
+  await mockAuth(page);
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
+  await page.goto("/");
+  const composer = page.getByRole("textbox", { name: "What do you need?" });
+  await composer.fill(sentinel);
+  const pointer = () =>
+    page.evaluate(() =>
+      JSON.parse(localStorage.getItem("harbor.request.draft.v1") ?? "null"),
+    );
+  await expect.poll(pointer).toEqual({
+    id: expect.any(String),
+    ownerHash: null,
+    expires: now + 7 * 86400000,
+  });
+  const guest = await pointer();
+  await page.route("**/api/requests", (route) =>
+    route.fulfill({ json: { requests: [] } }),
+  );
+  await page.getByRole("link", { name: "Sign in", exact: true }).click();
+  await login(page, "a");
+  await expect(page).toHaveURL(/\/requests$/);
+  await expect
+    .poll(pointer)
+    .toEqual({ ...guest, ownerHash: expect.any(String) });
+  await page.goto("/");
+  await expect(composer).toHaveValue(sentinel);
+  await page.context().clearCookies();
+  await page.clock.setFixedTime(now + 7 * 86400000);
+  await page.reload();
+  await expect(composer).toBeEnabled();
+  await expect(composer).toHaveValue("");
+  expect(await pointer()).toBeNull();
+  expect((await dump(page)).records).toBe(0);
+});
+
+test("switch-email sign-out deletes the key and draft", async ({ page }) => {
+  await page.route("**/api/requests/interpret", (route) =>
+    route.fulfill({ json: { brief, ready: true } }),
+  );
+  await page.route("**/api/requests", (route) =>
+    route.fulfill({ status: 403, json: { code: "not_invited" } }),
+  );
+  await begin(page);
+  await page.getByRole("button", { name: "Send to Harbor" }).click();
+  const switchEmail = page.getByRole("button", {
+    name: "Sign in with a different email",
+  });
+  await expect(switchEmail).toBeVisible();
+  expect((await dump(page)).keys).toHaveLength(1);
+  await switchEmail.click();
+  await expect(page).toHaveURL(/\/login\?next=/);
+  const state = await dump(page);
+  expect(state.values).not.toContain("harbor.request.draft");
+  expect(state.records).toBe(0);
+});

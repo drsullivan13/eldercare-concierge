@@ -4,21 +4,14 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import {
-  useEffect,
   useImperativeHandle,
   useRef,
   useState,
   type FormEvent,
   type Ref,
 } from "react";
-import {
-  blankIntake,
-  opening,
-  readStoredDraft,
-  say,
-  storeDraft,
-  type Intake,
-} from "@/lib/concierge/intake";
+import { blankIntake, opening, say, type Intake } from "@/lib/concierge/intake";
+import { storeDraft, useStoredDraft } from "@/lib/concierge/draft-storage";
 import { categories, type RequestCategory } from "@/lib/concierge/requests";
 import { ConciergeFrame } from "./frame";
 import { conciergeIntakePath } from "./paths";
@@ -49,19 +42,11 @@ const categoryText: Record<RequestCategory, string> = {
   household_task: "Cleaning, repairs, rides and the errands that pile up.",
 };
 
-type Restored = ReturnType<typeof readStoredDraft>;
 type ComposerHandle = { focus: () => void };
 
 export function ConciergeHome() {
-  const [restored, setRestored] = useState<Restored | undefined>(undefined);
+  const restored = useStoredDraft();
   const composer = useRef<ComposerHandle>(null);
-
-  useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      setRestored(readStoredDraft(window.localStorage)),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, []);
 
   return (
     <ConciergeFrame>
@@ -76,9 +61,10 @@ export function ConciergeHome() {
           </p>
           <RequestForm
             ref={composer}
-            key={restored === undefined ? "loading" : "loaded"}
+            key={restored ? (restored.owner ?? "guest") : "loading"}
+            owner={restored?.owner ?? null}
             loaded={restored !== undefined}
-            initial={restored?.draft ?? null}
+            initial={restored?.saved?.draft ?? null}
           />
           <div className={styles.stage}>
             <Image
@@ -156,10 +142,12 @@ export function ConciergeHome() {
 
 function RequestForm({
   ref,
+  owner,
   loaded,
   initial,
 }: {
   ref: Ref<ComposerHandle>;
+  owner: string | null;
   loaded: boolean;
   initial: Intake | null;
 }) {
@@ -189,10 +177,10 @@ function RequestForm({
     setWords(next);
     setIssue("");
     if (underWay === null)
-      storeDraft(window.localStorage, { ...blankIntake(), words: next });
+      void storeDraft(owner, { ...blankIntake(), words: next });
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = words.trim();
     if (!text) {
@@ -200,8 +188,15 @@ function RequestForm({
       askRef.current?.focus();
       return;
     }
-    if (text !== underWay)
-      storeDraft(window.localStorage, say({ ...blankIntake(), words: text }));
+    if (
+      text !== underWay &&
+      !(await storeDraft(owner, say({ ...blankIntake(), words: text })))
+    ) {
+      setIssue(
+        "Couldn’t save your request. Allow browser storage and try again.",
+      );
+      return;
+    }
     router.push(conciergeIntakePath);
   }
 
@@ -214,6 +209,7 @@ function RequestForm({
         <textarea
           ref={askRef}
           id="harbor-request"
+          disabled={!loaded}
           aria-invalid={Boolean(issue)}
           aria-describedby={issue ? "opening-error" : undefined}
           value={words}

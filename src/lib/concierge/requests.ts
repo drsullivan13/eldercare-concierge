@@ -424,6 +424,7 @@ export class RequestError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    readonly maintenance = false,
   ) {
     super(message);
   }
@@ -458,6 +459,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
           ? "Harbor couldn’t find that request."
           : "Harbor couldn’t complete that just now. Please try again.",
       (body as { code?: string } | null)?.code,
+      response.status === 503 && isRecord(body) && body.maintenance === true,
     );
   }
   return (await response.json()) as T;

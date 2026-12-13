@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { bindDraftOwner } from "@/lib/concierge/draft-storage";
 import { Brand } from "@/components/brand";
 import { useAccount } from "@/lib/concierge/use-account";
 import { conciergeIntakePath } from "./paths";
@@ -12,6 +13,11 @@ import styles from "./concierge.module.css";
 export function ConciergeFrame({ children }: { children: ReactNode }) {
   const { owner } = useAccount();
   const pathname = usePathname();
+  useEffect(() => {
+    // Header sign-in can land on Your requests without mounting either composer.
+    if (owner && pathname !== "/" && pathname !== conciergeIntakePath)
+      void bindDraftOwner(owner);
+  }, [owner, pathname]);
   return (
     <div className={styles.frame} data-family>
       <a href="#concierge-main" className={styles.skip}>

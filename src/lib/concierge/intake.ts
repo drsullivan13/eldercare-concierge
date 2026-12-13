@@ -59,8 +59,10 @@ export type Intake = {
   base: RequestBrief | null;
   /** The family's latest words still need Harbor's reading. */
   waiting: boolean;
-  /** The request goes to a person as typed: by choice, or because Harbor could not read it. */
-  plain: "person" | "unavailable" | null;
+  unavailable: boolean;
+  /** Reviewed fields when no assistant brief exists. The backend infers the category. */
+  place: string;
+  recipient: string;
   /** When to start, for a request whose brief carries no timing. */
   timing: RequestTiming;
   submissionId: string | null;
@@ -72,7 +74,9 @@ export function blankIntake(): Intake {
     turns: [],
     base: null,
     waiting: false,
-    plain: null,
+    unavailable: false,
+    place: "",
+    recipient: "",
     timing: { kind: "asap" },
     submissionId: null,
   };
@@ -270,7 +274,7 @@ export function say(intake: Intake): Intake {
     base: briefOf(intake),
     turns: [...intake.turns, { kind: "said", text }],
     waiting: true,
-    plain: null,
+    unavailable: false,
     submissionId: null,
   };
 }
@@ -297,7 +301,19 @@ export type ReviewEdit =
 
 /** Keep answers that would otherwise overwrite a correction in sync with the review. */
 export function revise(intake: Intake, edit: ReviewEdit): Intake {
-  if (!intake.base) return intake;
+  if (!intake.base) {
+    const next = { ...intake, submissionId: null };
+    switch (edit.field) {
+      case "where":
+        return { ...next, place: edit.value };
+      case "for_whom":
+        return { ...next, recipient: edit.value };
+      case "when":
+        return { ...next, timing: edit.value };
+      case "outcome":
+        return intake;
+    }
+  }
   const base = { ...intake.base };
   let given: Answer;
   switch (edit.field) {
@@ -343,43 +359,11 @@ export function revise(intake: Intake, edit: ReviewEdit): Intake {
 
 /** Preserve the complete conversation for Retry, including a reply still being typed. */
 export function readingFailed(intake: Intake): Intake {
-  return {
-    ...intake,
-    waiting: false,
-    plain: "unavailable",
-    timing: briefOf(intake)?.timing ?? intake.timing,
-  };
+  return { ...intake, waiting: false, unavailable: true };
 }
 
 export function retryReading(intake: Intake): Intake {
-  // Older saved fallbacks contain only the flattened text.
-  return intake.turns.length
-    ? { ...intake, plain: null, waiting: true, submissionId: null }
-    : say(intake);
-}
-
-/**
- * Sets the conversation aside, ready to edit or send. Asking for a person keeps only the family's
- * words; when Harbor could not read them, the answers and timing already given go along too.
- */
-export function inOwnWords(intake: Intake, plain: Intake["plain"]): Intake {
-  const unread = plain === "unavailable";
-  const answers = unread
-    ? intake.turns.flatMap((turn) =>
-        turn.kind === "asked" && turn.answer && turn.answer.kind !== "unknown"
-          ? [`${turn.question.question} ${answerText(turn.answer)}`]
-          : [],
-      )
-    : [];
-  return {
-    ...blankIntake(),
-    words: [spoken(intake), ...answers]
-      .filter(Boolean)
-      .join("\n")
-      .slice(0, wordsLimit),
-    timing: (unread && briefOf(intake)?.timing) || intake.timing,
-    plain,
-  };
+  return { ...intake, unavailable: false, waiting: true };
 }
 
 export function interpretInput(intake: Intake, today: string): InterpretInput {
@@ -408,31 +392,28 @@ export function intakeIssue(intake: Intake): string | null {
   if (details.length > wordsLimit)
     return "Keep the description under 2,000 characters.";
   // A timing in the brief was already checked by its widget or by Harbor.
-  return !intake.plain && briefOf(intake)?.timing
-    ? null
-    : timingIssue(intake.timing);
+  return briefOf(intake)?.timing ? null : timingIssue(intake.timing);
 }
 
 /** The request as sent: the family's words, plus Harbor's brief when the conversation made one. */
 export function intakeBody(
   intake: Intake,
-  submissionId: string,
+  submissionId?: string,
 ): RequestSubmit {
-  const brief = intake.plain ? null : briefOf(intake);
+  const brief = briefOf(intake);
+  const { town, service_zip } = brief ?? requestPlace(intake.place);
   const chosen = brief?.timing ?? intake.timing;
   const timing =
     chosen.kind === "day"
       ? { ...chosen, repeat_weekdays: inWeekOrder(chosen.repeat_weekdays) }
       : chosen;
   return {
-    submission_id: submissionId,
-    details:
-      intake.plain === "unavailable"
-        ? inOwnWords(intake, "unavailable").words
-        : spoken(intake),
-    for_whom: brief?.for_whom?.trim().slice(0, 80) || null,
-    town: brief?.town?.trim().slice(0, 120) || null,
-    service_zip: brief?.service_zip || null,
+    submission_id: intake.submissionId ?? submissionId ?? crypto.randomUUID(),
+    details: spoken(intake),
+    for_whom:
+      (brief ? brief.for_whom : intake.recipient)?.trim().slice(0, 80) || null,
+    town: town?.trim().slice(0, 120) || null,
+    service_zip: service_zip || null,
     timing,
     ...(brief && {
       brief: {
@@ -445,10 +426,6 @@ export function intakeBody(
     }),
   };
 }
-
-// The draft survives sign-up and email confirmation in this browser. `send` marks a draft the
-// family already asked to send; the intake page sends it once they return signed in.
-const draftKey = "harbor.request.draft.v1";
 
 function isAnswer(value: unknown): value is Answer {
   if (!value || typeof value !== "object") return false;
@@ -500,46 +477,47 @@ function isIntake(value: unknown): value is Intake {
     intake.turns.every(isTurn) &&
     (intake.base === null || isBrief(intake.base)) &&
     typeof intake.waiting === "boolean" &&
-    [null, "person", "unavailable"].includes(intake.plain) &&
+    typeof intake.unavailable === "boolean" &&
+    typeof intake.place === "string" &&
+    typeof intake.recipient === "string" &&
     isTiming(intake.timing) &&
     (intake.submissionId === null || typeof intake.submissionId === "string")
   );
 }
 
-export function readStoredDraft(
-  storage: Pick<Storage, "getItem">,
+/** Validate decrypted storage before it reaches the conversation. */
+export function parseDraft(
+  text: string,
 ): { draft: Intake; send: boolean } | null {
   try {
-    const value = JSON.parse(storage.getItem(draftKey) ?? "null");
+    const value = JSON.parse(text);
     if (!value || !isIntake(value.draft)) return null;
-    // Only a draft's own fields are kept; anything else in storage is ignored.
-    const { words, turns, base, waiting, plain, timing, submissionId } =
-      value.draft;
+    const {
+      words,
+      turns,
+      base,
+      waiting,
+      unavailable,
+      place,
+      recipient,
+      timing,
+      submissionId,
+    } = value.draft;
     return {
-      draft: { words, turns, base, waiting, plain, timing, submissionId },
+      draft: {
+        words,
+        turns,
+        base,
+        waiting,
+        unavailable,
+        place,
+        recipient,
+        timing,
+        submissionId,
+      },
       send: value.send === true,
     };
   } catch {
     return null;
-  }
-}
-
-export function storeDraft(
-  storage: Pick<Storage, "setItem">,
-  draft: Intake,
-  send = false,
-) {
-  try {
-    storage.setItem(draftKey, JSON.stringify({ draft, send }));
-  } catch {
-    /* The draft still works in memory. */
-  }
-}
-
-export function clearStoredDraft(storage: Pick<Storage, "removeItem">) {
-  try {
-    storage.removeItem(draftKey);
-  } catch {
-    /* Nothing else to clear. */
   }
 }
