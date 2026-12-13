@@ -3,13 +3,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@ui-sdk/react/dialog";
 import { toast } from "@ui-sdk/react/toast";
 import {
   inviteStaffMember,
@@ -21,8 +14,24 @@ import {
 } from "@/lib/admin/api";
 import { AdminSelect, Avatar } from "./common";
 import { useAdmin } from "./shell";
-import dialog from "./dialogs.module.css";
-import styles from "./team.module.css";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
+import {
+  card,
+  cn,
+  field,
+  groupLabel,
+  workspace,
+  outline,
+  primary,
+} from "./ui/kit";
 
 const roles = [
   { value: "operator", label: "Operator" },
@@ -78,36 +87,36 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
         if (!open && !pending) onClose();
       }}
     >
-      <DialogContent className={dialog.dialog}>
-        <header className={dialog.header}>
-          <DialogTitle className={dialog.title}>
+      <DialogContent className="grid-cols-[minmax(0,1fr)] gap-4 p-5 text-[13px] sm:p-6">
+        <DialogHeader className="gap-1.5 text-left">
+          <DialogTitle className="font-semibold">
             {invite ? "Invite ready" : "Invite a teammate"}
           </DialogTitle>
-          <DialogDescription className={dialog.muted}>
+          <DialogDescription className="text-[13px]">
             {invite
               ? "Only the invited email address can accept this invite."
               : "Give a teammate access to Harbor Desk."}
           </DialogDescription>
-        </header>
+        </DialogHeader>
         {invite ? (
           <>
-            <div className={dialog.fields}>
-              <p className={styles.copy}>
+            <div className="grid min-w-0 justify-items-start gap-3">
+              <p className="wrap-anywhere">
                 {invite.emailed
                   ? `We emailed the invite to ${email.trim()}.`
                   : `Copy this link and send it to ${email.trim()}. It expires ${new Date(invite.expires_at).toLocaleString()}.`}
               </p>
-              <label className={dialog.field}>
-                Invite link
+              <label className="grid w-full min-w-0 gap-1.5">
+                <span className={groupLabel}>Invite link</span>
                 <Input
-                  className={dialog.input}
+                  className={field}
                   readOnly
                   value={invite.invite_url}
                   onFocus={(event) => event.currentTarget.select()}
                 />
               </label>
               <Button
-                className={dialog.secondary}
+                className={outline}
                 onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(invite.invite_url);
@@ -122,28 +131,28 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
               >
                 {copied ? "Copied" : "Copy link"}
               </Button>
-              <span role="status" className={dialog.muted}>
+              <span role="status" className="text-muted-foreground empty:-mt-3">
                 {copied ? "Invite link copied." : ""}
               </span>
               {error && (
-                <p className={dialog.error} role="alert">
+                <p className="wrap-anywhere text-destructive" role="alert">
                   {error}
                 </p>
               )}
             </div>
-            <footer className={dialog.footer}>
-              <DialogClose className={dialog.primary}>Done</DialogClose>
-            </footer>
+            <DialogFooter className="flex-row flex-wrap justify-end border-t border-border pt-4">
+              <DialogClose className={primary}>Done</DialogClose>
+            </DialogFooter>
           </>
         ) : (
-          <form className={dialog.form} onSubmit={submit}>
-            <div className={dialog.fields}>
-              <label className={dialog.field}>
-                Email
+          <form className="grid min-w-0 gap-4" onSubmit={submit}>
+            <div className="grid min-w-0 gap-3">
+              <label className="grid min-w-0 gap-1.5">
+                <span className={groupLabel}>Email</span>
                 <Input
                   type="email"
                   autoComplete="email"
-                  className={dialog.input}
+                  className={field}
                   value={email}
                   onValueChange={setEmail}
                   required
@@ -151,11 +160,11 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
                   disabled={pending}
                 />
               </label>
-              <label className={dialog.field}>
-                Display name
+              <label className="grid min-w-0 gap-1.5">
+                <span className={groupLabel}>Display name</span>
                 <Input
                   autoComplete="name"
-                  className={dialog.input}
+                  className={field}
                   value={name}
                   onValueChange={setName}
                   required
@@ -163,8 +172,8 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
                   disabled={pending}
                 />
               </label>
-              <div className={dialog.field}>
-                <span>Role</span>
+              <div className="grid min-w-0 gap-1.5">
+                <span className={groupLabel}>Role</span>
                 <AdminSelect
                   label="Invite role"
                   value={role}
@@ -172,31 +181,24 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
                     if (value === "admin" || value === "operator")
                       setRole(value);
                   }}
-                  items={[
-                    { value: "operator", label: "Operator" },
-                    { value: "admin", label: "Admin" },
-                  ]}
+                  items={roles}
                   disabled={pending}
                 />
               </div>
               {error && (
-                <p className={dialog.error} role="alert">
+                <p className="wrap-anywhere text-destructive" role="alert">
                   {error}
                 </p>
               )}
             </div>
-            <footer className={dialog.footer}>
-              <DialogClose className={dialog.secondary} disabled={pending}>
+            <DialogFooter className="flex-row flex-wrap justify-end border-t border-border pt-4">
+              <DialogClose className={outline} disabled={pending}>
                 Cancel
               </DialogClose>
-              <Button
-                type="submit"
-                className={dialog.primary}
-                disabled={pending}
-              >
+              <Button type="submit" className={primary} disabled={pending}>
                 {pending ? "Creating invite…" : "Send invite"}
               </Button>
-            </footer>
+            </DialogFooter>
           </form>
         )}
       </DialogContent>
@@ -205,7 +207,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function AdminTeam() {
-  const { me, refreshMembers } = useAdmin();
+  const { me } = useAdmin();
   const canManage = me.role === "admin";
   const [members, setMembers] = useState<StaffMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -238,6 +240,13 @@ export function AdminTeam() {
     patch: { role?: StaffMe["role"]; active?: boolean },
   ) {
     if (saving.current || !canManage || member.user_id === me.user_id) return;
+    if (
+      patch.active === false &&
+      !window.confirm(
+        "Remove Harbor Desk access for " + member.display_name + "?",
+      )
+    )
+      return;
     saving.current = true;
     setPendingId(member.user_id);
     setError("");
@@ -248,8 +257,14 @@ export function AdminTeam() {
           item.user_id === updated.user_id ? updated : item,
         ),
       );
-      refreshMembers();
-      toast.success("Team member updated");
+      toast.success(
+        member.display_name +
+          (patch.active === false
+            ? " lost Desk access."
+            : patch.active
+              ? " regained Desk access."
+              : "’s role was updated."),
+      );
     } catch (issue) {
       setError(errorMessage(issue));
     } finally {
@@ -259,33 +274,36 @@ export function AdminTeam() {
   }
 
   return (
-    <section className={styles.team}>
-      <header className={styles.header}>
-        <div>
-          <h1>Team</h1>
-          <p>
+    <section className={workspace}>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="grid min-w-0 gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Team</h1>
+          <p className="text-muted-foreground">
             {canManage
               ? "Manage the people who help families at Harbor."
               : "The people who help families at Harbor."}
           </p>
         </div>
         {canManage && (
-          <Button className={dialog.primary} onClick={() => setInviting(true)}>
+          <Button className={primary} onClick={() => setInviting(true)}>
             Invite teammate
           </Button>
         )}
       </header>
       {!canManage && (
-        <p className={styles.hint}>
+        <p className="text-muted-foreground">
           Only administrators can invite teammates or change access.
         </p>
       )}
       {error && (
-        <div className={styles.error}>
-          <p role="alert">{error}</p>
+        <div className={cn(card, "grid justify-items-start gap-3 p-4")}>
+          <p className="wrap-anywhere text-destructive" role="alert">
+            {error}
+          </p>
           <Button
-            className={dialog.secondary}
+            className={outline}
             onClick={() => {
+              setError("");
               setLoading(true);
               setRetry((value) => value + 1);
             }}
@@ -296,30 +314,52 @@ export function AdminTeam() {
         </div>
       )}
       {loading ? (
-        <p role="status">Loading team…</p>
+        <p className="text-muted-foreground" role="status">
+          Loading team…
+        </p>
       ) : members.length ? (
-        <ul className={styles.members} aria-label="Team members">
+        <ul
+          className={cn(card, "divide-y divide-border")}
+          aria-label="Team members"
+        >
           {members.map((member) => {
             const self = member.user_id === me.user_id;
             const inactive = member.active === false;
             return (
-              <li key={member.user_id} className={styles.member}>
-                <Avatar name={member.display_name} />
-                <div className={styles.identity}>
-                  <strong>
-                    {member.display_name}
-                    {self ? " (you)" : ""}
-                  </strong>
-                  <span>{inactive ? "Inactive" : "Active"}</span>
-                  {canManage && self && (
-                    <span id="team-self-hint">
-                      You can’t change your own role or access.
+              <li
+                key={member.user_id}
+                className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5"
+              >
+                <div className="flex min-w-0 items-start gap-3">
+                  <Avatar name={member.display_name} />
+                  <div className="grid min-w-0 justify-items-start gap-1 wrap-anywhere">
+                    <strong className="font-semibold">
+                      {member.display_name}
+                      {self ? " (you)" : ""}
+                    </strong>
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-xs font-medium",
+                        inactive
+                          ? "bg-muted text-muted-foreground"
+                          : "bg-tone-green-bg text-tone-green-fg",
+                      )}
+                    >
+                      {inactive ? "Inactive" : "Active"}
                     </span>
-                  )}
+                    {canManage && self && (
+                      <span
+                        id="team-self-hint"
+                        className="text-muted-foreground"
+                      >
+                        You can’t change your own role or access.
+                      </span>
+                    )}
+                  </div>
                 </div>
                 {canManage ? (
                   <div
-                    className={styles.controls}
+                    className="flex min-w-0 flex-wrap items-center gap-2"
                     aria-describedby={self ? "team-self-hint" : undefined}
                   >
                     <AdminSelect
@@ -333,8 +373,13 @@ export function AdminTeam() {
                       }}
                     />
                     <Button
-                      className={dialog.secondary}
+                      className={outline}
                       disabled={self || pendingId !== null}
+                      aria-label={
+                        (inactive
+                          ? "Restore access for "
+                          : "Remove access for ") + member.display_name
+                      }
                       aria-describedby={self ? "team-self-hint" : undefined}
                       onClick={() => update(member, { active: inactive })}
                     >
@@ -346,7 +391,7 @@ export function AdminTeam() {
                     </Button>
                   </div>
                 ) : (
-                  <span className={styles.role}>
+                  <span className="w-fit rounded-full bg-tone-blue-bg px-2 py-0.5 text-xs font-medium text-tone-blue-fg">
                     {member.role === "admin" ? "Administrator" : "Operator"}
                   </span>
                 )}
@@ -355,7 +400,9 @@ export function AdminTeam() {
           })}
         </ul>
       ) : (
-        !error && <p>No team members to show.</p>
+        !error && (
+          <p className="text-muted-foreground">No team members to show.</p>
+        )
       )}
       {inviting && <InviteDialog onClose={() => setInviting(false)} />}
     </section>

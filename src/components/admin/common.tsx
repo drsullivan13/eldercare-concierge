@@ -1,6 +1,5 @@
 "use client";
 
-import { ChevronDown, Check } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -9,9 +8,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@ui-sdk/react/select";
+import { Check, ChevronsUpDown } from "lucide-react";
 import type { StaffAppointment, StaffStatus } from "@/lib/admin/api";
 import { statusLabels } from "@/lib/concierge/requests";
-import styles from "./common.module.css";
+import { chip, cn, outline, popup } from "./ui/kit";
+
+const statusTones = {
+  new: "bg-tone-blue-bg text-tone-blue-fg",
+  proposed: "bg-tone-blue-bg text-tone-blue-fg",
+  in_progress: "bg-tone-yellow-bg text-tone-yellow-fg",
+  waiting_on_family: "bg-tone-orange-bg text-tone-orange-fg",
+  waiting_on_provider: "bg-tone-violet-bg text-tone-violet-fg",
+  scheduled: "bg-tone-cyan-bg text-tone-cyan-fg",
+  confirmed: "bg-tone-cyan-bg text-tone-cyan-fg",
+  completed: "bg-tone-green-bg text-tone-green-fg",
+  cancelled: "bg-muted text-muted-foreground",
+} satisfies Record<StaffStatus | StaffAppointment["status"], string>;
 
 export const staffStatusLabels: Record<StaffStatus, string> = {
   ...statusLabels,
@@ -48,24 +60,38 @@ export function AdminSelect({
       value={value}
       disabled={disabled}
       onValueChange={(next) => {
-        if (typeof next === "string") onValueChange(next);
+        if (typeof next === "string" && next !== value) onValueChange(next);
       }}
     >
-      <SelectTrigger aria-label={label} className={styles.select}>
+      <SelectTrigger
+        aria-label={label}
+        className={cn(
+          outline,
+          "h-9 w-auto min-w-0 max-w-full shrink justify-between border-0 tabular-nums hover:bg-muted [&>span]:block [&>span]:min-w-0 [&>span]:truncate",
+        )}
+      >
         <SelectValue placeholder={label} />
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronsUpDown aria-hidden className="size-3" />
       </SelectTrigger>
-      <SelectContent className={styles.options} sideOffset={5} align="start">
+      <SelectContent
+        className={cn(
+          popup,
+          "overflow-y-auto max-h-[min(22.5rem,var(--available-height,22.5rem))] min-w-[max(11.25rem,var(--anchor-width,11.25rem))] max-w-[calc(100vw-1.5rem)] font-(family-name:--font-geist-sans) text-[13px]",
+        )}
+        alignItemWithTrigger={false}
+        sideOffset={5}
+        align="start"
+      >
         {items.map((item) => (
           <SelectItem
             key={item.value}
             value={item.value}
-            className={styles.option}
+            className="relative flex w-full cursor-pointer items-center rounded-md py-1.5 pr-8 pl-2 select-none wrap-anywhere outline-hidden max-md:min-h-11 pointer-coarse:min-h-11 data-highlighted:bg-accent text-[13px] data-highlighted:ring-2 data-highlighted:ring-inset data-highlighted:ring-ring data-selected:font-semibold"
           >
-            {item.label}
-            <SelectItemIndicator className={styles.indicator}>
-              <Check size={14} aria-hidden="true" />
+            <SelectItemIndicator className="absolute right-2">
+              <Check aria-hidden size={14} />
             </SelectItemIndicator>
+            {item.label}
           </SelectItem>
         ))}
       </SelectContent>
@@ -79,7 +105,14 @@ export function Status({
   status: StaffStatus | StaffAppointment["status"];
 }) {
   return (
-    <span className={styles.status} data-status={status}>
+    <span
+      className={cn(
+        chip,
+        "justify-self-start rounded-full px-2 font-medium",
+        statusTones[status],
+      )}
+      data-status={status}
+    >
       {status === "proposed" || status === "confirmed"
         ? appointmentStatusLabels[status]
         : staffStatusLabels[status]}
@@ -97,7 +130,11 @@ export function Avatar({ name }: { name: string }) {
       .join("")
       .toUpperCase() || "?";
   return (
-    <span className={styles.avatar} title={name} aria-label={name}>
+    <span
+      className="inline-grid size-6 shrink-0 place-items-center rounded-full bg-tone-blue-bg text-[11px]/none font-semibold text-tone-blue-fg ring-1 ring-tone-blue-border ring-inset"
+      title={name}
+      aria-label={name}
+    >
       {initials}
     </span>
   );
