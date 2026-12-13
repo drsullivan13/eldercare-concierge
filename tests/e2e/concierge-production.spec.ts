@@ -186,7 +186,8 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   await page.getByRole("textbox", { name: "What do you need?" }).fill(details);
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await page.getByRole("button", { name: "Ask a person" }).click();
+  await page.getByRole("button", { name: "Review request" }).click();
+  await page.getByRole("button", { name: "Change When", exact: true }).click();
 
   const date = dayAfter(10);
   await page.getByRole("radio", { name: "Pick a day" }).check();
@@ -212,6 +213,7 @@ test("a signed-out family sends a request after logging in and finds it under Yo
       : undefined,
   });
 
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: "Send to Harbor" }).click();
   await expect(page).toHaveURL(/\/signup\?next=%2Frequests%2Fnew%3Fsend%3D1$/);
   expect(backend.posts).toEqual([]);

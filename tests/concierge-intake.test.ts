@@ -3,24 +3,20 @@ import test from "node:test";
 import { conciergeSendReturn } from "../src/components/concierge/paths";
 import {
   answer,
-  answerText,
   blankIntake,
   briefOf,
   briefReady,
-  clearStoredDraft,
   heard,
-  inOwnWords,
   intakeBody,
   intakeIssue,
   interpretInput,
   opening,
   readingFailed,
-  readStoredDraft,
+  parseDraft,
   retryReading,
   revise,
   say,
   spoken,
-  storeDraft,
   wordsLeft,
   type Intake,
 } from "../src/lib/concierge/intake";
@@ -354,51 +350,36 @@ test("the request carries the family's words, the usual fields and the brief", (
   assert.deepEqual(body.brief?.timing, { kind: "this_week" });
 });
 
-test("asking a person keeps only the family's words", () => {
-  const afterWhen = answer(read(), 1, { kind: "when", timing: doneByNoon });
-  const plain = inOwnWords(
-    {
-      ...afterWhen,
-      words: " She uses a walker. ",
-      timing: { kind: "this_week" },
-    },
-    "person",
-  );
-  assert.deepEqual(plain, {
-    ...blankIntake(),
-    words: `${words}\nShe uses a walker.`,
-    timing: { kind: "this_week" },
-    plain: "person",
-  });
-  assert.deepEqual(intakeBody(plain, id), {
+test("review without interpretation sends the family's words and edited fields", () => {
+  const original = readingFailed(started());
+  const who = revise(original, { field: "for_whom", value: "Grandpa" });
+  const where = revise(who, { field: "where", value: "07940" });
+  const dated = revise(where, { field: "when", value: doneByNoon });
+  const sent = intakeBody({ ...dated, words: " She uses a walker. " }, id);
+  assert.deepEqual(sent, {
     submission_id: id,
     details: `${words}\nShe uses a walker.`,
-    for_whom: null,
-    town: null,
-    service_zip: null,
-    timing: { kind: "this_week" },
+    for_whom: "Grandpa",
+    town: "Madison",
+    service_zip: "07940",
+    timing: doneByNoon,
   });
-  assert.equal(
-    say(plain).plain,
-    null,
-    "continuing returns to Harbor's questions",
-  );
+  assert.equal(say({ ...dated, words: "More" }).unavailable, false);
 });
 
 test("a request Harbor could not read keeps the answers and timing given", () => {
   const afterWhen = answer(read(), 1, { kind: "when", timing: doneByNoon });
-  const plain = inOwnWords(afterWhen, "unavailable");
-  assert.equal(plain.plain, "unavailable");
-  assert.equal(plain.turns.length, 0);
-  assert.ok(plain.words.startsWith(words));
-  assert.ok(
-    plain.words.includes(answerText({ kind: "when", timing: doneByNoon })),
-    "the widget answer travels in the family's words",
-  );
-  assert.deepEqual(plain.timing, doneByNoon);
-  const body = intakeBody(plain, id);
+  const failed = readingFailed(afterWhen);
+  assert.equal(failed.unavailable, true);
+  assert.deepEqual(failed.turns, afterWhen.turns);
+  const body = intakeBody(failed, id);
   assert.deepEqual(body.timing, doneByNoon);
-  assert.equal(body.details, plain.words);
+  assert.deepEqual(body.brief?.timing, doneByNoon);
+  assert.equal(body.details, words);
+  assert.deepEqual(body.brief?.staff_todos, [
+    ...brief().staff_todos,
+    where.question,
+  ]);
 });
 
 test("a request needs words that fit and a complete timing of its own", () => {
@@ -409,7 +390,7 @@ test("a request needs words that fit and a complete timing of its own", () => {
   assert.equal(spoken({ ...started(), words: " More. " }), `${words}\nMore.`);
   assert.match(intakeIssue({ ...blank, words: "x".repeat(2001) })!, /2,000/);
   const undated: Intake = {
-    ...inOwnWords(started(), "unavailable"),
+    ...readingFailed(started()),
     timing: { ...doneByNoon, date: "" },
   };
   assert.match(intakeIssue(undated)!, /Pick a day/);
@@ -423,28 +404,18 @@ test("a request needs words that fit and a complete timing of its own", () => {
   );
 });
 
-test("a stored draft survives sign-in and ignores damaged storage", () => {
-  const values = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => void values.set(key, value),
-    removeItem: (key: string) => void values.delete(key),
-  };
+test("decrypted drafts retain send intent and ignore damaged storage", () => {
   const draft = {
     ...answer(read(), 1, { kind: "when", timing: doneByNoon }),
     submissionId: id,
   };
-  assert.equal(readStoredDraft(storage), null);
-  storeDraft(storage, draft, true);
-  assert.deepEqual(readStoredDraft(storage), { draft, send: true });
-  storeDraft(storage, draft);
-  assert.equal(readStoredDraft(storage)?.send, false);
-  clearStoredDraft(storage);
-  assert.equal(readStoredDraft(storage), null);
-
-  const key = "harbor.request.draft.v1";
-  values.set(key, "{not json");
-  assert.equal(readStoredDraft(storage), null);
+  assert.deepEqual(parseDraft(JSON.stringify({ draft, send: true })), {
+    draft,
+    send: true,
+  });
+  assert.equal(parseDraft(JSON.stringify({ draft }))?.send, false);
+  assert.equal(parseDraft("null"), null);
+  assert.equal(parseDraft("{not json"), null);
   for (const damaged of [
     {
       details: "An older draft",
@@ -459,17 +430,20 @@ test("a stored draft survives sign-in and ignores damaged storage", () => {
     },
     { ...draft, base: { ...brief(), missing: "none" } },
   ]) {
-    values.set(key, JSON.stringify({ draft: damaged, send: true }));
-    assert.equal(readStoredDraft(storage), null);
+    assert.equal(
+      parseDraft(JSON.stringify({ draft: damaged, send: true })),
+      null,
+    );
   }
-  values.set(
-    key,
-    JSON.stringify({
-      draft: { ...draft, category: "household_task" },
-      send: true,
-    }),
+  assert.deepEqual(
+    parseDraft(
+      JSON.stringify({
+        draft: { ...draft, category: "household_task" },
+        send: true,
+      }),
+    ),
+    { draft, send: true },
   );
-  assert.deepEqual(readStoredDraft(storage), { draft, send: true });
   assert.equal(
     safeRelativeRedirect(conciergeSendReturn),
     "/requests/new?send=1",
@@ -515,14 +489,14 @@ test("a failed reading keeps the exact conversation for retry and a sendable fal
   const failed = readingFailed(typing);
   assert.equal(failed.waiting, false);
   const fallback = intakeBody(failed, id);
-  assert.equal(fallback.brief, undefined);
+  assert.deepEqual(fallback.brief?.timing, doneByNoon);
   assert.deepEqual(fallback.timing, doneByNoon);
-  assert.equal(fallback.details, inOwnWords(typing, "unavailable").words);
+  assert.equal(fallback.details, spoken(typing));
   assert.match(fallback.details, /In Madison.\nPlease call first./);
-  assert.match(fallback.details, /Done by 12:00 PM/);
+  assert.match(timingText(fallback.brief!.timing!), /Done by 12:00 PM/);
   const retry = retryReading(failed);
   assert.equal(retry.waiting, true);
-  assert.equal(retry.plain, null);
+  assert.equal(retry.unavailable, false);
   assert.equal(retry.words, typing.words);
   assert.deepEqual(
     interpretInput(retry, "2026-12-11"),
@@ -535,16 +509,7 @@ test("a failed send can replay the same reviewed body from browser storage", () 
     ...read(brief({ missing: [], timing: doneByNoon })),
     submissionId: id,
   };
-  let stored = "";
-  storeDraft(
-    {
-      setItem: (_, value) => {
-        stored = value;
-      },
-    },
-    draft,
-  );
-  const saved = readStoredDraft({ getItem: () => stored })!;
+  const saved = parseDraft(JSON.stringify({ draft, send: false }))!;
   assert.equal(saved.send, false);
   assert.equal(saved.draft.submissionId, id);
   assert.deepEqual(
@@ -570,4 +535,54 @@ test("editing When can replace a weekly answer without reviving its old repeat d
   const weeklyAgain = { ...doneByNoon, repeat_weekdays: ["wed" as const] };
   const revised = revise(once, { field: "when", value: weeklyAgain });
   assert.deepEqual(intakeBody(revised, id).timing, weeklyAgain);
+});
+
+test("100 AI-unavailable retries keep the reviewed ZIP, deadline, budget, recipient and submission ID", () => {
+  let cases = 0;
+  for (const zip of ["07928", "07940", "07960", "07932", "07054"]) {
+    for (const meaning of ["arrive_by", "done_by"] as const) {
+      for (let day = 10; day < 20; day++) {
+        const timing: RequestTiming = {
+          kind: "day",
+          date: `2027-01-${day}`,
+          meaning,
+          start: meaning === "arrive_by" ? "08:00" : null,
+          end: meaning === "done_by" ? "12:00" : null,
+          repeat_weekdays: [],
+        };
+        const capped = answer(
+          read(brief({ missing: [{ ...budget, required: true }] })),
+          1,
+          { kind: "budget", amount: 75, unit: "visit", ask_first: true },
+        );
+        const located = revise(capped, { field: "where", value: zip });
+        const dated = revise(located, { field: "when", value: timing });
+        const reviewed = revise(dated, { field: "for_whom", value: "Grandpa" });
+        const failed = readingFailed(
+          say({ ...reviewed, words: "Call first." }),
+        );
+        const first = intakeBody(failed, id);
+        assert.equal(first.service_zip, zip);
+        assert.deepEqual(first.timing, timing);
+        assert.equal(first.for_whom, "Grandpa");
+        assert.deepEqual(first.brief?.facts, [
+          {
+            label: "Budget",
+            value: "Up to $75 per visit · ask me before spending",
+          },
+        ]);
+        const retry = intakeBody(
+          {
+            ...failed,
+            submissionId: first.submission_id,
+          },
+          crypto.randomUUID(),
+        );
+        assert.equal(retry.submission_id, id);
+        assert.deepEqual(retry, first);
+        cases++;
+      }
+    }
+  }
+  assert.equal(cases, 100);
 });

@@ -18,7 +18,6 @@ import {
   useEffectEvent,
   useRef,
   useState,
-  useSyncExternalStore,
   type FormEvent,
   type ReactNode,
 } from "react";
@@ -29,20 +28,16 @@ import {
   blankIntake,
   briefOf,
   briefReady,
-  clearStoredDraft,
   heard,
-  inOwnWords,
   intakeBody,
   intakeIssue,
   interpretInput,
   opening,
   readingFailed,
-  readStoredDraft,
   retryReading,
   revise,
   say,
   spoken,
-  storeDraft,
   wordsLeft,
   type Answer,
   type Intake,
@@ -61,7 +56,12 @@ import {
   type RequestBrief,
   type RequestTiming,
 } from "@/lib/concierge/requests";
-import { useAccount } from "@/lib/concierge/use-account";
+import {
+  clearStoredDraft,
+  storeDraft,
+  useStoredDraft,
+} from "@/lib/concierge/draft-storage";
+import { createClient } from "@/lib/supabase/client";
 import { BackLink, ConciergeFrame } from "./frame";
 import { focusAnswer, QuestionWidget } from "./intake-widgets";
 import { conciergeSendReturn } from "./paths";
@@ -88,34 +88,31 @@ const examples = [
   },
 ];
 const signInQuery = `?next=${encodeURIComponent(conciergeSendReturn)}`;
-const subscribe = () => () => {};
 
 export function RequestIntake() {
-  // The draft lives in this browser, so the conversation renders only once it can be read.
-  const hydrated = useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false,
-  );
+  const restored = useStoredDraft();
   return (
     <ConciergeFrame>
       <div className={styles.intake}>
         <BackLink href="/">Back to Today</BackLink>
-        {hydrated && <Conversation />}
+        {restored && (
+          <Conversation key={restored.owner ?? "guest"} {...restored} />
+        )}
       </div>
     </ConciergeFrame>
   );
 }
 
-function Conversation() {
+function Conversation({
+  owner,
+  saved,
+}: NonNullable<ReturnType<typeof useStoredDraft>>) {
   const router = useRouter();
-  const account = useAccount();
-  const [stored] = useState(() => readStoredDraft(window.localStorage));
-  const [intake, setIntake] = useState(() => stored?.draft ?? blankIntake());
+  const [intake, setIntake] = useState(() => saved?.draft ?? blankIntake());
   const [editing, setEditing] = useState<number | null>(null);
   const [changing, setChanging] = useState(false);
   const [issue, setIssue] = useState("");
-  const [sendFailed, setSendFailed] = useState(false);
+  const [sendError, setSendError] = useState("");
   const [wordsIssue, setWordsIssue] = useState("");
   const [busy, setBusy] = useState(false);
   const [uninvited, setUninvited] = useState(false);
@@ -127,7 +124,7 @@ function Conversation() {
   function keep(next: Intake, send = false) {
     latest.current = next;
     setIntake(next);
-    storeDraft(window.localStorage, next, send);
+    return storeDraft(owner, next, send);
   }
 
   // The step to look at now is the one element marked data-step; data-focus marks what to focus in it.
@@ -155,30 +152,34 @@ function Conversation() {
       setEditing(null);
       setChanging(false);
       setIssue("");
-      setSendFailed(false);
+      setSendError("");
       setWordsIssue("");
     });
     reveal(focus);
   }
 
-  function signIn(page: "signup" | "login", pending: Intake, send: boolean) {
-    keep(pending, send);
-    router.push(`/${page}${signInQuery}`);
+  async function signIn(
+    page: "signup" | "login",
+    pending: Intake,
+    send: boolean,
+  ) {
+    if (await keep(pending, send)) router.push(`/${page}${signInQuery}`);
+    else {
+      setBusy(false);
+      setIssue(
+        "Couldn’t save your request. Allow browser storage and try again.",
+      );
+    }
   }
 
-  const reading =
-    intake.waiting &&
-    !intake.plain &&
-    !uninvited &&
-    account.ready &&
-    Boolean(account.owner);
+  const reading = intake.waiting && !uninvited && Boolean(owner);
   const onReading = useEffectEvent((result: InterpretResult) => {
     // A reply the family is still typing keeps the cursor.
     settle(heard(latest.current, result), !latest.current.words);
   });
   const onNoReading = useEffectEvent((error: unknown) => {
     if (error instanceof RequestError && error.status === 401)
-      signIn("login", latest.current, false);
+      void signIn("login", latest.current, false);
     else settle(readingFailed(latest.current));
   });
   useEffect(() => {
@@ -204,7 +205,7 @@ function Conversation() {
   }, [reading, intake.turns]);
 
   async function send() {
-    if (busy || !account.ready) return;
+    if (busy) return;
     const current = latest.current;
     const problem = intakeIssue(current);
     if (problem) {
@@ -212,29 +213,46 @@ function Conversation() {
       focusAnswer(root.current?.querySelector("form[data-step]") ?? null);
       return;
     }
-    const submissionId = current.submissionId ?? crypto.randomUUID();
-    const pending = { ...current, submissionId };
-    if (!account.owner) return signIn("signup", pending, true);
-    keep(pending);
+    const body = intakeBody(current);
+    const pending = { ...current, submissionId: body.submission_id };
     setBusy(true);
     setIssue("");
-    setSendFailed(false);
+    setSendError("");
+    if (!owner) return signIn("signup", pending, true);
     try {
-      const view = await submitRequest(intakeBody(pending, submissionId));
-      clearStoredDraft(window.localStorage);
+      if (!(await keep(pending))) {
+        setBusy(false);
+        setIssue(
+          "Couldn’t save your request. Allow browser storage and try again.",
+        );
+        return;
+      }
+      // The browser session may have changed in another tab during the save.
+      const { data } = await (await createClient()).auth.getSession();
+      if (!data.session) return signIn("login", pending, true);
+      if (data.session.user.id !== owner) {
+        window.location.reload();
+        return;
+      }
+      const view = await submitRequest(body);
+      await clearStoredDraft(owner);
       router.push(`/requests?sent=${encodeURIComponent(view.id)}`);
     } catch (error) {
-      setBusy(false);
       if (error instanceof RequestError && error.status === 401)
         return signIn("login", pending, true);
+      setBusy(false);
       if (error instanceof RequestError && error.code === "not_invited") {
-        // Kept as "send", so signing in with the invited email delivers it.
-        keep(pending, true);
         flushSync(() => setUninvited(true));
         reveal();
         return;
       }
-      flushSync(() => setSendFailed(true));
+      flushSync(() =>
+        setSendError(
+          error instanceof RequestError && error.maintenance
+            ? "Harbor is updating - your request is saved and will send when you tap Send again"
+            : "We couldn’t confirm your request. Your draft is still here.",
+        ),
+      );
       root.current
         ?.querySelector<HTMLButtonElement>("[data-send-retry]")
         ?.focus();
@@ -242,8 +260,7 @@ function Conversation() {
   }
 
   useEffect(() => {
-    if (!stored?.send || resumed.current || !account.ready || !account.owner)
-      return;
+    if (!saved?.send || resumed.current || !owner) return;
     if (new URLSearchParams(window.location.search).get("send") !== "1") return;
     const frame = requestAnimationFrame(() => {
       resumed.current = true;
@@ -255,7 +272,7 @@ function Conversation() {
   function update(patch: Partial<Intake>) {
     keep({ ...latest.current, ...patch, submissionId: null });
     setIssue("");
-    setSendFailed(false);
+    setSendError("");
     setWordsIssue("");
   }
 
@@ -268,73 +285,35 @@ function Conversation() {
     event.preventDefault();
     if (!intake.words.trim()) return needWords();
     // Signed in, the family keeps typing while Harbor reads; signed out, they go to the sign-in step.
-    settle(say(intake), !account.owner);
-  }
-
-  function askPerson() {
-    if (!spoken(intake)) return needWords();
-    settle(inOwnWords(intake, "person"));
+    settle(say(intake), !owner);
   }
 
   function change(index: number | null) {
     flushSync(() => {
       setEditing(index);
       setIssue("");
-      setSendFailed(false);
+      setSendError("");
     });
     reveal();
   }
 
-  const brief = intake.plain ? null : briefOf(intake);
+  const brief = briefOf(intake);
   const started = intake.turns.length > 0;
   const lastSaid = intake.turns.findLastIndex((turn) => turn.kind === "said");
   const firstAsked = intake.turns.findIndex((turn) => turn.kind === "asked");
-  const ready = Boolean(brief && !intake.waiting && briefReady(brief));
+  const ready =
+    started &&
+    !intake.waiting &&
+    (intake.unavailable || !brief || briefReady(brief));
   const openTurn =
     editing === null && !intake.waiting && !ready
       ? intake.turns.length - 1
       : editing;
   const reviewing =
-    ready && editing === null && !changing && !intake.words.trim();
-  const sendButton = sendFailed ? (
-    <div className={styles.retry}>
-      <p role="alert">
-        <CircleAlert size={20} aria-hidden="true" /> We couldn’t confirm your
-        request. Your draft is still here.
-      </p>
-      <button
-        type="submit"
-        className={styles.send}
-        data-send-retry
-        disabled={!account.ready}
-      >
-        <RotateCw size={18} aria-hidden="true" /> Retry
-      </button>
-    </div>
-  ) : (
-    <button
-      className={styles.send}
-      type="submit"
-      disabled={busy || !account.ready}
-    >
-      {busy ? "Sending…" : "Send to Harbor"}
-      <ArrowRight size={17} aria-hidden="true" />
-    </button>
-  );
-  function changeRequest() {
-    if (intake.plain) {
-      settle({
-        ...inOwnWords(intake, intake.plain),
-        timing: intake.timing,
-        plain: null,
-      });
-    } else if (sendFailed) {
-      askPerson();
-    } else {
-      flushSync(() => setChanging(true));
-      composer.current?.focus();
-    }
-  }
+    ready &&
+    editing === null &&
+    !changing &&
+    (!intake.words.trim() || intake.unavailable);
 
   const sendActions = (
     <div className={`${styles.cardSection} ${styles.cardActions}`}>
@@ -343,7 +322,7 @@ function Conversation() {
           {issue}
         </p>
       )}
-      {account.ready && !account.owner && (
+      {!owner && (
         <p className={styles.hint}>
           You’ll create an account or sign in, then Harbor sends it.
         </p>
@@ -352,11 +331,27 @@ function Conversation() {
         type="button"
         className={styles.textButton}
         disabled={busy}
-        onClick={changeRequest}
+        onClick={() => {
+          flushSync(() => setChanging(true));
+          composer.current?.focus();
+        }}
       >
-        {intake.plain ? "Change" : sendFailed ? "Ask a person" : "Add a detail"}
+        Add a detail
       </button>
-      {sendButton}
+      {sendError && (
+        <p className={shared.error} role="alert">
+          <CircleAlert size={20} aria-hidden="true" /> {sendError}
+        </p>
+      )}
+      <button
+        className={styles.send}
+        type="submit"
+        disabled={busy}
+        data-send-retry={sendError ? "" : undefined}
+      >
+        {busy ? "Sending…" : "Send to Harbor"}
+        <ArrowRight size={17} aria-hidden="true" />
+      </button>
     </div>
   );
 
@@ -364,17 +359,19 @@ function Conversation() {
     <div
       ref={root}
       className={styles.conversation}
-      data-entry={!started && !intake.plain ? "" : undefined}
+      data-entry={!started ? "" : undefined}
     >
-      {started || intake.plain ? (
+      {started ? (
         <header className={styles.bar}>
           <h1>New request</h1>
-          {started && !intake.plain && !uninvited && (
+          {!uninvited && (
             <button
               type="button"
               className={styles.textButton}
               disabled={busy}
-              onClick={() => settle(inOwnWords(intake, null))}
+              onClick={() =>
+                settle({ ...blankIntake(), words: spoken(intake) })
+              }
             >
               Start over
             </button>
@@ -403,73 +400,10 @@ function Conversation() {
           <ConciergeSignOut
             className={styles.send}
             returnTo={`/login${signInQuery}`}
-            keepDraft
           >
             Sign in with a different email
           </ConciergeSignOut>
         </div>
-      ) : intake.plain ? (
-        <form
-          className={styles.card}
-          aria-labelledby="request-plain"
-          aria-describedby={issue ? "send-error" : undefined}
-          aria-busy={busy}
-          data-step
-          onSubmit={(event) => {
-            event.preventDefault();
-            void send();
-          }}
-        >
-          <div className={styles.cardSection}>
-            <h2
-              id="request-plain"
-              className={styles.lead}
-              tabIndex={-1}
-              data-focus
-            >
-              Send this to a Harbor team member
-            </h2>
-            {intake.plain === "unavailable" && !sendFailed && !busy && (
-              <div className={styles.retry}>
-                <p role="alert">
-                  <CircleAlert size={20} aria-hidden="true" /> Harbor’s
-                  assistant can’t draft this right now.
-                </p>
-                <button
-                  type="button"
-                  className={styles.textButton}
-                  data-retry
-                  onClick={() => settle(retryReading(intake), false)}
-                >
-                  <RotateCw size={18} aria-hidden="true" /> Retry
-                </button>
-              </div>
-            )}
-            <p className={shared.muted}>
-              A team member will read your request exactly as you wrote it.
-            </p>
-          </div>
-          <div className={styles.cardSection}>
-            <h3>Your words</h3>
-            <p className={styles.words}>
-              {intake.plain === "unavailable"
-                ? inOwnWords(intake, "unavailable").words
-                : intake.words}
-            </p>
-          </div>
-          <fieldset
-            disabled={busy}
-            className={`${styles.cardSection} ${styles.group}`}
-          >
-            <TimingField
-              legend="When do you need help?"
-              value={intake.timing}
-              onChange={(timing) => update({ timing })}
-              repeat
-            />
-          </fieldset>
-          {sendActions}
-        </form>
       ) : (
         <>
           {started ? (
@@ -541,13 +475,20 @@ function Conversation() {
                 ),
               )}
               {intake.waiting &&
-                (account.ready && !account.owner ? (
+                (!owner ? (
                   <li className={`${styles.turn} ${styles.theirs}`} data-step>
                     <p className={styles.bubble} tabIndex={-1} data-focus>
                       Create an account or sign in, and Harbor will pick up
                       right here.
                     </p>
                     <div className={styles.actions}>
+                      <button
+                        type="button"
+                        className={styles.ghost}
+                        onClick={() => settle({ ...intake, waiting: false })}
+                      >
+                        Review request
+                      </button>
                       <Link
                         className={styles.send}
                         href={`/signup${signInQuery}`}
@@ -569,7 +510,7 @@ function Conversation() {
                     </p>
                   </li>
                 ))}
-              {brief && ready && editing === null && (
+              {ready && editing === null && (
                 <li className={styles.turn} data-step>
                   {!reviewing ? (
                     <div className={styles.actions}>
@@ -593,15 +534,41 @@ function Conversation() {
                       )}
                     </div>
                   ) : (
-                    <Review
-                      brief={brief}
-                      original={opening(intake)}
-                      timing={intake.timing}
-                      busy={busy}
-                      actions={sendActions}
-                      onEdit={(edit) => update(revise(intake, edit))}
-                      onSend={() => void send()}
-                    />
+                    <>
+                      {intake.unavailable && !sendError && !busy && (
+                        <div className={styles.retry}>
+                          <p role="alert">
+                            <CircleAlert size={20} aria-hidden="true" />{" "}
+                            Harbor’s assistant can’t draft this right now. Check
+                            your details before sending.
+                          </p>
+                          {!intake.submissionId && (
+                            <button
+                              type="button"
+                              className={styles.textButton}
+                              data-retry
+                              onClick={() =>
+                                settle(retryReading(intake), false)
+                              }
+                            >
+                              <RotateCw size={18} aria-hidden="true" /> Retry
+                              assistant
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {intake.unavailable && intake.words && (
+                        <p className={styles.words}>{intake.words}</p>
+                      )}
+                      <Review
+                        brief={brief}
+                        intake={intake}
+                        busy={busy}
+                        actions={sendActions}
+                        onEdit={(edit) => update(revise(intake, edit))}
+                        onSend={() => void send()}
+                      />
+                    </>
                   )}
                 </li>
               )}
@@ -663,14 +630,6 @@ function Conversation() {
                   {wordsIssue}
                 </p>
               )}
-              <button
-                type="button"
-                className={styles.textButton}
-                disabled={busy}
-                onClick={askPerson}
-              >
-                Ask a person
-              </button>
             </form>
           )}
         </>
@@ -681,31 +640,39 @@ function Conversation() {
 
 function Review({
   brief,
-  original,
-  timing,
+  intake,
   busy,
   actions,
   onEdit,
   onSend,
 }: {
-  brief: RequestBrief;
-  original: string;
-  timing: RequestTiming;
+  brief: RequestBrief | null;
+  intake: Intake;
   busy: boolean;
   actions: ReactNode;
   onEdit: (edit: ReviewEdit) => void;
   onSend: () => void;
 }) {
   const [editing, setEditing] = useState<ReviewEdit["field"] | null>(null);
-  const open = briefOpen(brief);
-  const when = brief.timing ?? timing;
+  const open = brief ? briefOpen(brief) : [];
+  const when = brief?.timing ?? intake.timing;
   const rows = [
-    { field: "for_whom", label: "Who", value: brief.for_whom },
-    { field: "outcome", label: "What", value: brief.outcome || original },
+    {
+      field: "for_whom",
+      label: "Who",
+      value: brief ? brief.for_whom : intake.recipient,
+    },
+    {
+      field: "outcome",
+      label: "What",
+      value: brief?.outcome || opening(intake),
+    },
     {
       field: "where",
       label: "Where",
-      value: [brief.town, brief.service_zip].filter(Boolean).join(" "),
+      value: brief
+        ? [brief.town, brief.service_zip].filter(Boolean).join(" ")
+        : intake.place,
     },
     { field: "when", label: "When", value: timingText(when) },
   ] as const;
@@ -741,7 +708,7 @@ function Review({
           tabIndex={-1}
           data-focus
         >
-          {brief.summary}
+          {brief?.summary ?? "Harbor will follow up on your request."}
         </h2>
         <dl className={styles.details}>
           {rows.map(({ field, label, value }) => (
@@ -752,7 +719,7 @@ function Review({
                   <DetailEditor
                     field={field}
                     initial={
-                      field === "where"
+                      field === "where" && brief
                         ? brief.service_zip || brief.town
                         : value
                     }
@@ -766,23 +733,25 @@ function Review({
                 ) : (
                   <>
                     <span>{value?.trim() || "Not specified"}</span>
-                    <button
-                      type="button"
-                      data-edit={field}
-                      aria-label={`Change ${label}`}
-                      disabled={busy || editing !== null}
-                      className={styles.textButton}
-                      onClick={() => edit(field)}
-                    >
-                      Change
-                    </button>
+                    {(brief || field !== "outcome") && (
+                      <button
+                        type="button"
+                        data-edit={field}
+                        aria-label={`Change ${label}`}
+                        disabled={busy || editing !== null}
+                        className={styles.textButton}
+                        onClick={() => edit(field)}
+                      >
+                        Change
+                      </button>
+                    )}
                   </>
                 )}
               </dd>
             </div>
           ))}
         </dl>
-        {brief.facts.length > 0 && (
+        {brief && brief.facts.length > 0 && (
           <dl className={styles.known}>
             {brief.facts.map(({ label, value }, index) => (
               <Fragment key={index}>

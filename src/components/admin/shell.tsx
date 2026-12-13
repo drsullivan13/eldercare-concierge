@@ -51,7 +51,7 @@ import {
   type StaffMember,
   type StaffStatus,
 } from "@/lib/admin/api";
-import { clearStoredDraft } from "@/lib/concierge/intake";
+import { clearStoredDraft } from "@/lib/concierge/draft-storage";
 import { createClient } from "@/lib/supabase/client";
 import { AdminSelect, Avatar, staffStatusLabels } from "./common";
 import { AdminQueue } from "./queue";
@@ -144,11 +144,7 @@ function Account({ me }: { me: StaffMe }) {
     try {
       const { error } = await (await createClient()).auth.signOut();
       if (error) throw error;
-      try {
-        clearStoredDraft(window.localStorage);
-      } catch {
-        /* Storage may be unavailable. */
-      }
+      await clearStoredDraft();
       router.replace("/login");
       router.refresh();
     } catch {
