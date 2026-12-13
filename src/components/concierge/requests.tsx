@@ -221,12 +221,13 @@ function Detail({ request: loaded }: { request: RequestView }) {
       </header>
       <Progress status={request.status} />
       {next && <Next appointment={next} />}
+      {/* Keep the draft when a reply moves the composer below Updates. */}
       {request.status === "waiting_on_family" && (
-        <Reply request={request} onSent={setRequest} needed />
+        <Reply key={request.id} request={request} onSent={setRequest} needed />
       )}
       <Updates updates={request.updates} now={now} />
       {!closed && request.status !== "waiting_on_family" && (
-        <Reply request={request} onSent={setRequest} />
+        <Reply key={request.id} request={request} onSent={setRequest} />
       )}
       <Asked request={request} />
     </article>
@@ -359,13 +360,21 @@ function Reply({
     setIssue("");
     try {
       onSent(await sendReply(request.id, body));
-      setBody("");
+      setBody((current) => (current === body ? "" : current));
     } catch (error) {
-      setIssue(
-        error instanceof RequestError && error.status === 401
-          ? error.message
-          : "Your reply wasn’t sent. Please try again.",
-      );
+      if (
+        error instanceof RequestError &&
+        error.status >= 400 &&
+        error.status < 500
+      ) {
+        setIssue(
+          error.status === 401
+            ? error.message
+            : "Your reply wasn’t sent. Please try again.",
+        );
+      } else {
+        setIssue("We may have received this - check before sending again");
+      }
     } finally {
       setSending(false);
     }
