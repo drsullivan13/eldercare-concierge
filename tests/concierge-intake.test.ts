@@ -404,6 +404,28 @@ test("a request needs words that fit and a complete timing of its own", () => {
   );
 });
 
+test("an assistant deadline with an impossible date blocks Send until corrected", () => {
+  const timing = { ...doneByNoon, date: "2027-02-29" };
+  const review = read(brief({ timing, missing: [] }));
+  assert.match(intakeIssue(review)!, /date|day/i);
+  const corrected = revise(review, { field: "when", value: doneByNoon });
+  assert.equal(intakeIssue(corrected), null);
+  assert.deepEqual(intakeBody(corrected, id).timing, doneByNoon);
+});
+
+test("restored requests with invalid dates remain editable but cannot auto-send", () => {
+  const timing = { ...doneByNoon, date: "2027-02-29" };
+  for (const draft of [
+    { ...readingFailed(started()), timing },
+    read(brief({ timing, missing: [] })),
+    answer(read(), 1, { kind: "when", timing }),
+  ]) {
+    const restored = parseDraft(JSON.stringify({ draft, send: true }))!;
+    assert.equal(spoken(restored.draft), words);
+    assert.match(intakeIssue(restored.draft)!, /date|day/i);
+  }
+});
+
 test("decrypted drafts retain send intent and ignore damaged storage", () => {
   const draft = {
     ...answer(read(), 1, { kind: "when", timing: doneByNoon }),

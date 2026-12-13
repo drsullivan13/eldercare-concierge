@@ -104,6 +104,32 @@ test("day timing needs a date and the times its meaning reads", () => {
   );
 });
 
+test("day timing accepts real leap days and rejects impossible calendar dates", () => {
+  for (const date of [
+    "2027-02-29",
+    "2028-02-30",
+    "2027-04-31",
+    "2027-13-01",
+    "2027-01-00",
+  ]) {
+    assert.match(timingIssue({ ...day, date })!, /date|day/i, date);
+  }
+  const leapDay = { ...day, date: "2028-02-29" };
+  assert.equal(timingIssue(leapDay), null);
+  assert.equal(timingText(leapDay), "Tue, Feb 29 · Any time");
+});
+
+test("review identifies an impossible deadline without rolling it into March", () => {
+  const text = timingText({
+    ...day,
+    date: "2027-02-29",
+    meaning: "done_by",
+    end: "12:00",
+  });
+  assert.match(text, /invalid date.*2027-02-29/i);
+  assert.doesNotMatch(text, /Mar 1/);
+});
+
 test("timing reads as one line that says what the time means", () => {
   assert.equal(timingText({ kind: "asap" }), "As soon as possible");
   assert.equal(timingText({ kind: "this_week" }), "This week");
@@ -202,6 +228,36 @@ test("the next appointment is the soonest live one that has not ended", () => {
       ends_at: "2026-12-16T18:00:00Z",
     }),
     { day: "Wednesday, December 16", time: "9:00 AM – 1:00 PM" },
+  );
+});
+
+test("appointment ranges distinguish both sides of New York clock changes", () => {
+  assert.deepEqual(
+    appointmentWhen({
+      starts_at: "2026-11-01T05:45:00Z",
+      ends_at: "2026-11-01T06:15:00Z",
+    }),
+    { day: "Sunday, November 1", time: "1:45 AM EDT – 1:15 AM EST" },
+  );
+  assert.equal(
+    appointmentWhen({
+      starts_at: "2026-03-08T06:45:00Z",
+      ends_at: "2026-03-08T07:15:00Z",
+    }).time,
+    "1:45 AM EST – 3:15 AM EDT",
+  );
+});
+
+test("appointments show both dates across New York midnight, even on the same UTC day", () => {
+  assert.deepEqual(
+    appointmentWhen({
+      starts_at: "2026-12-17T04:30:00Z",
+      ends_at: "2026-12-17T05:30:00Z",
+    }),
+    {
+      day: "Wednesday, December 16",
+      time: "11:30 PM – Thursday, December 17, 12:30 AM",
+    },
   );
 });
 
