@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AlertDialog,
+  AlertDialogBackdrop,
   AlertDialogClose,
   AlertDialogContent,
   AlertDialogDescription,
@@ -18,9 +19,17 @@ import {
   removeStaffFamily,
   type StaffFamily,
 } from "@/lib/admin/api";
-import dialog from "./dialogs.module.css";
-import team from "./team.module.css";
-import styles from "./families.module.css";
+import {
+  card,
+  alertContent,
+  cn,
+  field,
+  focusRing,
+  groupLabel,
+  workspace,
+  outline,
+  primary,
+} from "./ui/kit";
 
 function errorMessage(issue: unknown) {
   return issue instanceof Error
@@ -73,33 +82,26 @@ function RemoveDialog({
         if (!open && !pending) onClose();
       }}
     >
-      <AlertDialogContent className={dialog.dialog}>
-        <header className={dialog.header}>
-          <AlertDialogTitle className={dialog.title}>
+      <AlertDialogBackdrop className="fixed inset-0 z-50 bg-primary/35" />
+      <AlertDialogContent className={alertContent}>
+        <header className="grid gap-1.5">
+          <AlertDialogTitle className="text-lg font-semibold">
             Remove this family?
           </AlertDialogTitle>
-          <AlertDialogDescription
-            className={`${dialog.muted} ${styles.warning}`}
-          >
+          <AlertDialogDescription className="wrap-anywhere text-muted-foreground">
             {email} will no longer be able to send Harbor new requests.
           </AlertDialogDescription>
         </header>
         {error && (
-          <div className={dialog.fields}>
-            <p className={dialog.error} role="alert">
-              {error}
-            </p>
-          </div>
+          <p className="wrap-anywhere text-destructive" role="alert">
+            {error}
+          </p>
         )}
-        <footer className={dialog.footer}>
-          <AlertDialogClose className={dialog.secondary} disabled={pending}>
+        <footer className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
+          <AlertDialogClose className={outline} disabled={pending}>
             Cancel
           </AlertDialogClose>
-          <Button
-            className={dialog.primary}
-            disabled={pending}
-            onClick={remove}
-          >
+          <Button className={primary} disabled={pending} onClick={remove}>
             {pending ? "Removing…" : "Remove family"}
           </Button>
         </footer>
@@ -135,7 +137,7 @@ export function AdminFamilies() {
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving.current || !email.trim()) return;
+    if (saving.current || !families || !email.trim()) return;
     saving.current = true;
     setAdding(true);
     setAddError("");
@@ -152,8 +154,10 @@ export function AdminFamilies() {
           ],
       );
       setEmail("");
-      if (emailed) toast.success("Invite sent");
-      else toast.warning("Added - invite link not emailed");
+      if (emailed) toast.success("Family added and invite sent.");
+      else if (sendInvite)
+        toast.warning("Family added, but the invite wasn’t emailed.");
+      else toast.success("Family added without sending an invite.");
     } catch (issue) {
       setAddError(errorMessage(issue));
     } finally {
@@ -163,21 +167,24 @@ export function AdminFamilies() {
   }
 
   return (
-    <section className={team.team}>
-      <header className={team.header}>
-        <div>
-          <h1>Families</h1>
-          <p>Only these email addresses can send Harbor a request.</p>
-        </div>
+    <section className={workspace}>
+      <header className="grid gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight">Families</h1>
+        <p className="text-muted-foreground">
+          Only these email addresses can send Harbor a request.
+        </p>
       </header>
-      <form className={styles.add} onSubmit={add}>
-        <label className={dialog.field}>
-          Family email
-          <span className={styles.row}>
+      <form
+        className={cn(card, "grid min-w-0 gap-3 p-4 sm:p-5")}
+        onSubmit={add}
+      >
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <label className="grid min-w-0 flex-1 gap-1.5">
+            <span className={groupLabel}>Family email</span>
             <Input
               type="email"
               autoComplete="off"
-              className={dialog.input}
+              className={field}
               value={email}
               onValueChange={setEmail}
               placeholder="name@example.com"
@@ -185,14 +192,21 @@ export function AdminFamilies() {
               maxLength={254}
               disabled={adding}
             />
-            <Button type="submit" className={dialog.primary} disabled={adding}>
-              {adding ? "Adding…" : "Add family"}
-            </Button>
-          </span>
-        </label>
-        <label className={dialog.checkLabel}>
+          </label>
+          <Button
+            type="submit"
+            className={primary}
+            disabled={adding || !families}
+          >
+            {adding ? "Adding…" : "Add family"}
+          </Button>
+        </div>
+        <label className="flex w-fit min-h-11 cursor-pointer items-center gap-2">
           <Checkbox
-            className={dialog.checkbox}
+            className={cn(
+              focusRing,
+              "grid size-6 shrink-0 cursor-pointer place-items-center rounded-md bg-card text-foreground ring-1 ring-inset ring-muted-foreground data-checked:bg-primary data-checked:text-primary-foreground data-checked:ring-primary disabled:cursor-not-allowed disabled:opacity-50",
+            )}
             checked={sendInvite}
             onCheckedChange={(value) => setSendInvite(value === true)}
             disabled={adding}
@@ -202,16 +216,18 @@ export function AdminFamilies() {
           Send invite email
         </label>
         {addError && (
-          <p className={dialog.error} role="alert">
+          <p className="wrap-anywhere text-destructive" role="alert">
             {addError}
           </p>
         )}
       </form>
       {loadError ? (
-        <div className={team.error}>
-          <p role="alert">{loadError}</p>
+        <div className={cn(card, "grid justify-items-start gap-3 p-4")}>
+          <p className="wrap-anywhere text-destructive" role="alert">
+            {loadError}
+          </p>
           <Button
-            className={dialog.secondary}
+            className={outline}
             onClick={() => {
               setLoadError("");
               setRetry((value) => value + 1);
@@ -221,29 +237,43 @@ export function AdminFamilies() {
           </Button>
         </div>
       ) : !families ? (
-        <p role="status">Loading families…</p>
+        <p className="text-muted-foreground" role="status">
+          Loading families…
+        </p>
       ) : families.length ? (
-        <ul className={team.members} aria-label="Invited families">
+        <ul
+          className={cn(card, "divide-y divide-border")}
+          aria-label="Invited families"
+        >
           {families.map((family) => (
             <li
               key={family.email}
-              className={`${team.member} ${styles.family}`}
+              className="flex items-center gap-3 px-4 py-3 sm:px-5"
             >
-              <div className={team.identity}>
-                <strong>
+              <div className="grid min-w-0 flex-1 gap-1 wrap-anywhere">
+                <strong className="font-semibold">
                   {/* A long address breaks before the domain first. */}
                   {family.email.split("@")[0]}
                   <wbr />@{family.email.split("@")[1]}
                 </strong>
-                <span>
-                  Added {day(family.created_at)} ·{" "}
-                  {family.invited_at
-                    ? `Invited ${day(family.invited_at)}`
-                    : "Not emailed"}
-                </span>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
+                  <span>Added {day(family.created_at)}</span>
+                  <span
+                    className={cn(
+                      "rounded-full px-2 py-0.5 text-xs font-medium",
+                      family.invited_at
+                        ? "bg-tone-green-bg text-tone-green-fg"
+                        : "bg-tone-yellow-bg text-tone-yellow-fg",
+                    )}
+                  >
+                    {family.invited_at
+                      ? `Invited ${day(family.invited_at)}`
+                      : "Not emailed"}
+                  </span>
+                </div>
               </div>
               <Button
-                className={dialog.secondary}
+                className={outline}
                 aria-label={`Remove ${family.email}`}
                 onClick={() => setRemoving(family.email)}
               >
@@ -253,7 +283,7 @@ export function AdminFamilies() {
           ))}
         </ul>
       ) : (
-        <p className={styles.none}>No families yet.</p>
+        <p className="text-muted-foreground">No families yet.</p>
       )}
       {removing && (
         <RemoveDialog

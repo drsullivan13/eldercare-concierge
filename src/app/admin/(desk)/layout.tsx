@@ -1,15 +1,10 @@
 import type { Metadata } from "next";
-import { Geist } from "next/font/google";
-import { redirect } from "next/navigation";
-import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { AdminUnavailable } from "@/components/admin/access";
 import { AdminShell } from "@/components/admin/shell";
-import type { StaffMe } from "@/lib/admin/api";
-import { backendOrigin } from "@/lib/backend";
-import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import { staffGate } from "@/lib/admin/staff-gate";
 
-const geist = Geist({ subsets: ["latin"], weight: ["400", "500", "600"] });
+const font = "font-(family-name:--font-geist-sans)";
 
 export const metadata: Metadata = {
   title: "Harbor Desk",
@@ -21,51 +16,10 @@ export default async function AdminLayout({
 }: {
   children: ReactNode;
 }) {
-  // The staff gate must run per request, even when Supabase is unconfigured at build time.
-  await connection();
-  if (!isSupabaseConfigured()) redirect("/login?next=/admin");
-  let token: string | undefined;
-  try {
-    const supabase = await createClient();
-    const { data, error } = await supabase.auth.getSession();
-    if (!error) token = data.session?.access_token;
-  } catch {
-    return <AdminUnavailable className={geist.className} />;
-  }
-  if (!token) redirect("/login?next=/admin");
-
-  const origin = backendOrigin();
-  if (!origin) return <AdminUnavailable className={geist.className} />;
-  let response: Response;
-  try {
-    response = await fetch(`${origin}/api/staff/me`, {
-      headers: { authorization: `Bearer ${token}`, accept: "application/json" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(15000),
-    });
-  } catch {
-    return <AdminUnavailable className={geist.className} />;
-  }
-  if (response.status === 401) redirect("/login?next=/admin");
-  if (response.status === 403) redirect("/");
-  if (!response.ok) return <AdminUnavailable className={geist.className} />;
-
-  let me: StaffMe;
-  try {
-    me = await response.json();
-  } catch {
-    return <AdminUnavailable className={geist.className} />;
-  }
-  if (
-    !me ||
-    typeof me.user_id !== "string" ||
-    typeof me.display_name !== "string" ||
-    (me.email !== null && typeof me.email !== "string") ||
-    !["admin", "operator"].includes(me.role)
-  )
-    return <AdminUnavailable className={geist.className} />;
+  const me = await staffGate();
+  if (!me) return <AdminUnavailable className={font} />;
   return (
-    <div className={geist.className}>
+    <div className={font}>
       <AdminShell me={me}>{children}</AdminShell>
     </div>
   );

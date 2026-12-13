@@ -258,6 +258,8 @@ test("appointment calendar adds and edits New York wall times with the right rev
   page,
 }) => {
   await openRequest(page);
+  const appointmentsTab = page.getByRole("tab", { name: /^Appointments/ });
+  await appointmentsTab.click();
   await page
     .getByRole("button", { name: "Add appointment", exact: true })
     .click();
@@ -330,6 +332,7 @@ test("appointment calendar adds and edits New York wall times with the right rev
   expect(response.status()).toBe(200);
   const { events }: { events: { kind: string; created_at: string }[] } =
     await response.json();
+  await page.getByRole("tab", { name: /^Activity/ }).click();
   for (const [kind, summary, slot] of [
     [
       "appointment_created",
@@ -355,6 +358,7 @@ test("appointment calendar adds and edits New York wall times with the right rev
     );
   }
 
+  await appointmentsTab.click();
   await appointments
     .getByRole("button", { name: "Edit Synthetic morning introduction" })
     .click();
@@ -394,5 +398,6 @@ test("appointment calendar adds and edits New York wall times with the right rev
     expect.objectContaining({ revision: 2, title: "Stale appointment edit" }),
   );
   await page.reload();
+  await appointmentsTab.click();
   await expect(appointments).toContainText("Updated by another staff member");
 });

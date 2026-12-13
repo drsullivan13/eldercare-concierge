@@ -9,6 +9,8 @@ const config: KnipConfig = {
     "tests/fixtures/admin-server.ts",
     "scripts/check-accessibility.mjs",
   ],
+  // Tailwind is imported by admin.css, which Knip does not follow.
+  ignoreDependencies: ["tailwindcss"],
   project: [
     "*.{ts,mjs}",
     "src/**/*.{ts,tsx}",

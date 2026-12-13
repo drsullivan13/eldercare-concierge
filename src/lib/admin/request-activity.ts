@@ -96,6 +96,13 @@ export function previousOutreach(
 
 function nextStep(request: History, family?: ActivityItem) {
   switch (request.status) {
+    case "new":
+      return "Review the family’s request and set the status to In progress when work begins.";
+    case "in_progress":
+      if (request.next_appointment?.status === "proposed") return;
+      return family?.kind === "reply"
+        ? "Review the family’s latest reply and record the next action."
+        : "Check the latest activity and record the next action in an internal note.";
     case "waiting_on_family":
       return family?.kind === "reply"
         ? "Review the family’s reply and update the request status if resolved."
@@ -105,6 +112,8 @@ function nextStep(request: History, family?: ActivityItem) {
     case "scheduled":
       if (!request.next_appointment)
         return "Check the schedule. No upcoming appointment is on file.";
+      if (request.next_appointment.status === "confirmed")
+        return "Check the appointment details and update the status after the visit.";
   }
 }
 

@@ -2,13 +2,6 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@ui-sdk/react/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@ui-sdk/react/dialog";
 import { Input } from "@ui-sdk/react/input";
 import {
   DatePicker,
@@ -33,10 +26,27 @@ import {
   type StaffRequestDetail,
 } from "@/lib/admin/api";
 import { dateTimeText } from "@/lib/concierge/requests";
-import { DialogSelect } from "./outreach";
+import { DialogSelect, formColumns, formField } from "./outreach";
 import { appointmentStatusLabels, Status } from "./common";
-import styles from "./dialogs.module.css";
-import rail from "./rail.module.css";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
+import {
+  card,
+  cn,
+  field,
+  focusRing,
+  iconButton,
+  outline,
+  popup,
+  primary,
+} from "./ui/kit";
 
 const zone = "America/New_York";
 const wallFormat = new Intl.DateTimeFormat("en-CA", {
@@ -91,7 +101,7 @@ function AppointmentDate({
   disabled: boolean;
 }) {
   return (
-    <div className={styles.field}>
+    <div className={formField}>
       <span>{label}</span>
       <DatePicker
         value={value || null}
@@ -100,43 +110,51 @@ function AppointmentDate({
         required={required}
         disabled={disabled}
       >
-        <div className={styles.dateRow}>
-          <DatePickerInput className={styles.input} aria-label={label} />
+        <div className="flex gap-2">
+          <DatePickerInput className={field} aria-label={label} />
           <DatePickerTrigger
-            className={styles.calendarButton}
+            className={iconButton}
             aria-label={`Choose ${label.toLowerCase()}`}
           >
             <CalendarDays size={16} aria-hidden="true" />
           </DatePickerTrigger>
         </div>
-        <DatePickerContent className={styles.calendar}>
-          <div className={styles.calendarHeader}>
+        <DatePickerContent
+          className={cn(
+            popup,
+            "max-h-[var(--available-height)] overflow-y-auto w-[min(21rem,calc(100vw-2rem))] p-3 text-sm tabular-nums",
+          )}
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
             <CalendarPrevious
-              className={styles.calendarButton}
+              className={iconButton}
               aria-label="Previous month"
             >
               <ChevronLeft size={16} aria-hidden="true" />
             </CalendarPrevious>
             <CalendarHeading />
-            <CalendarNext
-              className={styles.calendarButton}
-              aria-label="Next month"
-            >
+            <CalendarNext className={iconButton} aria-label="Next month">
               <ChevronRight size={16} aria-hidden="true" />
             </CalendarNext>
           </div>
-          <CalendarGrid className={styles.calendarGrid}>
+          <CalendarGrid className="w-full table-fixed text-center">
             <CalendarWeekdays>
               {(index) => (
                 <CalendarWeekday
-                  className={styles.calendarWeekday}
+                  className="py-1 text-xs font-medium text-muted-foreground"
                   index={index}
                 />
               )}
             </CalendarWeekdays>
             <CalendarWeeks>
               {(cell) => (
-                <CalendarDay className={styles.calendarDay} value={cell.date} />
+                <CalendarDay
+                  className={cn(
+                    "h-8 max-md:h-11 pointer-coarse:h-11 rounded-lg hover:bg-muted data-outside-month:text-muted-foreground data-selected:bg-primary data-selected:text-primary-foreground",
+                    focusRing,
+                  )}
+                  value={cell.date}
+                />
               )}
             </CalendarWeeks>
           </CalendarGrid>
@@ -155,18 +173,24 @@ export function Appointments({
 }) {
   const [editing, setEditing] = useState<StaffAppointment | "new" | null>(null);
   return (
-    <section className={rail.card} aria-label="Appointments">
-      <div className={styles.sectionHeader}>
-        <h2>Appointments</h2>
-        <Button className={styles.secondary} onClick={() => setEditing("new")}>
+    <section className="space-y-3 text-sm" aria-label="Appointments">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Appointments</h2>
+        <Button className={primary} onClick={() => setEditing("new")}>
           Add appointment
         </Button>
       </div>
       {request.appointments.length ? (
-        <ul className={styles.appointments}>
+        <ul className="space-y-3">
           {request.appointments.map((appointment) => (
-            <li key={appointment.id}>
-              <div className={styles.appointmentBody}>
+            <li
+              key={appointment.id}
+              className={cn(
+                card,
+                "flex flex-wrap items-start justify-between gap-3 p-4",
+              )}
+            >
+              <div className="flex min-w-0 flex-col items-start gap-1 wrap-anywhere tabular-nums">
                 <strong>{appointment.title}</strong>
                 <span>
                   {dateTimeText(appointment.starts_at)}
@@ -176,7 +200,7 @@ export function Appointments({
                   (New York)
                 </span>
                 {(appointment.provider_name || appointment.location) && (
-                  <span className={styles.muted}>
+                  <span className="text-muted-foreground">
                     {[appointment.provider_name, appointment.location]
                       .filter(Boolean)
                       .join(" · ")}
@@ -185,7 +209,7 @@ export function Appointments({
                 <Status status={appointment.status} />
               </div>
               <Button
-                className={styles.secondary}
+                className={outline}
                 aria-label={`Edit ${appointment.title}`}
                 onClick={() => setEditing(appointment)}
               >
@@ -195,7 +219,9 @@ export function Appointments({
           ))}
         </ul>
       ) : (
-        <p className={styles.muted}>No appointments yet.</p>
+        <p className="rounded-xl border border-dashed px-4 py-6 text-center text-muted-foreground">
+          No appointments yet.
+        </p>
       )}
       {editing && (
         <AppointmentDialog
@@ -278,40 +304,35 @@ function AppointmentDialog({
     { value: "1", label: "Second occurrence (EST)" },
   ];
 
-  function reportError(message: string) {
-    setError(message);
-    toast.error(message);
-  }
-
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving.current) return;
     if (!title.trim()) {
-      reportError("Enter an appointment title.");
+      setError("Enter an appointment title.");
       return;
     }
     if (!starts.length) {
-      reportError(
+      setError(
         "Enter a valid New York date and start time. Times skipped by daylight saving aren’t valid.",
       );
       return;
     }
     if (starts.length > 1 && !["0", "1"].includes(startOccurrence)) {
-      reportError("Choose which occurrence of the start time you mean.");
+      setError("Choose which occurrence of the start time you mean.");
       return;
     }
     if (endDate && !endTime) {
-      reportError("Add an end time, or clear the end date.");
+      setError("Add an end time, or clear the end date.");
       return;
     }
     if (endTime && !ends.length) {
-      reportError(
+      setError(
         "Enter a valid New York end date and time. Times skipped by daylight saving aren’t valid.",
       );
       return;
     }
     if (ends.length > 1 && !["0", "1"].includes(endOccurrence)) {
-      reportError("Choose which occurrence of the end time you mean.");
+      setError("Choose which occurrence of the end time you mean.");
       return;
     }
     const startsAt = starts[starts.length > 1 ? Number(startOccurrence) : 0];
@@ -319,13 +340,13 @@ function AppointmentDialog({
       ? ends[ends.length > 1 ? Number(endOccurrence) : 0]
       : null;
     if (endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) {
-      reportError(
+      setError(
         "The end must be after the start. Choose an end date for an overnight appointment.",
       );
       return;
     }
     if (providerId === "other" && !providerName.trim()) {
-      reportError("Enter the provider name, or choose No provider.");
+      setError("Enter the provider name, or choose No provider.");
       return;
     }
     saving.current = true;
@@ -359,10 +380,12 @@ function AppointmentDialog({
       if (issue instanceof StaffApiError && issue.status === 409) {
         try {
           await onChanged();
-          toast("Someone else just updated this request. Showing the latest.");
+          toast.warning(
+            "Someone else just updated this request. Showing the latest.",
+          );
           onClose();
         } catch {
-          reportError(
+          setError(
             "Couldn’t load the latest request. Close and refresh before trying again.",
           );
         }
@@ -372,15 +395,14 @@ function AppointmentDialog({
             ? issue.message
             : "Couldn’t save the appointment. Please try again.";
         setError(message);
-        toast.error(message);
       }
       saving.current = false;
       setPending(false);
       return;
     }
-    toast.success(appointment ? "Appointment updated" : "Appointment added");
     try {
       await onChanged();
+      toast.success(appointment ? "Appointment updated" : "Appointment added");
     } catch {
       toast.error(
         "Appointment saved, but the request couldn’t refresh. Refresh to see the latest.",
@@ -397,21 +419,21 @@ function AppointmentDialog({
       }}
       dismissible={!pending}
     >
-      <DialogContent className={styles.dialog}>
-        <header className={styles.header}>
-          <DialogTitle className={styles.title}>
+      <DialogContent className="p-4 sm:p-6">
+        <DialogHeader className="text-left">
+          <DialogTitle>
             {appointment ? "Edit appointment" : "Add appointment"}
           </DialogTitle>
-          <DialogDescription className={styles.muted}>
+          <DialogDescription>
             All dates and times are in New York (Eastern time).
           </DialogDescription>
-        </header>
-        <form className={styles.form} onSubmit={save}>
-          <div className={styles.fields}>
-            <label className={styles.field}>
+        </DialogHeader>
+        <form className="grid min-w-0 gap-4" onSubmit={save}>
+          <div className="grid min-w-0 gap-3">
+            <label className={formField}>
               Title
               <Input
-                className={styles.input}
+                className={field}
                 value={title}
                 onValueChange={setTitle}
                 required
@@ -419,21 +441,22 @@ function AppointmentDialog({
                 disabled={pending}
               />
             </label>
-            <div className={styles.columns}>
+            <div className={formColumns}>
               <AppointmentDate
                 label="Date"
                 value={date}
                 onChange={(value) => {
                   setDate(value);
                   setStartOccurrence("");
+                  if (!endDate) setEndOccurrence("");
                 }}
                 required
                 disabled={pending}
               />
-              <label className={styles.field}>
+              <label className={formField}>
                 Start time
                 <Input
-                  className={styles.input}
+                  className={field}
                   type="time"
                   value={startTime}
                   onValueChange={(value) => {
@@ -454,7 +477,7 @@ function AppointmentDialog({
                 disabled={pending}
               />
             )}
-            <div className={styles.columns}>
+            <div className={formColumns}>
               <AppointmentDate
                 label="End date (optional)"
                 value={endDate}
@@ -464,10 +487,10 @@ function AppointmentDialog({
                 }}
                 disabled={pending}
               />
-              <label className={styles.field}>
+              <label className={formField}>
                 End time (optional)
                 <Input
-                  className={styles.input}
+                  className={field}
                   type="time"
                   value={endTime}
                   onValueChange={(value) => {
@@ -478,7 +501,7 @@ function AppointmentDialog({
                 />
               </label>
             </div>
-            <p className={styles.muted}>
+            <p className="text-sm text-muted-foreground">
               An end time without an end date uses the start date.
             </p>
             {ends.length > 1 && (
@@ -505,10 +528,10 @@ function AppointmentDialog({
               ]}
             />
             {providerId === "other" && (
-              <label className={styles.field}>
+              <label className={formField}>
                 Provider name
                 <Input
-                  className={styles.input}
+                  className={field}
                   value={providerName}
                   onValueChange={setProviderName}
                   required
@@ -517,13 +540,13 @@ function AppointmentDialog({
                 />
               </label>
             )}
-            <label className={styles.field}>
+            <label className={formField}>
               Location (optional)
               <Input
-                className={styles.input}
+                className={field}
                 value={location}
                 onValueChange={setLocation}
-                maxLength={500}
+                maxLength={300}
                 disabled={pending}
               />
             </label>
@@ -539,19 +562,22 @@ function AppointmentDialog({
               )}
             />
             {error && (
-              <p className={styles.error} role="alert">
+              <p
+                className="text-sm wrap-anywhere text-destructive"
+                role="alert"
+              >
                 {error}
               </p>
             )}
           </div>
-          <footer className={styles.footer}>
-            <DialogClose className={styles.secondary} disabled={pending}>
+          <DialogFooter className="flex-row justify-end border-t pt-3">
+            <DialogClose className={outline} disabled={pending}>
               Cancel
             </DialogClose>
-            <Button className={styles.primary} type="submit" disabled={pending}>
+            <Button className={primary} type="submit" disabled={pending}>
               {pending ? "Saving…" : "Save appointment"}
             </Button>
-          </footer>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
