@@ -44,6 +44,28 @@ function request(patch: Partial<BriefRequest> = {}): BriefRequest {
   };
 }
 
+test("provider SMS and email use the corrected town without the family's original words", () => {
+  const details = "Take Dad in Chatham to dialysis. Call 201-555-0199.";
+  const brief = providerBrief(
+    request({ town: "Madison", details, details_excerpt: details }),
+    "Alex",
+  );
+  for (const href of [
+    smsHref("202-555-0142", brief.body),
+    mailtoHref(brief.subject, brief.body),
+  ]) {
+    const params = new URL(href).searchParams;
+    const body = params.get("body");
+    assert.ok(body);
+    assert.match(body, /Town: Madison/);
+    assert.doesNotMatch(body, /Dad|Chatham|dialysis|201-555-0199/i);
+    assert.doesNotMatch(
+      params.get("subject") ?? "",
+      /Dad|Chatham|dialysis|201-555-0199/i,
+    );
+  }
+});
+
 test("provider briefs include the service context and staff signature, not family fields", () => {
   const brief = providerBrief(request(), "Alex");
   assert.equal(
