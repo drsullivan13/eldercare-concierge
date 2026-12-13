@@ -244,20 +244,46 @@ function ForWhom({ question, previous, onAnswer }: WidgetProps) {
   );
 }
 
+function parseBudgetAmount(input: string) {
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(input)) return null;
+  const decimal = input.replaceAll(",", "");
+  const dollars = Number(decimal);
+  // Reject amounts that would lose cents when stored as a number.
+  const [whole, cents = ""] = decimal.split(".");
+  const normalized = `${whole.replace(/^0+(?=\d)/, "")}.${cents.padEnd(2, "0")}`;
+  return dollars.toFixed(2) === normalized ? dollars : null;
+}
+
 function Budget({ previous, onAnswer }: WidgetProps) {
   const before = previous?.kind === "budget" ? previous : null;
   const [amount, setAmount] = useState(String(before?.amount ?? ""));
   const [unit, setUnit] = useState(before?.unit ?? "total");
   const [askFirst, setAskFirst] = useState(before?.ask_first ?? false);
+  const errorId = useId();
+  const dollars = parseBudgetAmount(amount);
+  const issue =
+    dollars === 0
+      ? "Enter an amount above zero."
+      : amount && dollars === null
+        ? "Enter one amount, such as 75 or 1,500.25."
+        : "";
+  const canUse = !issue && (dollars !== null || askFirst);
+  const coverage =
+    unit === "total"
+      ? "total"
+      : budgetUnits.find(({ id }) => id === unit)!.label;
   return (
-    <WidgetForm
-      onAnswer={onAnswer}
-      check={() => {
-        const dollars = amount ? Number(amount) : null;
-        if (dollars === 0) return "Enter an amount above zero.";
-        if (dollars === null && !askFirst)
-          return "Add an amount, or choose Ask me before spending.";
-        return { kind: "budget", amount: dollars, unit, ask_first: askFirst };
+    <form
+      className={styles.widgetForm}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (canUse)
+          onAnswer({
+            kind: "budget",
+            amount: dollars,
+            unit,
+            ask_first: askFirst,
+          });
       }}
     >
       <div className={styles.budget}>
@@ -268,12 +294,11 @@ function Budget({ previous, onAnswer }: WidgetProps) {
             <input
               className={styles.amount}
               value={amount}
-              inputMode="numeric"
-              maxLength={7}
+              inputMode="decimal"
               autoComplete="off"
-              onChange={(event) =>
-                setAmount(event.target.value.replace(/\D/g, ""))
-              }
+              aria-invalid={Boolean(issue)}
+              aria-describedby={issue ? errorId : undefined}
+              onChange={(event) => setAmount(event.target.value)}
             />
           </span>
         </label>
@@ -295,6 +320,23 @@ function Budget({ previous, onAnswer }: WidgetProps) {
           </select>
         </label>
       </div>
+      {issue && (
+        <p id={errorId} className={shared.error} role="alert">
+          {issue}
+        </p>
+      )}
+      {dollars !== null && !issue && (
+        <p role="status">
+          {dollars.toLocaleString("en-US", {
+            style: "currency",
+            currency: "USD",
+          })}{" "}
+          {coverage}
+        </p>
+      )}
+      <p className={styles.hint}>
+        Your budget is a preference. It never authorizes spending.
+      </p>
       <label className={styles.toggle}>
         <input
           type="checkbox"
@@ -303,7 +345,10 @@ function Budget({ previous, onAnswer }: WidgetProps) {
         />
         Ask me before spending
       </label>
-    </WidgetForm>
+      <button className={styles.send} type="submit" disabled={!canUse}>
+        Use
+      </button>
+    </form>
   );
 }
 
