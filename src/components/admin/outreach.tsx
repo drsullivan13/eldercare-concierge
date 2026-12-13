@@ -3,13 +3,6 @@
 import { useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@ui-sdk/react/dialog";
 import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
@@ -23,13 +16,25 @@ import { providerBrief, telHref, smsHref } from "@/lib/admin/contact";
 import { previousOutreach } from "@/lib/admin/request-activity";
 import { dateTimeText } from "@/lib/concierge/requests";
 import { AdminSelect } from "./common";
-import styles from "./dialogs.module.css";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
+import { cn, field, focusRing, outline, primary } from "./ui/kit";
+
+export const formField = "grid min-w-0 gap-1.5 text-sm font-medium";
+export const formColumns = "grid min-w-0 gap-3 min-[480px]:grid-cols-2";
 
 type Channel = "call" | "text" | "email" | "website";
 
 export function DialogSelect(props: ComponentProps<typeof AdminSelect>) {
   return (
-    <div className={styles.field}>
+    <div className={formField}>
       <span>{props.label}</span>
       <AdminSelect {...props} />
     </div>
@@ -74,9 +79,7 @@ export function OutreachDialog({
     event.preventDefault();
     if (saving.current || !outcome) return;
     if (!name.trim()) {
-      const message = "Enter a provider name.";
-      setError(message);
-      toast.error(message);
+      setError("Enter a provider name.");
       return;
     }
     saving.current = true;
@@ -98,13 +101,14 @@ export function OutreachDialog({
       if (issue instanceof StaffApiError && issue.status === 409) {
         try {
           await onChanged();
-          toast("Someone else just updated this request. Showing the latest.");
+          toast.warning(
+            "Someone else just updated this request. Showing the latest.",
+          );
           onClose();
         } catch {
           const message =
             "Couldn’t load the latest request. Close and refresh before trying again.";
           setError(message);
-          toast.error(message);
         }
       } else {
         const message =
@@ -112,15 +116,16 @@ export function OutreachDialog({
             ? issue.message
             : "Couldn’t log outreach. Please try again.";
         setError(message);
-        toast.error(message);
       }
       saving.current = false;
       setPending(false);
       return;
     }
-    toast.success("Outreach logged");
     try {
       await onChanged();
+      toast.success(
+        waiting ? "Outreach logged. Waiting on provider." : "Outreach logged.",
+      );
     } catch {
       toast.error(
         "Outreach was saved, but the request couldn’t refresh. Refresh to see the latest.",
@@ -137,22 +142,22 @@ export function OutreachDialog({
       }}
       dismissible={!pending}
     >
-      <DialogContent className={styles.dialog}>
-        <header className={styles.header}>
-          <DialogTitle className={styles.title}>
+      <DialogContent className="p-4 sm:p-6">
+        <DialogHeader className="text-left">
+          <DialogTitle>
             {provider ? "Log provider outreach" : "Contact another provider"}
           </DialogTitle>
-          <DialogDescription className={styles.muted}>
+          <DialogDescription>
             Opening a link doesn’t confirm contact. Log what happened here.
             Saving won’t send a message.
           </DialogDescription>
-        </header>
-        <form className={styles.form} onSubmit={save}>
-          <div className={styles.fields}>
-            <label className={styles.field}>
+        </DialogHeader>
+        <form className="grid min-w-0 gap-4" onSubmit={save}>
+          <div className="grid min-w-0 gap-3">
+            <label className={formField}>
               Provider name
               <Input
-                className={styles.input}
+                className={field}
                 value={name}
                 onValueChange={setName}
                 required
@@ -162,7 +167,7 @@ export function OutreachDialog({
               />
             </label>
             {previous && (
-              <p className={styles.muted}>
+              <p className="text-sm text-muted-foreground wrap-anywhere">
                 Last log · {previous.title}
                 <br />
                 {previous.actor} ·{" "}
@@ -173,20 +178,20 @@ export function OutreachDialog({
             )}
             {!provider && (
               <>
-                <label className={styles.field}>
+                <label className={formField}>
                   Phone (optional)
                   <Input
-                    className={styles.input}
+                    className={field}
                     type="tel"
                     value={phone}
                     onValueChange={setPhone}
                     disabled={pending}
                   />
                 </label>
-                <div className={styles.links}>
+                <div className="flex flex-wrap gap-2">
                   {telHref(phone) && (
                     <Button
-                      className={styles.secondary}
+                      className={outline}
                       render={<a href={telHref(phone)} />}
                       onClick={() => changeChannel("call")}
                     >
@@ -195,7 +200,7 @@ export function OutreachDialog({
                   )}
                   {smsHref(phone) && (
                     <Button
-                      className={styles.secondary}
+                      className={outline}
                       render={<a href={smsHref(phone, brief.body)} />}
                       onClick={() => changeChannel("text")}
                     >
@@ -205,7 +210,7 @@ export function OutreachDialog({
                 </div>
               </>
             )}
-            <div className={styles.columns}>
+            <div className={formColumns}>
               <DialogSelect
                 label="Channel"
                 value={channel}
@@ -233,10 +238,10 @@ export function OutreachDialog({
                 ]}
               />
             </div>
-            <label className={styles.field}>
-              Note (optional)
+            <label className={formField}>
+              Internal note (optional)
               <Textarea
-                className={styles.input}
+                className={cn(field, "resize-y")}
                 rows={4}
                 maxLength={4000}
                 value={note}
@@ -244,9 +249,12 @@ export function OutreachDialog({
                 disabled={pending}
               />
             </label>
-            <label className={styles.checkLabel}>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
               <Checkbox
-                className={styles.checkbox}
+                className={cn(
+                  "grid size-5 shrink-0 place-items-center rounded border border-muted-foreground data-checked:bg-primary data-checked:text-primary-foreground disabled:opacity-50",
+                  focusRing,
+                )}
                 checked={waiting}
                 onCheckedChange={(value) => setWaiting(value === true)}
                 disabled={pending}
@@ -256,23 +264,26 @@ export function OutreachDialog({
               Mark as waiting on provider
             </label>
             {error && (
-              <p className={styles.error} role="alert">
+              <p
+                className="text-sm wrap-anywhere text-destructive"
+                role="alert"
+              >
                 {error}
               </p>
             )}
           </div>
-          <footer className={styles.footer}>
-            <DialogClose className={styles.secondary} disabled={pending}>
+          <DialogFooter className="flex-row justify-end border-t pt-3">
+            <DialogClose className={outline} disabled={pending}>
               Cancel
             </DialogClose>
             <Button
-              className={styles.primary}
+              className={primary}
               type="submit"
               disabled={pending || !outcome}
             >
               {pending ? "Saving…" : "Log outreach"}
             </Button>
-          </footer>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

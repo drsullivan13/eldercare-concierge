@@ -6,7 +6,6 @@ import { startTransition, useEffect, useRef, useState } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
-import { toast } from "@ui-sdk/react/toast";
 import { Inbox, Search } from "lucide-react";
 import type { StaffRequest, StaffStatus } from "@/lib/admin/api";
 import { readQueue, type QueueSnapshot } from "@/lib/admin/queue";
@@ -15,10 +14,15 @@ import {
   categoryLabel,
   timingText,
 } from "@/lib/concierge/requests";
-import { AdminSelect, Avatar, staffStatusLabels } from "./common";
+import { AdminSelect, Status, staffStatusLabels } from "./common";
 import { useAdmin } from "./shell";
 import { requestDisplayTitle } from "@/lib/admin/display";
-import styles from "./queue.module.css";
+import { card, cn, field, focusRing, outline } from "./ui/kit";
+
+const emptyState =
+  "flex flex-col items-center gap-2 px-5 py-12 text-center text-muted-foreground";
+const emptyHeading = "text-base font-semibold text-foreground";
+const queueButton = cn(outline, "h-10 justify-center hover:bg-muted");
 
 function relativeTime(value: string) {
   const elapsed = Math.max(0, Date.now() - new Date(value).getTime());
@@ -69,9 +73,14 @@ function QueueSearch({ query }: { query: string }) {
     };
   }, [value, query, location]);
   return (
-    <div className={styles.search}>
-      <Search size={16} aria-hidden="true" />
+    <div className="relative">
+      <Search
+        size={15}
+        className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
+        aria-hidden="true"
+      />
       <Input
+        className={cn(field, "h-9 bg-background pl-8")}
         type="search"
         aria-label="Search requests"
         placeholder="Search requests…"
@@ -96,21 +105,24 @@ function RequestRow({
     <ListboxItem
       value={request.id}
       label={`${family} ${title}`}
-      className={styles.row}
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 border-b border-l-2 border-b-border border-l-transparent px-3 py-2.5 text-foreground transition-colors outline-none last:border-b-0 hover:bg-background data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring data-selected:border-l-primary data-selected:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
       render={
         <Link
           href={`/admin/requests/${encodeURIComponent(request.id)}${search ? `?${search}` : ""}`}
         />
       }
     >
-      <span className={styles.rowTop}>
-        <span className={styles.family}>{family}</span>
-        <time dateTime={request.last_activity_at}>
-          {relativeTime(request.last_activity_at)}
+      <span className="flex min-w-0 items-baseline justify-between gap-2">
+        <span className="truncate font-semibold">{family}</span>
+        <time
+          className="shrink-0 text-muted-foreground tabular-nums"
+          dateTime={request.created_at}
+        >
+          {relativeTime(request.created_at)}
         </time>
       </span>
-      <span className={styles.title}>{title}</span>
-      <span className={styles.context}>
+      <span className="truncate">{title}</span>
+      <span className="truncate text-muted-foreground">
         {[
           categoryLabel(request.category),
           request.town,
@@ -119,14 +131,18 @@ function RequestRow({
           .filter(Boolean)
           .join(" · ")}
       </span>
-      <span className={styles.rowBottom}>
-        <span className={styles.status} data-status={request.status}>
-          {staffStatusLabels[request.status]}
-        </span>
+      <span className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <Status status={request.status} />
         {request.assigned_staff ? (
-          <Avatar name={request.assigned_staff.display_name} />
+          <span
+            className="min-w-0 truncate text-muted-foreground"
+            title={request.assigned_staff.display_name}
+          >
+            <span className="sr-only">Owner: </span>
+            {request.assigned_staff.display_name}
+          </span>
         ) : (
-          <span className={styles.unassigned}>Unassigned</span>
+          <span className="text-muted-foreground">Unassigned</span>
         )}
       </span>
     </ListboxItem>
@@ -142,25 +158,6 @@ type QueueResult = {
 };
 
 type QueueAction = "refresh" | "more" | "poll";
-
-// The queue and detail are siblings. Only a mounted detail subscribes, and
-// only completed queue snapshots can signal a change.
-const queueListeners = new Set<(rows: StaffRequest[]) => void>();
-
-export function useQueueActivity(id: string) {
-  const [activity, setActivity] = useState<string>();
-  useEffect(() => {
-    function observe(rows: StaffRequest[]) {
-      const row = rows.find((request) => request.id === id);
-      if (row) setActivity(row.last_activity_at);
-    }
-    queueListeners.add(observe);
-    return () => {
-      queueListeners.delete(observe);
-    };
-  }, [id]);
-  return activity;
-}
 
 function useQueue(
   search: string,
@@ -194,7 +191,6 @@ function useQueue(
           stale: more && last?.stale,
         }));
         onCounts(next.status_counts);
-        for (const observe of queueListeners) observe(next.requests);
       } catch (error) {
         if (signal.aborted) return;
         if (data) {
@@ -209,7 +205,6 @@ function useQueue(
               ? error.message
               : "Requests couldn’t be loaded. Please try again.";
           setResult({ key: search, error: message });
-          toast.error(message);
         }
       }
     }
@@ -275,9 +270,12 @@ export function AdminQueue({
     refreshKey,
     onCounts,
   );
-  function filter(name: string, value: string, defaultValue: string) {
+  function filter(name?: string, value?: string) {
     const url = new URL(window.location.href);
-    if (value === defaultValue) url.searchParams.delete(name);
+    if (!name) {
+      for (const key of ["q", "category", "assignee"])
+        url.searchParams.delete(key);
+    } else if (!value) url.searchParams.delete(name);
     else url.searchParams.set(name, value);
     window.history.replaceState(
       null,
@@ -285,6 +283,9 @@ export function AdminQueue({
       `${url.pathname}${url.search}${url.hash}`,
     );
   }
+  const filtered = Boolean(
+    query || category !== "all" || assignee !== "anyone",
+  );
   const requests = current?.data?.requests;
   const hasMore = Boolean(current?.data?.nextCursor);
   const heading = view === "open" ? "Open requests" : staffStatusLabels[view];
@@ -310,24 +311,32 @@ export function AdminQueue({
     else if (!hasMore) options?.[target.index - 1]?.focus();
   }, [current, hasMore]);
   return (
-    <section className={styles.queue} aria-label="Request queue">
-      <header className={styles.header}>
-        <div className={styles.heading}>
-          <h1>{heading}</h1>
-          <span aria-live="polite">
+    <section
+      className="flex h-full min-h-0 min-w-0 flex-col md:border-r md:border-border"
+      aria-label="Request queue"
+    >
+      <header className="shrink-0 space-y-2.5 border-b border-border bg-card px-3 py-4 sm:px-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+          <h1 className="text-xl font-semibold tracking-tight">{heading}</h1>
+          <span
+            className="text-muted-foreground tabular-nums"
+            aria-live="polite"
+          >
             {requests
-              ? `${requests.length} shown`
+              ? `${requests.length} shown${hasMore ? " · more available" : ""}`
               : current?.error
                 ? null
                 : "…"}
           </span>
         </div>
         <QueueSearch query={query} />
-        <div className={styles.filters}>
+        <div className="grid grid-cols-2 gap-2">
           <AdminSelect
             label="Category"
             value={category}
-            onValueChange={(value) => filter("category", value, "all")}
+            onValueChange={(value) =>
+              filter("category", value === "all" ? undefined : value)
+            }
             items={[
               { value: "all", label: "All categories" },
               ...categories.map(({ id, label }) => ({ value: id, label })),
@@ -336,7 +345,9 @@ export function AdminQueue({
           <AdminSelect
             label="Assignee"
             value={assignee}
-            onValueChange={(value) => filter("assignee", value, "anyone")}
+            onValueChange={(value) =>
+              filter("assignee", value === "anyone" ? undefined : value)
+            }
             items={[
               { value: "anyone", label: "Anyone" },
               { value: "me", label: "Assigned to me" },
@@ -351,31 +362,50 @@ export function AdminQueue({
             ]}
           />
         </div>
+        {filtered && (
+          <Button
+            className={cn(outline, "w-full justify-center")}
+            onClick={() => filter()}
+          >
+            Clear search and filters
+          </Button>
+        )}
         {current?.stale && (
-          <p className={styles.stale} role="status">
+          <p className="text-muted-foreground" role="status">
             Couldn’t refresh. Showing the last list.{" "}
-            <Button className={styles.refresh} onClick={retry}>
+            <Button
+              className={cn(focusRing, "rounded px-1 font-semibold underline")}
+              onClick={retry}
+            >
               Retry
             </Button>
           </p>
         )}
       </header>
-      <div className={styles.scroll} ref={scroll}>
+      <div
+        className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain px-3 py-3"
+        ref={scroll}
+      >
         {!current ? (
-          <div role="status" aria-label="Loading requests">
+          <div className={card} role="status" aria-label="Loading requests">
             {[0, 1, 2, 3].map((n) => (
-              <div key={n} className={styles.skeleton}>
-                <span />
-                <span />
-                <span />
+              <div
+                key={n}
+                className="space-y-2 border-b border-border px-3 py-4 last:border-b-0"
+              >
+                <span className="block h-3 w-3/5 rounded-sm bg-muted" />
+                <span className="block h-4 w-[88%] rounded-sm bg-muted" />
+                <span className="block h-3 w-[45%] rounded-sm bg-muted" />
               </div>
             ))}
           </div>
         ) : current.error ? (
-          <div className={styles.empty} role="alert">
-            <h2>Couldn’t load requests</h2>
-            <p>{current.error}</p>
-            <Button className={styles.retry} onClick={retry}>
+          <div className={cn(card, emptyState)} role="alert">
+            <h2 className={emptyHeading}>Couldn’t load requests</h2>
+            <p className="max-w-full [overflow-wrap:anywhere]">
+              {current.error}
+            </p>
+            <Button className={cn(queueButton, "mt-2")} onClick={retry}>
               Retry
             </Button>
           </div>
@@ -384,23 +414,31 @@ export function AdminQueue({
             aria-label={heading}
             activation="manual"
             value={selectedId}
-            className={styles.list}
+            className={cn(
+              card,
+              "flex flex-col outline-none focus-visible:ring-2 focus-visible:ring-ring [&>*:first-child]:rounded-t-xl [&>*:last-child]:rounded-b-xl",
+            )}
           >
             {requests.map((request) => (
               <RequestRow key={request.id} request={request} search={search} />
             ))}
           </Listbox>
         ) : hasMore ? (
-          <p className={styles.pending} role="status">
+          <p
+            className="px-3 pt-4 text-center text-muted-foreground"
+            role="status"
+          >
             No matches so far. Older requests remain to check.
           </p>
         ) : current.stale ? (
-          <p className={styles.pending}>The last list was empty.</p>
+          <p className="px-3 pt-4 text-center text-muted-foreground">
+            The last list was empty.
+          </p>
         ) : (
-          <div className={styles.empty}>
+          <div className={cn(card, emptyState)}>
             <Inbox size={28} strokeWidth={1.4} aria-hidden="true" />
-            <h2>
-              {query || category !== "all" || assignee !== "anyone"
+            <h2 className={emptyHeading}>
+              {filtered
                 ? "No matching requests"
                 : view === "open"
                   ? "You’re all caught up"
@@ -415,7 +453,7 @@ export function AdminQueue({
                     }[view]}
             </h2>
             <p>
-              {query || category !== "all" || assignee !== "anyone"
+              {filtered
                 ? "Try another search or change your filters."
                 : view === "open"
                   ? "New family requests will appear here."
@@ -424,14 +462,14 @@ export function AdminQueue({
           </div>
         )}
         {hasMore && (
-          <div className={styles.more}>
+          <div className="px-3 py-4 text-center text-muted-foreground">
             {current?.moreError && (
-              <p role="alert">
+              <p className="mb-2" role="alert">
                 Couldn’t load more requests. Your list is unchanged.
               </p>
             )}
             <Button
-              className={styles.retry}
+              className={cn(queueButton, "group")}
               onClick={(event, { source }) => {
                 if (source === "keyboard") {
                   keyboardLoad.current = {
@@ -443,10 +481,15 @@ export function AdminQueue({
               }}
               pendingAnnouncement="Loading more requests"
             >
-              <span data-show="idle">
+              <span className="group-data-pending:hidden" data-show="idle">
                 {current?.moreError ? "Retry loading more" : "Load more"}
               </span>
-              <span data-show="pending">Loading more…</span>
+              <span
+                className="hidden group-data-pending:inline"
+                data-show="pending"
+              >
+                Loading more…
+              </span>
             </Button>
           </div>
         )}

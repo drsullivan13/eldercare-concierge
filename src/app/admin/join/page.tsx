@@ -1,10 +1,7 @@
-import { Geist } from "next/font/google";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { AdminJoin } from "@/components/admin/join";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
-
-const geist = Geist({ subsets: ["latin"], weight: ["400", "500", "600"] });
 
 export default async function JoinPage({
   searchParams,
@@ -16,7 +13,7 @@ export default async function JoinPage({
   const token = typeof params.token === "string" ? params.token : "";
   if (!token.trim())
     return (
-      <div className={geist.className}>
+      <div className="font-(family-name:--font-geist-sans)">
         <AdminJoin error="This invitation is missing its link. Ask your Harbor administrator for a new invite." />
       </div>
     );
@@ -38,14 +35,14 @@ export default async function JoinPage({
     }
   } catch {
     return (
-      <div className={geist.className}>
+      <div className="font-(family-name:--font-geist-sans)">
         <AdminJoin error="Harbor couldn’t check your session. Please refresh and try again." />
       </div>
     );
   }
   if (!signedIn) redirect(login);
   return (
-    <div className={geist.className}>
+    <div className="font-(family-name:--font-geist-sans)">
       <AdminJoin token={token} email={email} loginHref={login} />
     </div>
   );
