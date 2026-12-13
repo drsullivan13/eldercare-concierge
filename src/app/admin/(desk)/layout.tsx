@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
-import { Geist } from "next/font/google";
 import type { ReactNode } from "react";
 import { AdminUnavailable } from "@/components/admin/access";
 import { AdminShell } from "@/components/admin/shell";
 import { staffGate } from "@/lib/admin/staff-gate";
 
-const geist = Geist({ subsets: ["latin"], weight: ["400", "500", "600"] });
+const font = "font-(family-name:--font-geist-sans)";
 
 export const metadata: Metadata = {
   title: "Harbor Desk",
@@ -18,11 +17,9 @@ export default async function AdminLayout({
   children: ReactNode;
 }) {
   const me = await staffGate();
-  if (!me) return <AdminUnavailable className={geist.className} />;
+  if (!me) return <AdminUnavailable className={font} />;
   return (
-    <div
-      className={`${geist.className} [--admin-card:var(--card)] [--admin-line:var(--border)] [--admin-marine:var(--primary)] [--admin-muted:var(--muted-foreground)] [--admin-text:var(--foreground)] [--admin-workspace:var(--background)]`}
-    >
+    <div className={font}>
       <AdminShell me={me}>{children}</AdminShell>
     </div>
   );

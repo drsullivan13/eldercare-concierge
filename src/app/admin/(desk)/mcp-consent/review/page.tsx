@@ -94,7 +94,7 @@ export default async function McpConsentReviewPage({
           <input type="hidden" name="transaction" value={review.transaction} />
           <input type="hidden" name="csrf" value={review.csrf} />
           <Button
-            className={cn(outline, "min-h-11 sm:min-h-0")}
+            className={outline}
             type="submit"
             name="decision"
             value="deny"
@@ -102,7 +102,7 @@ export default async function McpConsentReviewPage({
             Deny
           </Button>
           <Button
-            className={cn(primary, "min-h-11 sm:min-h-0")}
+            className={primary}
             type="submit"
             name="decision"
             value="approve"

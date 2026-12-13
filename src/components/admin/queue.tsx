@@ -6,7 +6,6 @@ import { startTransition, useEffect, useRef, useState } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
-import { toast } from "@ui-sdk/react/toast";
 import { Inbox, Search } from "lucide-react";
 import type { StaffRequest, StaffStatus } from "@/lib/admin/api";
 import { readQueue, type QueueSnapshot } from "@/lib/admin/queue";
@@ -15,7 +14,7 @@ import {
   categoryLabel,
   timingText,
 } from "@/lib/concierge/requests";
-import { AdminSelect, Avatar, Status, staffStatusLabels } from "./common";
+import { AdminSelect, Status, staffStatusLabels } from "./common";
 import { useAdmin } from "./shell";
 import { requestDisplayTitle } from "@/lib/admin/display";
 import { card, cn, field, focusRing, outline } from "./ui/kit";
@@ -135,7 +134,13 @@ function RequestRow({
       <span className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-2">
         <Status status={request.status} />
         {request.assigned_staff ? (
-          <Avatar name={request.assigned_staff.display_name} />
+          <span
+            className="min-w-0 truncate text-muted-foreground"
+            title={request.assigned_staff.display_name}
+          >
+            <span className="sr-only">Owner: </span>
+            {request.assigned_staff.display_name}
+          </span>
         ) : (
           <span className="text-muted-foreground">Unassigned</span>
         )}
@@ -200,7 +205,6 @@ function useQueue(
               ? error.message
               : "Requests couldn’t be loaded. Please try again.";
           setResult({ key: search, error: message });
-          toast.error(message);
         }
       }
     }
@@ -266,9 +270,12 @@ export function AdminQueue({
     refreshKey,
     onCounts,
   );
-  function filter(name: string, value: string, defaultValue: string) {
+  function filter(name?: string, value?: string) {
     const url = new URL(window.location.href);
-    if (value === defaultValue) url.searchParams.delete(name);
+    if (!name) {
+      for (const key of ["q", "category", "assignee"])
+        url.searchParams.delete(key);
+    } else if (!value) url.searchParams.delete(name);
     else url.searchParams.set(name, value);
     window.history.replaceState(
       null,
@@ -276,6 +283,9 @@ export function AdminQueue({
       `${url.pathname}${url.search}${url.hash}`,
     );
   }
+  const filtered = Boolean(
+    query || category !== "all" || assignee !== "anyone",
+  );
   const requests = current?.data?.requests;
   const hasMore = Boolean(current?.data?.nextCursor);
   const heading = view === "open" ? "Open requests" : staffStatusLabels[view];
@@ -313,7 +323,7 @@ export function AdminQueue({
             aria-live="polite"
           >
             {requests
-              ? `${requests.length} shown`
+              ? `${requests.length} shown${hasMore ? " · more available" : ""}`
               : current?.error
                 ? null
                 : "…"}
@@ -324,7 +334,9 @@ export function AdminQueue({
           <AdminSelect
             label="Category"
             value={category}
-            onValueChange={(value) => filter("category", value, "all")}
+            onValueChange={(value) =>
+              filter("category", value === "all" ? undefined : value)
+            }
             items={[
               { value: "all", label: "All categories" },
               ...categories.map(({ id, label }) => ({ value: id, label })),
@@ -333,7 +345,9 @@ export function AdminQueue({
           <AdminSelect
             label="Assignee"
             value={assignee}
-            onValueChange={(value) => filter("assignee", value, "anyone")}
+            onValueChange={(value) =>
+              filter("assignee", value === "anyone" ? undefined : value)
+            }
             items={[
               { value: "anyone", label: "Anyone" },
               { value: "me", label: "Assigned to me" },
@@ -348,6 +362,14 @@ export function AdminQueue({
             ]}
           />
         </div>
+        {filtered && (
+          <Button
+            className={cn(outline, "w-full justify-center")}
+            onClick={() => filter()}
+          >
+            Clear search and filters
+          </Button>
+        )}
         {current?.stale && (
           <p className="text-muted-foreground" role="status">
             Couldn’t refresh. Showing the last list.{" "}
@@ -394,7 +416,7 @@ export function AdminQueue({
             value={selectedId}
             className={cn(
               card,
-              "flex flex-col outline-none [&>*:first-child]:rounded-t-xl [&>*:last-child]:rounded-b-xl",
+              "flex flex-col outline-none focus-visible:ring-2 focus-visible:ring-ring [&>*:first-child]:rounded-t-xl [&>*:last-child]:rounded-b-xl",
             )}
           >
             {requests.map((request) => (
@@ -416,7 +438,7 @@ export function AdminQueue({
           <div className={cn(card, emptyState)}>
             <Inbox size={28} strokeWidth={1.4} aria-hidden="true" />
             <h2 className={emptyHeading}>
-              {query || category !== "all" || assignee !== "anyone"
+              {filtered
                 ? "No matching requests"
                 : view === "open"
                   ? "You’re all caught up"
@@ -431,7 +453,7 @@ export function AdminQueue({
                     }[view]}
             </h2>
             <p>
-              {query || category !== "all" || assignee !== "anyone"
+              {filtered
                 ? "Try another search or change your filters."
                 : view === "open"
                   ? "New family requests will appear here."

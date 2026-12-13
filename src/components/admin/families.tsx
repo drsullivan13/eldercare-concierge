@@ -21,10 +21,12 @@ import {
 } from "@/lib/admin/api";
 import {
   card,
+  alertContent,
   cn,
   field,
   focusRing,
   groupLabel,
+  workspace,
   outline,
   primary,
 } from "./ui/kit";
@@ -81,12 +83,7 @@ function RemoveDialog({
       }}
     >
       <AlertDialogBackdrop className="fixed inset-0 z-50 bg-primary/35" />
-      <AlertDialogContent
-        className={cn(
-          card,
-          "fixed inset-0 z-50 m-auto grid h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg gap-4 overflow-y-auto p-5 text-[13px] text-foreground sm:p-6",
-        )}
-      >
+      <AlertDialogContent className={alertContent}>
         <header className="grid gap-1.5">
           <AlertDialogTitle className="text-lg font-semibold">
             Remove this family?
@@ -101,17 +98,10 @@ function RemoveDialog({
           </p>
         )}
         <footer className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-          <AlertDialogClose
-            className={cn(outline, "min-h-11 sm:min-h-0")}
-            disabled={pending}
-          >
+          <AlertDialogClose className={outline} disabled={pending}>
             Cancel
           </AlertDialogClose>
-          <Button
-            className={cn(primary, "min-h-11 sm:min-h-0")}
-            disabled={pending}
-            onClick={remove}
-          >
+          <Button className={primary} disabled={pending} onClick={remove}>
             {pending ? "Removing…" : "Remove family"}
           </Button>
         </footer>
@@ -147,7 +137,7 @@ export function AdminFamilies() {
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving.current || !email.trim()) return;
+    if (saving.current || !families || !email.trim()) return;
     saving.current = true;
     setAdding(true);
     setAddError("");
@@ -164,8 +154,10 @@ export function AdminFamilies() {
           ],
       );
       setEmail("");
-      if (emailed) toast.success("Invite sent");
-      else toast.warning("Added - invite link not emailed");
+      if (emailed) toast.success("Family added and invite sent.");
+      else if (sendInvite)
+        toast.warning("Family added, but the invite wasn’t emailed.");
+      else toast.success("Family added without sending an invite.");
     } catch (issue) {
       setAddError(errorMessage(issue));
     } finally {
@@ -175,7 +167,7 @@ export function AdminFamilies() {
   }
 
   return (
-    <section className="mx-auto grid w-full min-w-0 max-w-[1100px] gap-5 px-4 py-6 text-[13px] text-foreground sm:px-8 sm:py-8">
+    <section className={workspace}>
       <header className="grid gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Families</h1>
         <p className="text-muted-foreground">
@@ -186,13 +178,13 @@ export function AdminFamilies() {
         className={cn(card, "grid min-w-0 gap-3 p-4 sm:p-5")}
         onSubmit={add}
       >
-        <label className="grid min-w-0 gap-1.5">
-          <span className={groupLabel}>Family email</span>
-          <span className="flex flex-col gap-2 sm:flex-row">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <label className="grid min-w-0 flex-1 gap-1.5">
+            <span className={groupLabel}>Family email</span>
             <Input
               type="email"
               autoComplete="off"
-              className={cn(field, "min-h-11 sm:min-h-8")}
+              className={field}
               value={email}
               onValueChange={setEmail}
               placeholder="name@example.com"
@@ -200,16 +192,16 @@ export function AdminFamilies() {
               maxLength={254}
               disabled={adding}
             />
-            <Button
-              type="submit"
-              className={cn(primary, "min-h-11 sm:min-h-0")}
-              disabled={adding}
-            >
-              {adding ? "Adding…" : "Add family"}
-            </Button>
-          </span>
-        </label>
-        <label className="flex w-fit items-center gap-2">
+          </label>
+          <Button
+            type="submit"
+            className={primary}
+            disabled={adding || !families}
+          >
+            {adding ? "Adding…" : "Add family"}
+          </Button>
+        </div>
+        <label className="flex w-fit min-h-11 cursor-pointer items-center gap-2">
           <Checkbox
             className={cn(
               focusRing,
@@ -281,7 +273,7 @@ export function AdminFamilies() {
                 </div>
               </div>
               <Button
-                className={cn(outline, "min-h-11 sm:min-h-0")}
+                className={outline}
                 aria-label={`Remove ${family.email}`}
                 onClick={() => setRemoving(family.email)}
               >

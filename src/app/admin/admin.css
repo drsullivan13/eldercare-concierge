@@ -13,13 +13,14 @@
   --primary-foreground: #ffffff;
   --secondary: #eef0f3;
   --secondary-foreground: #0c2230;
-  --muted: #eef0f3;
+  /* base.css uses --muted for dark text outside the family frame. */
+  --desk-muted: #eef0f3;
   --muted-foreground: #5b6670;
   --accent: #eef0f3;
   --accent-foreground: #0c2230;
   --destructive: #b42318;
   --border: #e3e6ea;
-  --input: #e3e6ea;
+  --input: #82909a;
   --ring: #0c2230;
   --sidebar: #0c2230;
   --sidebar-foreground: #e6ecf0;
@@ -82,7 +83,7 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
+  --color-muted: var(--desk-muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);

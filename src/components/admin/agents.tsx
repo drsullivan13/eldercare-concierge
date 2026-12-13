@@ -22,10 +22,12 @@ import {
 } from "@/lib/admin/api";
 import {
   card,
+  alertContent,
   cn,
   field,
   focusRing,
   groupLabel,
+  workspace,
   outline,
   primary,
 } from "./ui/kit";
@@ -117,7 +119,7 @@ function ReadOnlyRoutines() {
               {title}
             </Button>
             <Button
-              className={cn(outline, "min-h-11 sm:min-h-0")}
+              className={outline}
               aria-label={`Copy prompt for ${title}`}
               onClick={() => copyPrompt(title, prompt)}
             >
@@ -203,12 +205,7 @@ function RevokeDialog({
       }}
     >
       <AlertDialogBackdrop className="fixed inset-0 z-50 bg-primary/35" />
-      <AlertDialogContent
-        className={cn(
-          card,
-          "fixed inset-0 z-50 m-auto grid h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg gap-4 overflow-y-auto p-5 text-[13px] text-foreground sm:p-6",
-        )}
-      >
+      <AlertDialogContent className={alertContent}>
         <header className="grid gap-1.5">
           <AlertDialogTitle className="text-lg font-semibold wrap-anywhere">
             Revoke {connection.client_name} access?
@@ -226,17 +223,10 @@ function RevokeDialog({
           </p>
         )}
         <footer className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-          <AlertDialogClose
-            className={cn(outline, "min-h-11 sm:min-h-0")}
-            disabled={pending}
-          >
+          <AlertDialogClose className={outline} disabled={pending}>
             Cancel
           </AlertDialogClose>
-          <Button
-            className={cn(primary, "min-h-11 sm:min-h-0")}
-            disabled={pending}
-            onClick={revoke}
-          >
+          <Button className={primary} disabled={pending} onClick={revoke}>
             {pending ? "Revoking…" : "Revoke access"}
           </Button>
         </footer>
@@ -280,7 +270,7 @@ export function AdminAgents() {
   }
 
   return (
-    <section className="mx-auto grid w-full min-w-0 max-w-[940px] gap-5 px-4 py-6 text-[13px] text-foreground sm:px-8 sm:py-8">
+    <section className={cn(workspace, "max-w-[940px]")}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid min-w-0 gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Agents</h1>
@@ -289,7 +279,7 @@ export function AdminAgents() {
           </p>
         </div>
         <Button
-          className={cn(primary, "min-h-11 sm:min-h-0")}
+          className={primary}
           render={
             <a
               href="https://claude.ai/customize/connectors"
@@ -312,16 +302,13 @@ export function AdminAgents() {
           <label className="grid w-full min-w-0 flex-1 gap-1.5">
             <strong className="font-medium">Harbor Desk connector URL</strong>
             <Input
-              className={cn(field, "min-h-11 sm:min-h-8")}
+              className={field}
               readOnly
               value={staffMcpResource}
               onFocus={(event) => event.currentTarget.select()}
             />
           </label>
-          <Button
-            className={cn(outline, "min-h-11 sm:min-h-0")}
-            onClick={copyUrl}
-          >
+          <Button className={outline} onClick={copyUrl}>
             Copy URL
           </Button>
         </div>
@@ -408,7 +395,7 @@ export function AdminAgents() {
                   </span>
                 </div>
                 <Button
-                  className={cn(outline, "min-h-11 sm:min-h-0")}
+                  className={outline}
                   aria-label={`Revoke ${connection.client_name} access`}
                   onClick={() => setRevoking(connection)}
                 >

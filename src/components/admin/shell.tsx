@@ -55,7 +55,6 @@ import { clearStoredDraft } from "@/lib/concierge/intake";
 import { createClient } from "@/lib/supabase/client";
 import { AdminSelect, Avatar, staffStatusLabels } from "./common";
 import { AdminQueue } from "./queue";
-import { AdminEmptyState, AdminRequestDetail } from "./detail";
 import {
   card,
   cn,
@@ -75,12 +74,12 @@ const sidebarLabel = cn(
   "mb-2 hidden px-2.5 text-sidebar-foreground/70 min-[1180px]:block",
 );
 const navItem = cn(
-  "flex min-h-9 items-center justify-center gap-2 rounded-lg px-2.5 text-sidebar-foreground/80 transition-colors hover:not-data-[active]:bg-sidebar-accent hover:not-data-[active]:text-sidebar-accent-foreground data-[active]:bg-sidebar-primary data-[active]:font-semibold data-[active]:text-sidebar-primary-foreground motion-reduce:transition-none min-[1180px]:justify-start",
+  "flex min-h-9 pointer-coarse:min-h-11 items-center justify-center gap-2 rounded-lg px-2.5 text-sidebar-foreground/80 transition-colors hover:not-data-[active]:bg-sidebar-accent hover:not-data-[active]:text-sidebar-accent-foreground data-[active]:bg-sidebar-primary data-[active]:font-semibold data-[active]:text-sidebar-primary-foreground motion-reduce:transition-none min-[1180px]:justify-start",
   focusRing,
   sidebarFocus,
 );
 const menuItem =
-  "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left outline-none data-highlighted:bg-accent data-highlighted:ring-2 data-highlighted:ring-inset data-highlighted:ring-ring data-pending:opacity-60";
+  "flex min-h-8 max-md:min-h-11 pointer-coarse:min-h-11 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left outline-none data-highlighted:bg-accent data-highlighted:ring-2 data-highlighted:ring-inset data-highlighted:ring-ring data-pending:opacity-60";
 const tooltip =
   "z-50 rounded-md bg-primary px-2.5 py-1.5 font-(family-name:--font-geist-sans) text-[13px] text-primary-foreground shadow-md";
 
@@ -88,7 +87,6 @@ type AdminContextValue = {
   me: StaffMe;
   members: StaffMember[];
   refreshQueue: () => void;
-  refreshMembers: () => void;
 };
 const AdminContext = createContext<AdminContextValue | null>(null);
 
@@ -161,7 +159,7 @@ function Account({ me }: { me: StaffMe }) {
     <Menu>
       <MenuTrigger
         className={cn(
-          "flex min-h-9 min-w-9 items-center justify-center gap-2 rounded-lg transition-colors motion-reduce:transition-none min-[1180px]:justify-start",
+          "flex min-h-9 min-w-9 max-md:size-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center gap-2 rounded-lg transition-colors motion-reduce:transition-none min-[1180px]:justify-start",
           focusRing,
           "group-data-[sidebar]/desk:w-full group-data-[sidebar]/desk:hover:bg-sidebar-accent group-data-[sidebar]/desk:focus-visible:ring-sidebar-ring group-data-[sidebar]/desk:focus-visible:ring-offset-sidebar",
         )}
@@ -241,15 +239,13 @@ export function AdminShell({
     null,
   );
   const refreshQueue = useCallback(() => setRefreshKey((key) => key + 1), []);
-  const refreshMembers = useCallback(
-    () => setMemberRetry((key) => key + 1),
-    [],
-  );
   const context = useMemo(
-    () => ({ me, members, refreshQueue, refreshMembers }),
-    [me, members, refreshQueue, refreshMembers],
+    () => ({ me, members, refreshQueue }),
+    [me, members, refreshQueue],
   );
+  const hasPage = Boolean(page);
   useEffect(() => {
+    if (hasPage) return;
     const controller = new AbortController();
     listStaffMembers(controller.signal)
       .then((value) => {
@@ -265,16 +261,18 @@ export function AdminShell({
         }
       });
     return () => controller.abort();
-  }, [memberRetry]);
+  }, [memberRetry, hasPage]);
   // The queue reports the view counts; pages without it load them once here.
-  const hasPage = Boolean(page);
   useEffect(() => {
     if (!hasPage) return;
     const controller = new AbortController();
     listStaffRequests(new URLSearchParams(), controller.signal)
-      .then((queue) => setCounts(queue.status_counts))
-      // Counts are secondary here: a failed or aborted load keeps the "…" placeholder.
-      .catch(() => setCounts((current) => current));
+      .then((queue) => {
+        if (!controller.signal.aborted) setCounts(queue.status_counts);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCounts(null);
+      });
     return () => controller.abort();
   }, [hasPage]);
   const requestedView = searchParams.get("view") || "open";
@@ -379,31 +377,22 @@ export function AdminShell({
             </nav>
           </div>
           <div className="mt-auto pt-5">
-            {memberError && (
-              <Button
-                className={cn(
-                  focusRing,
-                  sidebarFocus,
-                  "mb-2 w-full rounded-md py-1 break-words underline underline-offset-2",
-                )}
-                onClick={() => setMemberRetry((value) => value + 1)}
-                aria-label="Retry loading staff list"
-              >
-                Retry staff list
-              </Button>
-            )}
             <div className="border-t border-sidebar-border pt-2">
               <Account me={me} />
             </div>
           </div>
         </aside>
-        <header className="flex min-h-13 min-w-0 items-center gap-2.5 border-b border-border bg-card px-3 sm:px-4 md:col-[2/-1] md:px-5">
+        <header className="flex min-h-13 min-w-0 flex-wrap items-center gap-2.5 border-b border-border bg-card px-3 sm:px-4 md:col-[2/-1] md:px-5">
           <span className={cn(groupLabel, "hidden md:inline")}>
             {page?.label ?? "Requests"}
           </span>
           <Button
             render={<Link href="/admin" />}
-            className={cn(wordmark, focusRing, "md:hidden")}
+            className={cn(
+              wordmark,
+              focusRing,
+              "min-h-11 items-center md:hidden",
+            )}
           >
             Harbor <span className="text-muted-foreground">Desk</span>
           </Button>
@@ -418,7 +407,7 @@ export function AdminShell({
                 )
               }
               items={[
-                ...(page ? [{ value: page.value, label: page.label }] : []),
+                ...pages,
                 ...views.map(({ value, label }) => ({
                   value,
                   label: `${label} (${viewCount(value)})`,
@@ -429,6 +418,14 @@ export function AdminShell({
           <div className="shrink-0 md:hidden">
             <Account me={me} />
           </div>
+          {!page && memberError && (
+            <Button
+              className={cn(outline, "text-destructive")}
+              onClick={() => setMemberRetry((value) => value + 1)}
+            >
+              Retry staff list
+            </Button>
+          )}
         </header>
         {page ? (
           <main
@@ -455,11 +452,6 @@ export function AdminShell({
               )}
               id="admin-detail"
             >
-              {selectedId ? (
-                <AdminRequestDetail id={selectedId} />
-              ) : (
-                <AdminEmptyState />
-              )}
               {children}
             </main>
           </>

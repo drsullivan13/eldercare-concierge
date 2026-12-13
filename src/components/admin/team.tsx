@@ -23,7 +23,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
-import { card, cn, field, groupLabel, outline, primary } from "./ui/kit";
+import {
+  card,
+  cn,
+  field,
+  groupLabel,
+  workspace,
+  outline,
+  primary,
+} from "./ui/kit";
 
 const roles = [
   { value: "operator", label: "Operator" },
@@ -101,14 +109,14 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
               <label className="grid w-full min-w-0 gap-1.5">
                 <span className={groupLabel}>Invite link</span>
                 <Input
-                  className={cn(field, "min-h-11 sm:min-h-8")}
+                  className={field}
                   readOnly
                   value={invite.invite_url}
                   onFocus={(event) => event.currentTarget.select()}
                 />
               </label>
               <Button
-                className={cn(outline, "min-h-11 sm:min-h-0")}
+                className={outline}
                 onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(invite.invite_url);
@@ -133,9 +141,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
               )}
             </div>
             <DialogFooter className="flex-row flex-wrap justify-end border-t border-border pt-4">
-              <DialogClose className={cn(primary, "min-h-11 sm:min-h-0")}>
-                Done
-              </DialogClose>
+              <DialogClose className={primary}>Done</DialogClose>
             </DialogFooter>
           </>
         ) : (
@@ -146,7 +152,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
                 <Input
                   type="email"
                   autoComplete="email"
-                  className={cn(field, "min-h-11 sm:min-h-8")}
+                  className={field}
                   value={email}
                   onValueChange={setEmail}
                   required
@@ -158,7 +164,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
                 <span className={groupLabel}>Display name</span>
                 <Input
                   autoComplete="name"
-                  className={cn(field, "min-h-11 sm:min-h-8")}
+                  className={field}
                   value={name}
                   onValueChange={setName}
                   required
@@ -175,10 +181,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
                     if (value === "admin" || value === "operator")
                       setRole(value);
                   }}
-                  items={[
-                    { value: "operator", label: "Operator" },
-                    { value: "admin", label: "Admin" },
-                  ]}
+                  items={roles}
                   disabled={pending}
                 />
               </div>
@@ -189,17 +192,10 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
               )}
             </div>
             <DialogFooter className="flex-row flex-wrap justify-end border-t border-border pt-4">
-              <DialogClose
-                className={cn(outline, "min-h-11 sm:min-h-0")}
-                disabled={pending}
-              >
+              <DialogClose className={outline} disabled={pending}>
                 Cancel
               </DialogClose>
-              <Button
-                type="submit"
-                className={cn(primary, "min-h-11 sm:min-h-0")}
-                disabled={pending}
-              >
+              <Button type="submit" className={primary} disabled={pending}>
                 {pending ? "Creating invite…" : "Send invite"}
               </Button>
             </DialogFooter>
@@ -211,7 +207,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function AdminTeam() {
-  const { me, refreshMembers } = useAdmin();
+  const { me } = useAdmin();
   const canManage = me.role === "admin";
   const [members, setMembers] = useState<StaffMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -244,6 +240,13 @@ export function AdminTeam() {
     patch: { role?: StaffMe["role"]; active?: boolean },
   ) {
     if (saving.current || !canManage || member.user_id === me.user_id) return;
+    if (
+      patch.active === false &&
+      !window.confirm(
+        "Remove Harbor Desk access for " + member.display_name + "?",
+      )
+    )
+      return;
     saving.current = true;
     setPendingId(member.user_id);
     setError("");
@@ -254,8 +257,14 @@ export function AdminTeam() {
           item.user_id === updated.user_id ? updated : item,
         ),
       );
-      refreshMembers();
-      toast.success("Team member updated");
+      toast.success(
+        member.display_name +
+          (patch.active === false
+            ? " lost Desk access."
+            : patch.active
+              ? " regained Desk access."
+              : "’s role was updated."),
+      );
     } catch (issue) {
       setError(errorMessage(issue));
     } finally {
@@ -265,7 +274,7 @@ export function AdminTeam() {
   }
 
   return (
-    <section className="mx-auto grid w-full min-w-0 max-w-[1100px] gap-5 px-4 py-6 text-[13px] text-foreground sm:px-8 sm:py-8">
+    <section className={workspace}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid min-w-0 gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Team</h1>
@@ -276,10 +285,7 @@ export function AdminTeam() {
           </p>
         </div>
         {canManage && (
-          <Button
-            className={cn(primary, "min-h-11 sm:min-h-0")}
-            onClick={() => setInviting(true)}
-          >
+          <Button className={primary} onClick={() => setInviting(true)}>
             Invite teammate
           </Button>
         )}
@@ -297,6 +303,7 @@ export function AdminTeam() {
           <Button
             className={outline}
             onClick={() => {
+              setError("");
               setLoading(true);
               setRetry((value) => value + 1);
             }}
@@ -366,8 +373,13 @@ export function AdminTeam() {
                       }}
                     />
                     <Button
-                      className={cn(outline, "min-h-11 sm:min-h-0")}
+                      className={outline}
                       disabled={self || pendingId !== null}
+                      aria-label={
+                        (inactive
+                          ? "Restore access for "
+                          : "Remove access for ") + member.display_name
+                      }
                       aria-describedby={self ? "team-self-hint" : undefined}
                       onClick={() => update(member, { active: inactive })}
                     >

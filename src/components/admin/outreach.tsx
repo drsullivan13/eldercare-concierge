@@ -79,9 +79,7 @@ export function OutreachDialog({
     event.preventDefault();
     if (saving.current || !outcome) return;
     if (!name.trim()) {
-      const message = "Enter a provider name.";
-      setError(message);
-      toast.error(message);
+      setError("Enter a provider name.");
       return;
     }
     saving.current = true;
@@ -103,13 +101,14 @@ export function OutreachDialog({
       if (issue instanceof StaffApiError && issue.status === 409) {
         try {
           await onChanged();
-          toast("Someone else just updated this request. Showing the latest.");
+          toast.warning(
+            "Someone else just updated this request. Showing the latest.",
+          );
           onClose();
         } catch {
           const message =
             "Couldn’t load the latest request. Close and refresh before trying again.";
           setError(message);
-          toast.error(message);
         }
       } else {
         const message =
@@ -117,15 +116,16 @@ export function OutreachDialog({
             ? issue.message
             : "Couldn’t log outreach. Please try again.";
         setError(message);
-        toast.error(message);
       }
       saving.current = false;
       setPending(false);
       return;
     }
-    toast.success("Outreach logged");
     try {
       await onChanged();
+      toast.success(
+        waiting ? "Outreach logged. Waiting on provider." : "Outreach logged.",
+      );
     } catch {
       toast.error(
         "Outreach was saved, but the request couldn’t refresh. Refresh to see the latest.",
@@ -239,7 +239,7 @@ export function OutreachDialog({
               />
             </div>
             <label className={formField}>
-              Note (optional)
+              Internal note (optional)
               <Textarea
                 className={cn(field, "resize-y")}
                 rows={4}
@@ -249,7 +249,7 @@ export function OutreachDialog({
                 disabled={pending}
               />
             </label>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
               <Checkbox
                 className={cn(
                   "grid size-5 shrink-0 place-items-center rounded border border-muted-foreground data-checked:bg-primary data-checked:text-primary-foreground disabled:opacity-50",
@@ -264,7 +264,10 @@ export function OutreachDialog({
               Mark as waiting on provider
             </label>
             {error && (
-              <p className="text-sm text-destructive" role="alert">
+              <p
+                className="text-sm wrap-anywhere text-destructive"
+                role="alert"
+              >
                 {error}
               </p>
             )}

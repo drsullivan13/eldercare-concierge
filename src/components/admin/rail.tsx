@@ -81,7 +81,7 @@ export function RequestRail({
 
   return (
     <aside
-      className="min-w-0 divide-y border-t border-border bg-card text-sm wrap-anywhere @min-[48rem]:sticky @min-[48rem]:top-0 @min-[48rem]:self-start @min-[48rem]:border-t-0 @min-[48rem]:border-l"
+      className="min-w-0 divide-y border-t border-border bg-card text-sm wrap-anywhere @min-[48rem]/record:max-h-[calc(100dvh-3.25rem)] @min-[48rem]/record:overflow-y-auto @min-[48rem]/record:sticky @min-[48rem]/record:top-0 @min-[48rem]/record:self-start @min-[48rem]/record:border-t-0 @min-[48rem]/record:border-l"
       aria-labelledby="request-details-rail"
     >
       <section className={section}>
@@ -113,7 +113,12 @@ export function RequestRail({
           )}
         </dl>
       </section>
-      <section className={section} aria-label="Family and providers">
+      <section
+        className={section}
+        id="family-contacts"
+        tabIndex={-1}
+        aria-label="Family and providers"
+      >
         <h2 className="font-semibold">Family</h2>
         <div className="flex items-center gap-2">
           <span aria-hidden="true" className="shrink-0">
@@ -188,7 +193,7 @@ export function RequestRail({
               <li key={other.id}>
                 <Link
                   className={cn(
-                    "flex flex-wrap items-center justify-between gap-1 rounded-md px-2 py-1.5 hover:bg-muted",
+                    "flex min-h-11 flex-wrap items-center justify-between gap-1 rounded-md px-2 py-1.5 hover:bg-muted",
                     focusRing,
                   )}
                   href={`/admin/requests/${encodeURIComponent(other.id)}${query ? `?${query}` : ""}`}
@@ -252,11 +257,16 @@ export function ProviderContacts({
           {providers.map((provider) => {
             const website = websiteHref(provider.website);
             return (
-              <li key={provider.id} className={cn(card, "space-y-2 p-4")}>
+              <li
+                key={provider.id}
+                className={cn(card, "space-y-2 p-4")}
+                aria-label={provider.name}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-semibold">{provider.name}</h3>
                   <Button
                     className={outline}
+                    aria-label={"Log outreach for " + provider.name}
                     onClick={() => setOutreach({ provider, channel: "call" })}
                   >
                     Log outreach

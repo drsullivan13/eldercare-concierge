@@ -122,7 +122,7 @@ function AppointmentDate({
         <DatePickerContent
           className={cn(
             popup,
-            "w-[min(19rem,calc(100vw-2rem))] p-3 text-sm tabular-nums",
+            "max-h-[var(--available-height)] overflow-y-auto w-[min(21rem,calc(100vw-2rem))] p-3 text-sm tabular-nums",
           )}
         >
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -150,7 +150,7 @@ function AppointmentDate({
               {(cell) => (
                 <CalendarDay
                   className={cn(
-                    "h-8 rounded-lg hover:bg-muted data-outside-month:text-muted-foreground data-selected:bg-primary data-selected:text-primary-foreground",
+                    "h-8 max-md:h-11 pointer-coarse:h-11 rounded-lg hover:bg-muted data-outside-month:text-muted-foreground data-selected:bg-primary data-selected:text-primary-foreground",
                     focusRing,
                   )}
                   value={cell.date}
@@ -304,40 +304,35 @@ function AppointmentDialog({
     { value: "1", label: "Second occurrence (EST)" },
   ];
 
-  function reportError(message: string) {
-    setError(message);
-    toast.error(message);
-  }
-
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving.current) return;
     if (!title.trim()) {
-      reportError("Enter an appointment title.");
+      setError("Enter an appointment title.");
       return;
     }
     if (!starts.length) {
-      reportError(
+      setError(
         "Enter a valid New York date and start time. Times skipped by daylight saving aren’t valid.",
       );
       return;
     }
     if (starts.length > 1 && !["0", "1"].includes(startOccurrence)) {
-      reportError("Choose which occurrence of the start time you mean.");
+      setError("Choose which occurrence of the start time you mean.");
       return;
     }
     if (endDate && !endTime) {
-      reportError("Add an end time, or clear the end date.");
+      setError("Add an end time, or clear the end date.");
       return;
     }
     if (endTime && !ends.length) {
-      reportError(
+      setError(
         "Enter a valid New York end date and time. Times skipped by daylight saving aren’t valid.",
       );
       return;
     }
     if (ends.length > 1 && !["0", "1"].includes(endOccurrence)) {
-      reportError("Choose which occurrence of the end time you mean.");
+      setError("Choose which occurrence of the end time you mean.");
       return;
     }
     const startsAt = starts[starts.length > 1 ? Number(startOccurrence) : 0];
@@ -345,13 +340,13 @@ function AppointmentDialog({
       ? ends[ends.length > 1 ? Number(endOccurrence) : 0]
       : null;
     if (endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) {
-      reportError(
+      setError(
         "The end must be after the start. Choose an end date for an overnight appointment.",
       );
       return;
     }
     if (providerId === "other" && !providerName.trim()) {
-      reportError("Enter the provider name, or choose No provider.");
+      setError("Enter the provider name, or choose No provider.");
       return;
     }
     saving.current = true;
@@ -385,10 +380,12 @@ function AppointmentDialog({
       if (issue instanceof StaffApiError && issue.status === 409) {
         try {
           await onChanged();
-          toast("Someone else just updated this request. Showing the latest.");
+          toast.warning(
+            "Someone else just updated this request. Showing the latest.",
+          );
           onClose();
         } catch {
-          reportError(
+          setError(
             "Couldn’t load the latest request. Close and refresh before trying again.",
           );
         }
@@ -398,15 +395,14 @@ function AppointmentDialog({
             ? issue.message
             : "Couldn’t save the appointment. Please try again.";
         setError(message);
-        toast.error(message);
       }
       saving.current = false;
       setPending(false);
       return;
     }
-    toast.success(appointment ? "Appointment updated" : "Appointment added");
     try {
       await onChanged();
+      toast.success(appointment ? "Appointment updated" : "Appointment added");
     } catch {
       toast.error(
         "Appointment saved, but the request couldn’t refresh. Refresh to see the latest.",
@@ -452,6 +448,7 @@ function AppointmentDialog({
                 onChange={(value) => {
                   setDate(value);
                   setStartOccurrence("");
+                  if (!endDate) setEndOccurrence("");
                 }}
                 required
                 disabled={pending}
@@ -549,7 +546,7 @@ function AppointmentDialog({
                 className={field}
                 value={location}
                 onValueChange={setLocation}
-                maxLength={500}
+                maxLength={300}
                 disabled={pending}
               />
             </label>
@@ -565,7 +562,10 @@ function AppointmentDialog({
               )}
             />
             {error && (
-              <p className="text-sm text-destructive" role="alert">
+              <p
+                className="text-sm wrap-anywhere text-destructive"
+                role="alert"
+              >
                 {error}
               </p>
             )}

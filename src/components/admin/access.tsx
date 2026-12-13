@@ -1,6 +1,3 @@
-"use client";
-
-import { Button } from "@ui-sdk/react/button";
 import { card, cn, primary } from "./ui/kit";
 
 export function AdminUnavailable({ className }: { className: string }) {
@@ -24,12 +21,9 @@ export function AdminUnavailable({ className }: { className: string }) {
         <p className="mt-3 mb-6 text-muted-foreground">
           Harbor couldn’t connect just now. Please try again in a moment.
         </p>
-        <Button
-          className={cn(primary, "h-11 px-4")}
-          render={<a href="/admin" />}
-        >
+        <a className={cn(primary, "h-11 px-4")} href="/admin">
           Retry
-        </Button>
+        </a>
       </section>
     </main>
   );

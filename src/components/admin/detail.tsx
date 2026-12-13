@@ -1,8 +1,9 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@ui-sdk/react/button";
 import {
   Tabs,
@@ -44,16 +45,22 @@ import {
 import { BriefCard } from "./brief";
 import { useAdmin } from "./shell";
 import { ProviderContacts, RequestRail } from "./rail";
-import { Appointments } from "./appointments";
 import { requestDisplayTitle } from "@/lib/admin/display";
 import { requestActivity } from "@/lib/admin/request-activity";
 import { card, chip, cn, field, focusRing, outline, primary } from "./ui/kit";
+
+const Appointments = dynamic(
+  () => import("./appointments").then((mod) => mod.Appointments),
+  {
+    loading: () => <p role="status">Loading appointments…</p>,
+  },
+);
 
 const conflictMessage =
   "Someone else just updated this request. Showing the latest.";
 
 const placeholder =
-  "grid min-h-64 content-center justify-items-center gap-3 p-6 text-center text-sm text-muted-foreground [&_h1]:text-lg [&_h1]:font-semibold [&_h1]:text-foreground";
+  "grid min-h-64 content-center wrap-anywhere justify-items-center gap-3 p-6 text-center text-sm text-muted-foreground [&_h1]:text-lg [&_h1]:font-semibold [&_h1]:text-foreground";
 const panel = "px-4 py-5 sm:px-6";
 const tabClass = cn(
   "flex min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-md py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground data-selected:text-foreground sm:text-[13px]",
@@ -79,28 +86,17 @@ const activityTile = {
   { icon: typeof Send; tone: string }
 >;
 
-export function AdminEmptyState() {
-  return (
-    <section className={placeholder} aria-label="Request workspace">
-      <Inbox size={32} strokeWidth={1.3} aria-hidden="true" />
-      <h1>A little help, handled.</h1>
-      <p>
-        Select a request from the inbox to see the details and take the next
-        step.
-      </p>
-    </section>
-  );
-}
-
 export function AdminRequestDetail({ id }: { id: string }) {
-  return <RequestWorkspace key={id} id={id} />;
-}
-
-function RequestWorkspace({ id }: { id: string }) {
   const { me, members, refreshQueue } = useAdmin();
   const search = useSearchParams();
   const query = search.toString();
   const [request, setRequest] = useState<StaffRequestDetail | null>(null);
+  const activity = useMemo(
+    () => request && requestActivity(request, members),
+    [request, members],
+  );
+  const [recordTab, setRecordTab] = useState("activity");
+  const composer = useRef<HTMLElement>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -126,11 +122,6 @@ function RequestWorkspace({ id }: { id: string }) {
         if (!active.current) return;
         if (controller.signal.aborted) return readPromise.current ?? undefined;
         setError(problem);
-        toast.error(
-          problem instanceof Error
-            ? problem.message
-            : "The request couldn’t be loaded. Please retry.",
-        );
         throw problem;
       })
       .finally(() => {
@@ -151,8 +142,13 @@ function RequestWorkspace({ id }: { id: string }) {
 
   const changed = useCallback(async () => {
     refreshQueue();
-    await reload();
+    if (active.current) await reload();
   }, [refreshQueue, reload]);
+
+  function retry() {
+    setLoading(true);
+    return reload().catch(() => undefined);
+  }
 
   async function patch(change: {
     status?: StaffStatus;
@@ -183,10 +179,19 @@ function RequestWorkspace({ id }: { id: string }) {
         method: "PATCH",
         body: JSON.stringify({ revision: previous.revision, ...change }),
       });
-      if (!active.current) return;
-      toast.success(change.status ? "Status updated." : "Assignment updated.");
+      if (!active.current) {
+        refreshQueue();
+        return;
+      }
       try {
         await changed();
+        toast.success(
+          change.status
+            ? "Status updated to " + staffStatusLabels[change.status] + "."
+            : assigned
+              ? "Assigned to " + assigned.display_name + "."
+              : "Owner removed.",
+        );
       } catch {
         toast.error(
           "The change was saved, but the request couldn’t refresh. Retry to see the latest.",
@@ -231,7 +236,7 @@ function RequestWorkspace({ id }: { id: string }) {
       Back to inbox
     </Button>
   );
-  if (!request)
+  if (!request || !activity)
     return (
       <div className="h-full min-w-0 overflow-y-auto p-4 sm:p-6">
         {back}
@@ -258,10 +263,7 @@ function RequestWorkspace({ id }: { id: string }) {
                 ? error.message
                 : "Please check your connection and try again."}
             </p>
-            <Button
-              className={outline}
-              onClick={() => reload().catch(() => undefined)}
-            >
+            <Button className={outline} onClick={retry}>
               Retry
             </Button>
           </section>
@@ -291,7 +293,23 @@ function RequestWorkspace({ id }: { id: string }) {
   const title = requestDisplayTitle(request.title, request.details);
   const familyName =
     request.family.name?.trim() || request.family.email || "Family";
-  const activity = requestActivity(request, members);
+  const compose = (
+    <Button
+      className={outline}
+      onClick={() => {
+        setRecordTab("activity");
+        requestAnimationFrame(() => {
+          composer.current?.scrollIntoView({ block: "center" });
+          composer.current
+            ?.querySelector("textarea")
+            ?.focus({ preventScroll: true });
+        });
+      }}
+    >
+      <NotebookPen aria-hidden />
+      Add note or message
+    </Button>
+  );
   const nextStep = [
     !request.assigned_staff &&
     request.status !== "completed" &&
@@ -333,13 +351,21 @@ function RequestWorkspace({ id }: { id: string }) {
   ];
   return (
     <article
-      className="@container h-full min-w-0 overflow-y-auto bg-card text-foreground"
+      className="@container/record h-full min-w-0 scroll-pt-16 overflow-y-auto bg-card text-foreground"
       aria-label="Request details"
     >
-      <div className="grid min-h-full min-w-0 @min-[48rem]:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="grid min-h-full min-w-0 @min-[48rem]/record:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="@container min-w-0">
           <header className="space-y-4 px-4 pt-4 pb-5 sm:px-6">
-            {back}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {back}
+              <a
+                className={cn(outline, "@min-[48rem]/record:hidden")}
+                href="#family-contacts"
+              >
+                Family contacts
+              </a>
+            </div>
             <div className="flex items-start gap-3">
               <span
                 aria-hidden="true"
@@ -354,14 +380,17 @@ function RequestWorkspace({ id }: { id: string }) {
                   </h1>
                   <Status status={request.status} />
                 </div>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {categoryLabel(request.category)} · Received{" "}
+                <p className="mt-1 text-sm wrap-anywhere text-muted-foreground">
+                  <span className="font-medium text-foreground">
+                    {familyName}
+                  </span>{" "}
+                  · {categoryLabel(request.category)} · Received{" "}
                   {dateTimeText(request.created_at)}
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-end gap-2">
-              <div className="grid min-w-0 gap-1 text-xs font-medium">
+              <div className="grid min-w-0 max-w-full gap-1 text-xs font-medium">
                 <span className="text-muted-foreground">Status</span>
                 <AdminSelect
                   label="Request status"
@@ -392,7 +421,7 @@ function RequestWorkspace({ id }: { id: string }) {
               </div>
               {!request.assigned_staff && (
                 <Button
-                  className={outline}
+                  className={primary}
                   disabled={saving}
                   onClick={() => patch({ assigned_staff_user_id: me.user_id })}
                 >
@@ -400,17 +429,19 @@ function RequestWorkspace({ id }: { id: string }) {
                 </Button>
               )}
             </div>
+            {saving && (
+              <p role="status" className="text-muted-foreground">
+                Updating request…
+              </p>
+            )}
             {Boolean(error) && (
               <div
                 className="flex flex-wrap items-center gap-2 text-sm text-destructive"
                 role="alert"
               >
                 The latest request couldn’t be loaded.
-                <Button
-                  className={outline}
-                  onClick={() => reload().catch(() => undefined)}
-                >
-                  Retry
+                <Button className={outline} onClick={retry} disabled={loading}>
+                  {loading ? "Retrying…" : "Retry"}
                 </Button>
               </div>
             )}
@@ -424,11 +455,16 @@ function RequestWorkspace({ id }: { id: string }) {
             )}
           </header>
 
-          <Tabs defaultValue="activity">
+          <Tabs
+            value={recordTab}
+            onValueChange={(value) => {
+              if (value) setRecordTab(value);
+            }}
+          >
             <div className="sticky top-0 z-10 border-b border-border bg-card px-3 sm:px-5">
               <TabsList
                 aria-label="Request record"
-                className="relative grid grid-cols-4"
+                className="relative grid grid-cols-[1fr_1.55fr_1.1fr_0.85fr] @min-[32rem]:grid-cols-4"
               >
                 {tabs.map(({ id, label, icon: Icon, count }) => (
                   <TabsTab
@@ -436,7 +472,7 @@ function RequestWorkspace({ id }: { id: string }) {
                     value={id}
                     className={cn(
                       tabClass,
-                      "group/tab flex-col gap-0.5 sm:flex-row sm:gap-1.5",
+                      "group/tab min-h-11 flex-col gap-0.5 @min-[32rem]:flex-row @min-[32rem]:gap-1.5",
                     )}
                   >
                     <Icon
@@ -454,6 +490,9 @@ function RequestWorkspace({ id }: { id: string }) {
             </div>
             <TabsPanel value="activity" keepMounted className={panel}>
               <div className="space-y-5">
+                {request.brief && (
+                  <div className="flex justify-end">{compose}</div>
+                )}
                 {request.brief ? (
                   <BriefCard brief={request.brief} words={request.details} />
                 ) : (
@@ -464,7 +503,11 @@ function RequestWorkspace({ id }: { id: string }) {
                     </p>
                   </section>
                 )}
-                <NoteComposer request={request} onChanged={changed} />
+                <NoteComposer
+                  sectionRef={composer}
+                  request={request}
+                  onChanged={changed}
+                />
                 <Activity activity={activity} />
               </div>
             </TabsPanel>
@@ -479,6 +522,12 @@ function RequestWorkspace({ id }: { id: string }) {
               />
             </TabsPanel>
             <TabsPanel value="notes" className={panel}>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold">
+                  Notes and family messages
+                </h2>
+                {compose}
+              </div>
               <Timeline
                 items={activity.items.filter((item) =>
                   item.key.startsWith("note:"),
@@ -600,7 +649,9 @@ function Timeline({
     <div className="space-y-5">
       {Array.from(days, ([day, entries]) => (
         <section key={day}>
-          <h3 className={cn(chip, "mb-3")}>{day}</h3>
+          <h3 className={cn(chip, "mb-3 h-auto min-h-6 whitespace-normal")}>
+            {day}
+          </h3>
           <ol className="space-y-3">
             {entries.map((item) => {
               const { icon: Icon, tone } = activityTile[item.kind];
@@ -609,7 +660,7 @@ function Timeline({
                   key={item.key}
                   id={showAnchors ? item.key : undefined}
                   tabIndex={showAnchors ? -1 : undefined}
-                  className="flex scroll-mt-16 gap-3 text-sm wrap-anywhere"
+                  className="flex gap-3 text-sm wrap-anywhere"
                 >
                   <span
                     className={cn(
@@ -676,9 +727,11 @@ function Timeline({
 }
 
 function NoteComposer({
+  sectionRef,
   request,
   onChanged,
 }: {
+  sectionRef: React.RefObject<HTMLElement | null>;
   request: StaffRequestDetail;
   onChanged: () => Promise<void>;
 }) {
@@ -700,13 +753,13 @@ function NoteComposer({
         body: JSON.stringify({ body, visibility: tab }),
       });
       setDrafts((value) => ({ ...value, [tab]: "" }));
-      toast.success(
-        tab === "internal"
-          ? "Internal note added."
-          : "Message posted in Harbor.",
-      );
       try {
         await onChanged();
+        toast.success(
+          tab === "internal"
+            ? "Internal note saved."
+            : "Message posted to the family in Harbor.",
+        );
       } catch {
         toast.error(
           tab === "internal"
@@ -723,15 +776,15 @@ function NoteComposer({
           const message =
             "The latest request couldn’t be loaded. Please retry.";
           setIssue(message);
-          toast.error(message);
         }
       } else {
         const message =
           error instanceof Error
             ? error.message
-            : "The note couldn’t be saved. Please try again.";
+            : tab === "family"
+              ? "The message couldn’t be posted. Please try again."
+              : "The note couldn’t be saved. Please try again.";
         setIssue(message);
-        toast.error(message);
       }
     } finally {
       pending.current = false;
@@ -741,6 +794,7 @@ function NoteComposer({
   return (
     <section
       className={cn(card, "p-3 sm:p-4")}
+      ref={sectionRef}
       aria-label="Add a note or family message"
     >
       <Tabs
@@ -800,11 +854,13 @@ function NoteComposer({
                   setDrafts((draft) => ({ ...draft, [value]: body }));
                   setIssue("");
                 }}
-                disabled={sending}
+                readOnly={sending}
                 required
                 maxLength={4000}
                 onKeyDown={(event) => {
                   if (
+                    !event.nativeEvent.isComposing &&
+                    !event.repeat &&
                     event.key === "Enter" &&
                     (event.metaKey || event.ctrlKey)
                   ) {
@@ -814,7 +870,10 @@ function NoteComposer({
                 }}
               />
               {issue && (
-                <p className="mt-2 text-sm text-destructive" role="alert">
+                <p
+                  className="mt-2 text-sm wrap-anywhere text-destructive"
+                  role="alert"
+                >
                   {issue}
                 </p>
               )}
@@ -827,9 +886,16 @@ function NoteComposer({
                     ? "Visible to the family in Harbor. Delivery and read status are unavailable."
                     : "Only the Harbor team can see this."}
                 </p>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {drafts[value].length}/4000{" "}
+                  <span className="hidden pointer-fine:inline">
+                    · ⌘/Ctrl + Enter
+                  </span>
+                </span>
                 <Button
                   type="submit"
                   className={primary}
+                  aria-keyshortcuts="Meta+Enter Control+Enter"
                   disabled={sending || !drafts[value].trim()}
                 >
                   {value === "family" ? (

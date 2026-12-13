@@ -4,9 +4,11 @@ import {
   Select,
   SelectContent,
   SelectItem,
+  SelectItemIndicator,
   SelectTrigger,
   SelectValue,
-} from "./ui/select";
+} from "@ui-sdk/react/select";
+import { Check, ChevronsUpDown } from "lucide-react";
 import type { StaffAppointment, StaffStatus } from "@/lib/admin/api";
 import { statusLabels } from "@/lib/concierge/requests";
 import { chip, cn, outline, popup } from "./ui/kit";
@@ -58,7 +60,7 @@ export function AdminSelect({
       value={value}
       disabled={disabled}
       onValueChange={(next) => {
-        if (typeof next === "string") onValueChange(next);
+        if (typeof next === "string" && next !== value) onValueChange(next);
       }}
     >
       <SelectTrigger
@@ -69,12 +71,14 @@ export function AdminSelect({
         )}
       >
         <SelectValue placeholder={label} />
+        <ChevronsUpDown aria-hidden className="size-3" />
       </SelectTrigger>
       <SelectContent
         className={cn(
           popup,
-          "max-h-[min(22.5rem,var(--available-height,22.5rem))] min-w-[max(11.25rem,var(--anchor-width,11.25rem))] max-w-[calc(100vw-1.5rem)] font-(family-name:--font-geist-sans) text-[13px]",
+          "overflow-y-auto max-h-[min(22.5rem,var(--available-height,22.5rem))] min-w-[max(11.25rem,var(--anchor-width,11.25rem))] max-w-[calc(100vw-1.5rem)] font-(family-name:--font-geist-sans) text-[13px]",
         )}
+        alignItemWithTrigger={false}
         sideOffset={5}
         align="start"
       >
@@ -82,8 +86,11 @@ export function AdminSelect({
           <SelectItem
             key={item.value}
             value={item.value}
-            className="cursor-pointer [overflow-wrap:anywhere] text-[13px] data-highlighted:ring-2 data-highlighted:ring-inset data-highlighted:ring-ring data-selected:font-semibold"
+            className="relative flex w-full cursor-pointer items-center rounded-md py-1.5 pr-8 pl-2 select-none wrap-anywhere outline-hidden max-md:min-h-11 pointer-coarse:min-h-11 data-highlighted:bg-accent text-[13px] data-highlighted:ring-2 data-highlighted:ring-inset data-highlighted:ring-ring data-selected:font-semibold"
           >
+            <SelectItemIndicator className="absolute right-2">
+              <Check aria-hidden size={14} />
+            </SelectItemIndicator>
             {item.label}
           </SelectItem>
         ))}
