@@ -142,6 +142,10 @@ function Row({ request }: { request: RequestSummary }) {
 
 export function RequestList({ sentId }: { sentId: string | null }) {
   const load = useLoad(listRequests, "list");
+  const sent =
+    load.state === "ready" && sentId
+      ? load.value.find((request) => request.id === sentId)
+      : null;
   return (
     <ConciergeFrame>
       <div className={shared.narrow}>
@@ -149,11 +153,12 @@ export function RequestList({ sentId }: { sentId: string | null }) {
         <header className={shared.heading}>
           <h1>Your requests</h1>
         </header>
-        {sentId && (
+        {sent && (
           <p className={styles.sent} role="status">
             <CircleCheck size={24} aria-hidden="true" />
             <span>
-              <strong>Request sent</strong>
+              <strong>Request sent</strong>#{sent.id.slice(0, 8)} · {sent.title}
+              <br />
               <span>Harbor has your request and will follow up here.</span>
             </span>
           </p>
