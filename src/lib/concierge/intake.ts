@@ -391,8 +391,7 @@ export function intakeIssue(intake: Intake): string | null {
   if (!details) return "Tell Harbor what you need.";
   if (details.length > wordsLimit)
     return "Keep the description under 2,000 characters.";
-  // A timing in the brief was already checked by its widget or by Harbor.
-  return briefOf(intake)?.timing ? null : timingIssue(intake.timing);
+  return timingIssue(briefOf(intake)?.timing ?? intake.timing);
 }
 
 /** The request as sent: the family's words, plus Harbor's brief when the conversation made one. */
