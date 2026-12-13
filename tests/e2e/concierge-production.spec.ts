@@ -280,6 +280,83 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   expect(backend.posts).toHaveLength(1);
 });
 
+const replyRequest = {
+  id: "c3d1f7a2-8e4b-4f6a-9d1c-2b3a4c5d6e7f",
+  title: "Help with groceries",
+  category: "household_task",
+  status: "in_progress",
+  timing: { kind: "this_week" },
+  provider_choice: { kind: "harbor_decides" },
+  appointments: [],
+  updates: [],
+};
+
+for (const status of ["in_progress", "waiting_on_family"]) {
+  test(`reply edits survive a delayed success from ${status}`, async ({
+    page,
+  }) => {
+    const path = `/requests/${replyRequest.id}`;
+    await page.route(`/api${path}`, (route) =>
+      route.fulfill({ json: { ...replyRequest, status } }),
+    );
+    await page.route(`/api${path}/notes`, async (route) => {
+      const { body } = route.request().postDataJSON();
+      await page.getByRole("textbox").fill("Two, after 4");
+      await route.fulfill({
+        json: {
+          ...replyRequest,
+          updates: [
+            {
+              id: "reply",
+              kind: "reply",
+              body,
+              created_at: new Date().toISOString(),
+            },
+          ],
+        },
+      });
+    });
+
+    await page.goto(path);
+    await page.getByRole("textbox").fill("Two");
+    await page.getByRole("button", { name: "Send reply" }).click();
+    await expect(
+      page.getByRole("listitem").getByText("Two", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Send Harbor a note")).toHaveValue(
+      "Two, after 4",
+    );
+    await capture(page, "reply-edited", status);
+  });
+}
+
+for (const failure of ["connection reset", "proxy timeout"]) {
+  test(`reply stays in the composer after a ${failure}`, async ({ page }) => {
+    const path = `/requests/${replyRequest.id}`;
+    await page.route(`/api${path}`, (route) =>
+      route.fulfill({ json: replyRequest }),
+    );
+    await page.route(`/api${path}/notes`, (route) =>
+      failure === "connection reset"
+        ? route.abort("connectionreset")
+        : route.fulfill({
+            status: 502,
+            json: { error: "Backend unavailable" },
+          }),
+    );
+
+    await page.goto(path);
+    const reply = page.getByLabel("Send Harbor a note");
+    await reply.fill("Two");
+    await page.getByRole("button", { name: "Send reply" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText(
+      "We may have received this - check before sending again",
+    );
+    await expect(reply).toHaveValue("Two");
+    await capture(page, "reply-uncertain", failure);
+  });
+}
+
 test("unhydrated login does not send credentials", async ({
   browser,
   baseURL,
