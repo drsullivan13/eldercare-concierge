@@ -174,12 +174,22 @@ tipsLoop: for (const [tip, { selected, refs }] of tips) {
     ),
   );
   for (const [key, [spec]] of Object.entries(lock.packages)) {
-    const path = join(root, ...installPath(key), "package.json");
+    const segments = installPath(key);
+    const path = join(root, ...segments, "package.json");
     if (!existsSync(path)) {
       if (direct.has(key)) mismatch();
       continue;
     }
     if (json(path).version !== spec.slice(spec.lastIndexOf("@") + 1)) {
+      if (segments.length > 2) {
+        const parent = json(
+          join(root, ...segments.slice(0, -2), "package.json"),
+        );
+        const bundled = parent.bundleDependencies ?? parent.bundledDependencies;
+        if (Array.isArray(bundled) && bundled.includes(segments.at(-1))) {
+          continue;
+        }
+      }
       mismatch();
     }
   }
