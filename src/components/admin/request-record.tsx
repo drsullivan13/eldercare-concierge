@@ -30,13 +30,8 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
-import { cn } from "@/components/panelo-ui/lib/utils";
-import {
-  card,
-  chip,
-  outline,
-  token,
-} from "@/components/panelo-ui/blocks/dashboard-pages/seventeen/parts";
+import { cn } from "@/components/admin/ui/kit";
+import { card, chip, outline, token } from "@/components/admin/ui/kit";
 import {
   appointmentStatusLabels,
   staffStatusLabels,
@@ -593,7 +588,7 @@ export function RequestRecord({ id }: { id: string }) {
                 {request.family.other_requests.map((other) => (
                   <li key={other.id}>
                     <Link
-                      href={`/admin/preview/request/${other.id}`}
+                      href={`/admin/requests/${other.id}`}
                       className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-[13.5px] hover:bg-foreground/[0.04]"
                     >
                       <span className="truncate">{other.title}</span>

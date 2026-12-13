@@ -5,7 +5,6 @@
     "": {
       "name": "eldercare-concierge-poc",
       "dependencies": {
-        "@keyline-icons/react": "2.9.0",
         "@supabase/ssr": "0.12.7",
         "@supabase/supabase-js": "2.119.0",
         "@ui-sdk/core": "0.1.0-beta.2",
@@ -226,8 +225,6 @@
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.6.0", "", {}, "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="],
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
-
-    "@keyline-icons/react": ["@keyline-icons/react@2.9.0", "", { "peerDependencies": { "react": ">=18" } }, "sha512-8XB4+Uf7BHt9OjHsfjLof1cdsEzCS0BEC+vW9MCtzXTrTtzSH8cTfPDEipNU4jKRU9MUMZ1y8RErQQrkN0M9XQ=="],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.7", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3", "@emnapi/runtime": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3" } }, "sha512-zJccwplOAbgfZju95IUHazLnx9RAPtPN2YGJXI6UbrgeaR9QfPjGrQL6ERkSAtnVCA4Q+83ApGyaX5zdpCaKkQ=="],
 

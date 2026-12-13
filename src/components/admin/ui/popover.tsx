@@ -6,8 +6,8 @@ import {
   PopoverTrigger as PopoverTriggerPrimitive,
 } from "@ui-sdk/react/popover";
 
-import { cn } from "@/components/panelo-ui/lib/utils";
-import { slot } from "@/components/panelo-ui/lib/slot";
+import { cn } from "./kit";
+import { slot } from "./slot";
 
 function PopoverTrigger({
   asChild,

@@ -14,8 +14,8 @@ import {
 } from "@ui-sdk/react/menu";
 import { Check, ChevronRight, Circle } from "lucide-react";
 
-import { cn } from "@/components/panelo-ui/lib/utils";
-import { slot, type WithNodeChildren } from "@/components/panelo-ui/lib/slot";
+import { cn } from "./kit";
+import { slot, type WithNodeChildren } from "./slot";
 
 const contentClass =
   "bg-popover text-popover-foreground z-50 max-h-(--available-height) min-w-[8rem] origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg p-1 shadow-md ring-1 ring-foreground/10 outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0";
@@ -68,7 +68,7 @@ function DropdownMenuItem({
       destructive={variant === "destructive"}
       className={cn(
         itemClass,
-        "data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 dark:data-[variant=destructive]:focus:bg-destructive/20 data-[variant=destructive]:focus:text-destructive data-[variant=destructive]:*:[svg]:!text-destructive",
+        "data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive data-[variant=destructive]:*:[svg]:!text-destructive",
         className,
       )}
       {...props}

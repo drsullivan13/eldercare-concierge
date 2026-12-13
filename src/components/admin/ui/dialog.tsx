@@ -11,8 +11,8 @@ import {
   DialogTrigger as DialogTriggerPrimitive,
 } from "@ui-sdk/react/dialog";
 
-import { cn } from "@/components/panelo-ui/lib/utils";
-import { slot } from "@/components/panelo-ui/lib/slot";
+import { cn } from "./kit";
+import { slot } from "./slot";
 
 // An agent's approval prompt (`data-agent-approval`) stays usable over a modal, so a person can approve
 // the step that's waiting on this dialog without the press closing it.

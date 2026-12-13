@@ -1,7 +1,5 @@
-/* Tailwind v4 + Panelo tokens, loaded only by /admin/preview routes. */
+/* Tailwind v4 + Harbor Desk tokens (Panelo UI kit mapped to Harbor marine and chartreuse). */
 @import "tailwindcss";
-
-@custom-variant dark (&:is(.dark *));
 
 :root {
   --radius: 0.625rem;
@@ -145,77 +143,4 @@
   body {
     @apply bg-background text-foreground;
   }
-}
-
-.dark {
-  --success: oklch(0.78 0.15 152);
-  --success-solid: oklch(0.53 0.14 152);
-  --success-foreground: oklch(0.985 0 0);
-  --warning: oklch(0.82 0.14 80);
-  --warning-solid: oklch(0.75 0.15 78);
-  --warning-foreground: oklch(0.22 0.04 75);
-  --info: oklch(0.78 0.11 240);
-  --info-solid: oklch(0.52 0.16 245);
-  --info-foreground: oklch(0.985 0 0);
-  --tone-violet-bg: color-mix(
-    in oklab,
-    var(--tone-violet-solid) 14%,
-    transparent
-  );
-  --tone-violet-border: color-mix(
-    in oklab,
-    var(--tone-violet-solid) 28%,
-    transparent
-  );
-  --tone-violet-fg: oklch(0.86 0.09 295);
-  --tone-green-bg: color-mix(
-    in oklab,
-    var(--tone-green-solid) 14%,
-    transparent
-  );
-  --tone-green-border: color-mix(
-    in oklab,
-    var(--tone-green-solid) 28%,
-    transparent
-  );
-  --tone-green-fg: oklch(0.86 0.11 158);
-  --tone-blue-bg: color-mix(in oklab, var(--tone-blue-solid) 14%, transparent);
-  --tone-blue-border: color-mix(
-    in oklab,
-    var(--tone-blue-solid) 28%,
-    transparent
-  );
-  --tone-blue-fg: oklch(0.84 0.09 262);
-  --tone-cyan-bg: color-mix(in oklab, var(--tone-cyan-solid) 14%, transparent);
-  --tone-cyan-border: color-mix(
-    in oklab,
-    var(--tone-cyan-solid) 28%,
-    transparent
-  );
-  --tone-cyan-fg: oklch(0.86 0.08 222);
-  --tone-orange-bg: color-mix(
-    in oklab,
-    var(--tone-orange-solid) 14%,
-    transparent
-  );
-  --tone-orange-border: color-mix(
-    in oklab,
-    var(--tone-orange-solid) 28%,
-    transparent
-  );
-  --tone-orange-fg: oklch(0.86 0.09 58);
-  --tone-yellow-bg: color-mix(
-    in oklab,
-    var(--tone-yellow-solid) 14%,
-    transparent
-  );
-  --tone-yellow-border: color-mix(
-    in oklab,
-    var(--tone-yellow-solid) 28%,
-    transparent
-  );
-  --tone-yellow-fg: oklch(0.88 0.1 90);
-  --hairline: oklch(1 0 0 / 6%);
-  --ai-from: oklch(0.74 0.13 3.5);
-  --ai-to: oklch(0.72 0.15 259.4);
 }

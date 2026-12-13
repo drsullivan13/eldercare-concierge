@@ -11,8 +11,8 @@ import {
   DrawerTrigger,
 } from "@ui-sdk/react/drawer";
 
-import { cn } from "@/components/panelo-ui/lib/utils";
-import { slot } from "@/components/panelo-ui/lib/slot";
+import { cn } from "./kit";
+import { slot } from "./slot";
 
 // A sheet on the primitive's drawer: focus trap, Escape, swipe-to-close and scroll lock come built in.
 // `side` goes on the root, because the drawer positions and slides itself from there.

@@ -14,7 +14,6 @@
     "hooks:install": "lefthook install"
   },
   "dependencies": {
-    "@keyline-icons/react": "2.9.0",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.119.0",
     "@ui-sdk/core": "0.1.0-beta.2",

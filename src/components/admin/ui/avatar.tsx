@@ -7,7 +7,7 @@ import {
   AvatarImage as AvatarImagePrimitive,
 } from "@ui-sdk/react/avatar";
 
-import { cn } from "@/components/panelo-ui/lib/utils";
+import { cn } from "./kit";
 
 function Avatar({
   className,
@@ -16,7 +16,7 @@ function Avatar({
   return (
     <AvatarPrimitive
       className={cn(
-        "relative flex size-8 shrink-0 overflow-hidden rounded-full after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken dark:after:mix-blend-lighten",
+        "relative flex size-8 shrink-0 overflow-hidden rounded-full after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken",
         className,
       )}
       {...props}
