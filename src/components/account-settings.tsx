@@ -7,7 +7,6 @@ import {
   type ReactNode,
 } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { ACCOUNTS_ENABLED } from "@/lib/features";
 import Link from "next/link";
 import styles from "./account-settings.module.css";
 import shared from "./concierge/concierge.module.css";
@@ -45,7 +44,7 @@ export function AccountSettings({
 
   async function submit(event: FormEvent<HTMLFormElement>, kind: Change) {
     event.preventDefault();
-    if (busy || !ACCOUNTS_ENABLED) return;
+    if (busy) return;
     if (kind === "password" && password !== confirmation) {
       setSubmission({ state: "error", kind, message: mismatch });
       event.currentTarget
@@ -159,10 +158,7 @@ export function AccountSettings({
             />
           </label>
           {feedback("email")}
-          <button
-            className={shared.primary}
-            disabled={!hydrated || busy || !ACCOUNTS_ENABLED}
-          >
+          <button className={shared.primary} disabled={!hydrated || busy}>
             Request email change
           </button>
         </form>
@@ -221,10 +217,7 @@ export function AccountSettings({
             />
           </label>
           {feedback("password")}
-          <button
-            className={shared.primary}
-            disabled={!hydrated || busy || !ACCOUNTS_ENABLED}
-          >
+          <button className={shared.primary} disabled={!hydrated || busy}>
             Update password
           </button>
         </form>

@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 test.skip(
   process.env.HARBOR_PLAYWRIGHT_CONCIERGE_LOCAL !== "1",
-  "Requires the production concierge build with accounts enabled.",
+  "Requires a local production build with synthetic auth.",
 );
 
 test.beforeEach(async ({ baseURL }) => {
@@ -22,6 +22,24 @@ async function capture(page: Page, label: string, name: string) {
     });
   }
 }
+
+test("Sign in opens login from Today and new requests", async ({ page }) => {
+  for (const path of ["/", "/requests/new"]) {
+    await page.goto(path);
+    const signIn = page.getByRole("link", { name: "Sign in", exact: true });
+    await expect(signIn).toBeVisible();
+    const source = path === "/" ? "today" : "new-request";
+    await capture(page, "signed-out", source);
+    await signIn.click();
+    await expect(page).toHaveURL(/\/login\?next=\/requests$/);
+    await expect(page.getByRole("button", { name: "Log in" })).toBeEnabled();
+    await capture(page, "login", source);
+  }
+  await page.goto("/signup");
+  await expect(
+    page.getByRole("button", { name: "Create account" }),
+  ).toBeEnabled();
+});
 
 function jwt(payload: object) {
   const part = (value: object) =>
@@ -186,7 +204,8 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   await page.getByRole("textbox", { name: "What do you need?" }).fill(details);
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await page.getByRole("button", { name: "Ask a person" }).click();
+  await page.getByRole("button", { name: "Review request" }).click();
+  await page.getByRole("button", { name: "Change When", exact: true }).click();
 
   const date = dayAfter(10);
   await page.getByRole("radio", { name: "Pick a day" }).check();
@@ -212,6 +231,7 @@ test("a signed-out family sends a request after logging in and finds it under Yo
       : undefined,
   });
 
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: "Send to Harbor" }).click();
   await expect(page).toHaveURL(/\/signup\?next=%2Frequests%2Fnew%3Fsend%3D1$/);
   expect(backend.posts).toEqual([]);
@@ -279,6 +299,83 @@ test("a signed-out family sends a request after logging in and finds it under Yo
   ).toHaveValue("");
   expect(backend.posts).toHaveLength(1);
 });
+
+const replyRequest = {
+  id: "c3d1f7a2-8e4b-4f6a-9d1c-2b3a4c5d6e7f",
+  title: "Help with groceries",
+  category: "household_task",
+  status: "in_progress",
+  timing: { kind: "this_week" },
+  provider_choice: { kind: "harbor_decides" },
+  appointments: [],
+  updates: [],
+};
+
+for (const status of ["in_progress", "waiting_on_family"]) {
+  test(`reply edits survive a delayed success from ${status}`, async ({
+    page,
+  }) => {
+    const path = `/requests/${replyRequest.id}`;
+    await page.route(`/api${path}`, (route) =>
+      route.fulfill({ json: { ...replyRequest, status } }),
+    );
+    await page.route(`/api${path}/notes`, async (route) => {
+      const { body } = route.request().postDataJSON();
+      await page.getByRole("textbox").fill("Two, after 4");
+      await route.fulfill({
+        json: {
+          ...replyRequest,
+          updates: [
+            {
+              id: "reply",
+              kind: "reply",
+              body,
+              created_at: new Date().toISOString(),
+            },
+          ],
+        },
+      });
+    });
+
+    await page.goto(path);
+    await page.getByRole("textbox").fill("Two");
+    await page.getByRole("button", { name: "Send reply" }).click();
+    await expect(
+      page.getByRole("listitem").getByText("Two", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Send Harbor a note")).toHaveValue(
+      "Two, after 4",
+    );
+    await capture(page, "reply-edited", status);
+  });
+}
+
+for (const failure of ["connection reset", "proxy timeout"]) {
+  test(`reply stays in the composer after a ${failure}`, async ({ page }) => {
+    const path = `/requests/${replyRequest.id}`;
+    await page.route(`/api${path}`, (route) =>
+      route.fulfill({ json: replyRequest }),
+    );
+    await page.route(`/api${path}/notes`, (route) =>
+      failure === "connection reset"
+        ? route.abort("connectionreset")
+        : route.fulfill({
+            status: 502,
+            json: { error: "Backend unavailable" },
+          }),
+    );
+
+    await page.goto(path);
+    const reply = page.getByLabel("Send Harbor a note");
+    await reply.fill("Two");
+    await page.getByRole("button", { name: "Send reply" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText(
+      "We may have received this - check before sending again",
+    );
+    await expect(reply).toHaveValue("Two");
+    await capture(page, "reply-uncertain", failure);
+  });
+}
 
 test("unhydrated login does not send credentials", async ({
   browser,

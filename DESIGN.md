@@ -290,9 +290,9 @@ Retain navigation, data, permissions, sign-in return paths, draft ownership and 
       Preserve the 1200px stage, 760px form, 72px desktop overlap, image crop, mobile separation and 760/560px breakpoints.
       Retain the three steps, category rows, full-width closing band and footer in order. Preserve copy, form restoration and category/closing actions that focus the form.
       Use linen and dawn behind the hero, paper form, serif titles, clay step numbers, category tints, paper closing band and teal action. Leave the image unfiltered.
-- [ ] **`/requests/new` entry** · `intake.tsx`, `intake.module.css` — Replace the single bed example here with the three editable suggestions. Keep the drafting disclosure and “Ask a person”.
+- [ ] **`/requests/new` entry** · `intake.tsx`, `intake.module.css` — Replace the single bed example here with the three editable suggestions. Keep the drafting disclosure. Use one “Send to Harbor” action with or without AI. Preserve reviewed details and reuse the submission ID on retries.
 - [ ] **`/requests/new` thread and review** · `intake-widgets.tsx`, `timing-field.tsx` — Align questions, chips, timing, editable facts, summary and composer.
-      Include Start over, the plain message fallback, unavailable assistant, retry, invitation, sign-in and `?send=1` return. Keep Continue and Reply distinct from final send.
+      Include Start over, review without an assistant, retry, invitation, sign-in and `?send=1` return. Keep Continue and Reply distinct from final send.
 - [ ] **`/requests`** · `requests.tsx`, `requests.module.css` — Use readable rows, status cues, proposed dates, the `?sent=<id>` receipt, empty action, sign-in and load recovery.
 - [ ] **`/requests/[id]`** — Set the status sentence in serif. Replace the dark Next panel and lime highlights with paper, teal and explicit labels.
       Review progress, proposed and confirmed appointments, updates, required reply, optional note, failure, closed state and “What you asked for”.

@@ -4,14 +4,7 @@ Start with [the architecture map](docs/architecture.md) and [domain terms](GLOSS
 
 ## Local workflow
 
-Use Node 24, Bun and the committed `bun.lock`.
-
-```sh
-bun install
-bun run dev
-```
-
-Set `HARBOR_BACKEND_URL` to a Harbor backend. Accounts are off by default; to work on sign-in or requests, follow "Enable accounts" in the README.
+Use Node 24, Bun and the committed `bun.lock`. Follow [Run locally](README.md#run-locally) to start the synthetic auth server and load the fixture settings before running Next.js or the checks below.
 
 Install Bun for local hooks, then run `bunx --no-install lefthook install` from the checkout after `bun install`. On commit, Harbor formats staged files with Prettier and runs Oxlint on staged JavaScript and TypeScript. Oxlint prints agent-format diagnostics and treats warnings as failures. The hook uses the locked project tools and preserves unstaged edits.
 

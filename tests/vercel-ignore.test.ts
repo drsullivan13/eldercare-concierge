@@ -29,7 +29,6 @@ type EnvironmentOverrides = Partial<
   Record<
     | "VERCEL_GIT_COMMIT_REF"
     | "NEXT_PUBLIC_SUPABASE_URL"
-    | "NEXT_PUBLIC_ENABLE_ACCOUNTS"
     | "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
     string | undefined
   >

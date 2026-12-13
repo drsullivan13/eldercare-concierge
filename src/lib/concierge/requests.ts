@@ -231,14 +231,34 @@ export function appointmentWhen({
   starts_at,
   ends_at,
 }: Pick<Appointment, "starts_at" | "ends_at">) {
-  const day = eastern({ weekday: "long", month: "long", day: "numeric" });
-  const clockTime = eastern({ hour: "numeric", minute: "2-digit" });
   const start = new Date(starts_at);
+  const end = ends_at ? new Date(ends_at) : null;
+  const year = eastern({ year: "numeric" });
+  const day = eastern({
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year:
+      end && year.format(start) !== year.format(end) ? "numeric" : undefined,
+  });
+  const clockTime = eastern({ hour: "numeric", minute: "2-digit" });
+  const startDay = day.format(start);
+  if (!end) return { day: startDay, time: clockTime.format(start) };
+
+  const endDay = day.format(end);
+  const zonedTime = eastern({
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+  const zone = (date: Date) =>
+    zonedTime.formatToParts(date).find(({ type }) => type === "timeZoneName")
+      ?.value;
+  const hours = zone(start) === zone(end) ? clockTime : zonedTime;
+  const endDate = startDay === endDay ? "" : `${endDay}, `;
   return {
-    day: day.format(start),
-    time: ends_at
-      ? `${clockTime.format(start)} – ${clockTime.format(new Date(ends_at))}`
-      : clockTime.format(start),
+    day: startDay,
+    time: `${hours.format(start)} – ${endDate}${hours.format(end)}`,
   };
 }
 
@@ -294,7 +314,6 @@ export function firstDayOn(days: Weekday[], from: string) {
 }
 
 const time = /^([01]\d|2[0-3]):[0-5]\d$/;
-const day = /^\d{4}-\d{2}-\d{2}$/;
 const zip = /^\d{5}$/;
 
 // The Morris County towns Harbor serves first, matching iOS.
@@ -326,9 +345,21 @@ export function placeIssue(place: string): string | null {
     : null;
 }
 
+function parseCalendarDay(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000-"))
+    return null;
+  // Date can roll an impossible day into the next month.
+  const date = new Date(`${value}T12:00:00Z`);
+  return !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value
+    ? date
+    : null;
+}
+
 export function timingIssue(timing: RequestTiming): string | null {
   if (timing.kind !== "day") return null;
-  if (!day.test(timing.date)) return "Pick a day.";
+  if (!timing.date) return "Pick a day.";
+  if (!parseCalendarDay(timing.date)) return "Pick a valid calendar date.";
   const { start, end } = timing;
   if (timing.meaning === "arrive_by")
     return start && time.test(start) ? null : "Add the time to arrive by.";
@@ -353,8 +384,8 @@ function clock(value: string) {
 }
 
 function calendarDay(value: string) {
-  const date = new Date(`${value}T12:00:00Z`);
-  if (!day.test(value) || Number.isNaN(date.getTime())) return value;
+  const date = parseCalendarDay(value);
+  if (!date) return value ? `Invalid date (${value})` : "Pick a day";
   return new Intl.DateTimeFormat("en-US", {
     weekday: "short",
     month: "short",
@@ -424,6 +455,7 @@ export class RequestError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    readonly maintenance = false,
   ) {
     super(message);
   }
@@ -458,6 +490,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
           ? "Harbor couldn’t find that request."
           : "Harbor couldn’t complete that just now. Please try again.",
       (body as { code?: string } | null)?.code,
+      response.status === 503 && isRecord(body) && body.maintenance === true,
     );
   }
   return (await response.json()) as T;
@@ -492,6 +525,7 @@ function isTextOrNull(value: unknown) {
   return value === null || isText(value);
 }
 
+// Keep invalid dates editable in drafts and assistant briefs. timingIssue blocks Send.
 export function isTiming(value: unknown): value is RequestTiming {
   if (!isRecord(value)) return false;
   if (value.kind === "asap" || value.kind === "this_week") return true;

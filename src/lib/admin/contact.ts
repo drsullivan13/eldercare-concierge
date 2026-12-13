@@ -1,12 +1,24 @@
 import { categoryLabel, timingText } from "../concierge/requests";
 import type { StaffRequest } from "./api";
 
+export type ProviderDraft = {
+  confirmedOutcome?: string;
+  detail: string;
+};
+
 export function providerBrief(
-  request: StaffRequest & { details?: string },
+  request: Pick<StaffRequest, "category" | "town" | "timing"> & {
+    brief?: { outcome: string | null } | null;
+    providerDraft?: ProviderDraft;
+  },
   staffName: string,
 ) {
   const category = categoryLabel(request.category);
   const location = request.town?.trim();
+  const outcome = request.brief?.outcome?.trim();
+  const shareOutcome =
+    outcome && outcome === request.providerDraft?.confirmedOutcome;
+  const detail = request.providerDraft?.detail.trim();
   return {
     subject: `Harbor inquiry: ${category}${location ? ` in ${location}` : ""}`,
     body: [
@@ -17,7 +29,8 @@ export function providerBrief(
       `Category: ${category}`,
       ...(location ? [`Town: ${location}`] : []),
       `Timing: ${timingText(request.timing)}`,
-      ...(request.details?.trim() ? ["", request.details.trim()] : []),
+      ...(shareOutcome ? [`Outcome: ${outcome}`] : []),
+      ...(detail ? ["", detail] : []),
       "",
       "Could you let us know your availability and next steps?",
       "",

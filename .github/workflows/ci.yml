@@ -17,6 +17,9 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+env:
+  NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:43129
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: admin-e2e-public-dummy
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -39,9 +42,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      NEXT_PUBLIC_ENABLE_ACCOUNTS: "true"
-      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:43129
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: admin-e2e-public-dummy
       HARBOR_BACKEND_URL: http://127.0.0.1:43129
       PLAYWRIGHT_START_SERVER: "1"
     steps:

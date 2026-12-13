@@ -4,11 +4,14 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
+import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { Copy, Mail, MessageSquare, Phone, Globe } from "lucide-react";
 import type { StaffProvider, StaffRequestDetail } from "@/lib/admin/api";
 import {
   providerBrief,
+  type ProviderDraft,
   telHref,
   smsHref,
   mailtoHref,
@@ -17,14 +20,25 @@ import {
 import { requestDisplayTitle } from "@/lib/admin/display";
 import { categoryLabel, timingText } from "@/lib/concierge/requests";
 import { Avatar, Status } from "./common";
-import { OutreachDialog } from "./outreach";
+import { formField, OutreachDialog } from "./outreach";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
 import {
   card,
   chip,
   cn,
+  field,
   focusRing,
   iconButton,
   outline,
+  primary,
   token,
 } from "./ui/kit";
 
@@ -224,8 +238,10 @@ export function ProviderContacts({
   const [outreach, setOutreach] = useState<{
     readonly provider?: StaffProvider;
     readonly channel: "call" | "text" | "email" | "website";
+    readonly review?: boolean;
+    readonly draft?: ProviderDraft;
   } | null>(null);
-  const brief = providerBrief(request, staffName);
+  const reviewedRequest = { ...request, providerDraft: outreach?.draft };
   const choice = request.provider_choice;
   const chosen = request.providers.find((provider) =>
     choice?.kind === "provider"
@@ -309,8 +325,9 @@ export function ProviderContacts({
                   {provider.phone && smsHref(provider.phone) && (
                     <Button
                       className={outline}
-                      render={<a href={smsHref(provider.phone, brief.body)} />}
-                      onClick={() => setOutreach({ provider, channel: "text" })}
+                      onClick={() =>
+                        setOutreach({ provider, channel: "text", review: true })
+                      }
                     >
                       <MessageSquare size={13} aria-hidden="true" />
                       Text
@@ -318,8 +335,9 @@ export function ProviderContacts({
                   )}
                   <Button
                     className={outline}
-                    render={<a href={mailtoHref(brief.subject, brief.body)} />}
-                    onClick={() => setOutreach({ provider, channel: "email" })}
+                    onClick={() =>
+                      setOutreach({ provider, channel: "email", review: true })
+                    }
                   >
                     <Mail size={13} aria-hidden="true" />
                     Email
@@ -354,14 +372,31 @@ export function ProviderContacts({
       )}
       <Button
         className={outline}
-        onClick={() => setOutreach({ channel: "call" })}
+        onClick={() => setOutreach({ channel: "call", review: true })}
       >
         Contact another provider
       </Button>
-      {outreach && (
+      {outreach?.review && (
+        <DraftReview
+          request={request}
+          staffName={staffName}
+          provider={outreach.provider}
+          email={outreach.channel === "email"}
+          onClose={() => setOutreach(null)}
+          onContinue={(draft) =>
+            setOutreach({
+              ...outreach,
+              review: false,
+              // Only manual contacts build their SMS after phone entry.
+              draft: outreach.provider ? undefined : draft,
+            })
+          }
+        />
+      )}
+      {outreach && !outreach.review && (
         <OutreachDialog
           key={`${request.id}:${outreach.provider?.id ?? "other"}`}
-          request={request}
+          request={reviewedRequest}
           staffName={staffName}
           provider={outreach.provider}
           channel={outreach.channel}
@@ -370,5 +405,95 @@ export function ProviderContacts({
         />
       )}
     </section>
+  );
+}
+
+function DraftReview({
+  request,
+  staffName,
+  provider,
+  email,
+  onClose,
+  onContinue,
+}: {
+  readonly request: StaffRequestDetail;
+  readonly staffName: string;
+  readonly provider?: StaffProvider;
+  readonly email: boolean;
+  readonly onClose: () => void;
+  readonly onContinue: (draft: ProviderDraft) => void;
+}) {
+  const [detail, setDetail] = useState("");
+  const [confirmedOutcome, setConfirmedOutcome] = useState<string>();
+  const outcome = request.brief?.outcome?.trim();
+  const providerDraft = { detail, confirmedOutcome };
+  const brief = providerBrief({ ...request, providerDraft }, staffName);
+  const href = email
+    ? mailtoHref(brief.subject, brief.body)
+    : smsHref(provider?.phone ?? "", brief.body);
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="p-4 wrap-anywhere sm:p-6">
+        <DialogHeader className="text-left">
+          <DialogTitle>Review provider draft</DialogTitle>
+          <DialogDescription>
+            {provider?.name ?? "Another provider"}
+            {!email && provider?.phone && ` · ${phoneText(provider.phone)}`}
+            <br />
+            Share only what this provider needs.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3 rounded-lg bg-muted p-3 text-sm">
+          {email && <strong>{brief.subject}</strong>}
+          <div className="whitespace-pre-wrap">{brief.body}</div>
+        </div>
+        {outcome && (
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+            <Checkbox
+              className={cn(
+                "grid size-5 shrink-0 place-items-center rounded border border-muted-foreground data-checked:bg-primary data-checked:text-primary-foreground",
+                focusRing,
+              )}
+              checked={confirmedOutcome === outcome}
+              onCheckedChange={(checked) =>
+                setConfirmedOutcome(checked === true ? outcome : undefined)
+              }
+            >
+              <CheckboxIndicator aria-hidden="true">✓</CheckboxIndicator>
+            </Checkbox>
+            Include reviewed outcome: {outcome}
+          </label>
+        )}
+        <label className={formField}>
+          Add detail
+          <Textarea
+            className={cn(field, "resize-y")}
+            rows={2}
+            value={detail}
+            onValueChange={setDetail}
+          />
+        </label>
+        <DialogFooter className="border-t pt-3">
+          <DialogClose className={outline}>Cancel</DialogClose>
+          <Button
+            className={primary}
+            render={provider ? <a href={href} /> : undefined}
+            onClick={() => onContinue(providerDraft)}
+          >
+            {provider
+              ? email
+                ? "Open email"
+                : "Open text"
+              : "Continue to contact details"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

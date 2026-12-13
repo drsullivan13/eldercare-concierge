@@ -8,36 +8,38 @@ For a code walkthrough, start with [the architecture map](docs/architecture.md),
 
 ## Run locally
 
-Requires Node 24 and Bun. All dependencies are locked in `bun.lock`.
+Use Node 24 and Bun. Accounts are part of every build. For local development, use the synthetic auth and API server. Start it in one terminal:
 
 ```bash
 bun install
+PLAYWRIGHT_BASE_URL=http://127.0.0.1:3000 HARBOR_ADMIN_E2E=1 bun tests/fixtures/admin-server.ts
+```
+
+In a second terminal, load the loopback settings from [`.env.example`](.env.example) and start the site:
+
+```bash
+set -a
+source .env.example
+set +a
 bun run dev
 ```
 
-Open `http://localhost:3000`. Set `HARBOR_BACKEND_URL` to the Harbor backend (`https://harbor-booking-api.fly.dev`, or a local backend such as `http://localhost:8080`).
+Open `http://127.0.0.1:3000`. The fixture provides a synthetic staff session via `/__admin/session` on port 43129. It does not accept real passwords. The [browser runbook](tests/fixtures/admin-instructions.md) covers signed-in Desk and family flows. Stop both servers before running that suite, which manages its own fixtures.
 
-For a production-mode local check:
+For a production-mode local check, stop the dev server and run these commands in the same terminal with the fixture settings loaded:
 
 ```bash
 bun run build
 bun run start
 ```
 
-For the opt-in desktop browser smoke, follow the [browser runbook](tests/fixtures/admin-instructions.md).
+Stop the server before rebuilding its `.next` directory.
 
-Do not run a fresh build while serving the previous `.next` build from the same directory. Stop the server, build, then start it again.
+## Account configuration
 
-## Enable accounts
+Next.js requires `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for development, type generation and builds. Set `HARBOR_BACKEND_URL` for the API proxy. Rebuild when either public value changes because Next.js embeds them in the browser bundle.
 
-`NEXT_PUBLIC_ENABLE_ACCOUNTS` defaults to false. In this mode sign-in links are hidden and account pages redirect home. Accounts turn on only in a build that sets the flag to `true` and also has `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
-
-1. Copy `.env.example` to `.env.local` and set the dedicated Harbor Supabase project's URL and publishable key. The publishable key is designed for client use. Never substitute a secret or service-role key.
-2. Configure the Supabase Site URL and allowed callback URL for the exact app origin, including `http://localhost:3000/auth/callback` for development and the deployed HTTPS callback for production.
-3. Keep email confirmation enabled.
-4. Add the same two public values and `NEXT_PUBLIC_ENABLE_ACCOUNTS=true` to the intended Vercel environment, then rebuild. `NEXT_PUBLIC_` values are compiled into client bundles, so a change takes effect only after a rebuild.
-
-The app fails closed when account infrastructure is unavailable: sign-in is disabled with a clear explanation.
+For deployment, set the dedicated Harbor project's URL and publishable key and the Harbor backend URL in the target environment. Never use a secret or service-role key. Configure the Supabase Site URL and allow `/auth/callback` on the exact deployed HTTPS origin. Keep email confirmation enabled.
 
 ## Checks
 

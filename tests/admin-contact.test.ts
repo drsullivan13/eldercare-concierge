@@ -44,6 +44,28 @@ function request(patch: Partial<BriefRequest> = {}): BriefRequest {
   };
 }
 
+test("provider SMS and email use the corrected town without the family's original words", () => {
+  const details = "Take Dad in Chatham to dialysis. Call 201-555-0199.";
+  const brief = providerBrief(
+    request({ town: "Madison", details, details_excerpt: details }),
+    "Alex",
+  );
+  for (const href of [
+    smsHref("202-555-0142", brief.body),
+    mailtoHref(brief.subject, brief.body),
+  ]) {
+    const params = new URL(href).searchParams;
+    const body = params.get("body");
+    assert.ok(body);
+    assert.match(body, /Town: Madison/);
+    assert.doesNotMatch(body, /Dad|Chatham|dialysis|201-555-0199/i);
+    assert.doesNotMatch(
+      params.get("subject") ?? "",
+      /Dad|Chatham|dialysis|201-555-0199/i,
+    );
+  }
+});
+
 test("provider briefs include the service context and staff signature, not family fields", () => {
   const brief = providerBrief(request(), "Alex");
   assert.equal(
@@ -54,7 +76,7 @@ test("provider briefs include the service context and staff signature, not famil
     brief.body,
     /Category: Help around the house\r\nTown: Chatham\r\nTiming: This week/,
   );
-  assert.match(brief.body, /\r\nClean the kitchen\.\r\n/);
+  assert.doesNotMatch(brief.body, /Clean the kitchen|Outcome:/);
   assert.ok(brief.body.endsWith("Alex\r\nHarbor"));
   for (const privateValue of [
     "Private family title",
@@ -85,6 +107,56 @@ test("provider briefs include the service context and staff signature, not famil
     /Timing: Weekly on Mon, Fri · 9:00 AM – 1:00 PM/,
   );
   assert.ok(recurring.body.endsWith("Alex\r\nHarbor"));
+});
+
+test("only a reviewed outcome and deliberate staff detail extend the provider draft", () => {
+  const original = request({ town: "Madison" });
+  const unreviewed = {
+    ...original,
+    brief: {
+      outcome: "Drive Jane to dialysis",
+      summary: "Call Jane in Chatham",
+    },
+  };
+  const base = providerBrief(original, "Alex");
+  assert.deepEqual(providerBrief(unreviewed, "Alex"), base);
+  for (const outcome of [null, "", "   "]) {
+    const empty = { ...unreviewed, brief: { ...unreviewed.brief, outcome } };
+    assert.deepEqual(providerBrief(empty, "Alex"), base);
+  }
+  const reviewed = {
+    ...original,
+    brief: { outcome: "  Bed assembled  " },
+    providerDraft: { confirmedOutcome: "Bed assembled", detail: "" },
+  };
+  const preview = providerBrief(reviewed, "Alex");
+  assert.match(preview.body, /Timing: This week\r\nOutcome: Bed assembled\r\n/);
+  assert.doesNotMatch(preview.body, /Clean the kitchen|Bring tools/);
+  const edited = providerBrief(
+    {
+      ...reviewed,
+      providerDraft: {
+        ...reviewed.providerDraft,
+        detail: "  Bring tools & screws.  ",
+      },
+    },
+    "Alex",
+  );
+  assert.match(
+    edited.body,
+    /Outcome: Bed assembled\r\n\r\nBring tools & screws\.\r\n/,
+  );
+  assert.deepEqual(
+    providerBrief(
+      { ...unreviewed, providerDraft: reviewed.providerDraft },
+      "Alex",
+    ),
+    base,
+  );
+  assert.deepEqual(
+    providerBrief({ ...original, providerDraft: { detail: " " } }, "Alex"),
+    base,
+  );
 });
 
 test("phone links normalize US numbers and retain international plus prefixes", () => {
